@@ -1,35 +1,39 @@
 {
   "name": "IRONCLASH",
+  "globIgnorePaths": ["**/.gitkeep", "**/*.md"],
   "tree": {
     "$className": "DataModel",
+
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,
-      "$path": "src/ReplicatedStorage"
+      "Shared": { "$path": "src/ReplicatedStorage/Shared" },
+      "Config": { "$path": "src/ReplicatedStorage/Config" },
+      "Remotes": { "$path": "src/ReplicatedStorage/Remotes" }
     },
+
     "ServerScriptService": {
       "$ignoreUnknownInstances": true,
-      "$path": "src/ServerScriptService"
+      "Core": { "$path": "src/ServerScriptService/Core" },
+      "Combat": { "$path": "src/ServerScriptService/Combat" },
+      "Progression": { "$path": "src/ServerScriptService/Progression" },
+      "Services": { "$path": "src/ServerScriptService/Services" }
     },
+
     "StarterPlayer": {
-      "$className": "StarterPlayer",
       "$ignoreUnknownInstances": true,
       "StarterPlayerScripts": {
-        "$path": "src/StarterPlayer/StarterPlayerScripts"
+        "$ignoreUnknownInstances": true,
+        "IRONCLASH": { "$path": "src/StarterPlayer/StarterPlayerScripts" }
       },
       "StarterCharacterScripts": {
-        "$path": "src/StarterPlayer/StarterCharacterScripts"
+        "$ignoreUnknownInstances": true,
+        "IRONCLASH": { "$path": "src/StarterPlayer/StarterCharacterScripts" }
       }
     },
+
     "StarterGui": {
       "$ignoreUnknownInstances": true,
-      "$path": "src/StarterGui"
-    },
-    "Workspace": {
-      "$className": "Workspace",
-      "$ignoreUnknownInstances": true,
-      "Scripts": {
-        "$path": "src/Workspace"
-      }
+      "IRONCLASH": { "$path": "src/StarterGui" }
     }
   }
 }

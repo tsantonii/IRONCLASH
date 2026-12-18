@@ -1,8 +1,7 @@
 # Changelog
 
-Add new entries at the top, using the format `YYYY-MM-DD — Person N — what changed`. Mark changes to shared interfaces with **[CONTRACT]** so other developers notice them.
+Newest first. One line per merged change: date, branch, what changed.
 
-## 2026-12-17 — Person 3 — Project scaffolding
-- Added the folder structure with per-developer ownership (see `PROJECT_RULES.md`).
-- Added draft `PROJECT_RULES.md`, `SHARED_CONTRACTS.md` (needs Person 1 approval), `GAME_DESIGN.md` and the guides in `documentation/`.
-- Added `.gitignore` and a proposed (not yet active) Rojo mapping in `default.project.json`.
+## Unreleased
+
+- 2026-12-17 · `core-systems` · Project skeleton: folder structure, Rojo project (`default.project.json`), Rokit toolchain (`rokit.toml`, Rojo 7.8.0), setup script, and starter docs (README, PROJECT_RULES, SHARED_CONTRACTS draft v0.1, GAME_DESIGN outline, Studio workflow).

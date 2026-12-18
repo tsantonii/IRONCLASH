@@ -1,28 +1,17 @@
-# Roblox place files: maps live in Roblox cloud places, not Git
+# Local tool output
+tools/setup-log.txt
+
+# Rojo build output and editor sourcemaps (regenerated locally)
+/build/
+sourcemap.json
+
+# Local place files: the shared place lives on Roblox, not in Git
 *.rbxl
 *.rbxlx
 *.rbxl.lock
 *.rbxlx.lock
 
-# Rojo build output
-/build/
-*.rbxlx.tmp
-
-# Blender autosave/backup files
-*.blend1
-*.blend2
-*.blend@
-
-# OS / editor junk
-.DS_Store
+# OS clutter
 Thumbs.db
 desktop.ini
-.vscode/
-*.tmp
-
-# Claude Code local settings
-.claude/settings.local.json
-
-# Secrets (never commit API keys, Open Cloud keys, etc.)
-.env
-*.key
+.DS_Store
