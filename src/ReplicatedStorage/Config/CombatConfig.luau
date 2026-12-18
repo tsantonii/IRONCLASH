@@ -59,6 +59,19 @@ CombatConfig.Match = table.freeze({
 	MaxMissChance = 0.3,
 })
 
+-- Robot ownership and naming (RobotService).
+CombatConfig.Robots = table.freeze({
+	-- Robots a new player can own. Person 4 may raise a player's limit through upgrades.
+	StartingMaxRobots = 3,
+	-- Robot names: length limits, and one name submission (create or rename) per player per this many
+	-- seconds, as Roblox requires for player-written text that others see.
+	NameMinLength = 1,
+	NameMaxLength = 20,
+	NameSubmitCooldown = 60,
+	-- Name given if filtering fails, so a robot is never shown with unfiltered text.
+	FallbackName = "Robot",
+})
+
 -- Fighting styles: a robot's chosen style multiplies its final stats.
 -- Styles trade one strength for another; none is strictly better.
 CombatConfig.DefaultFightingStyle = "Balanced"

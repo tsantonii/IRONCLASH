@@ -11,6 +11,28 @@ Owner: Person 2 (`combat-systems`). Built against the **proposed** robot contrac
 | `StatCalculator` | `ServerScriptService.Combat.StatCalculator` | Robot stats from the component in each slot, damage reduction, attack rate, power rating. |
 | `MatchSimulator` | `ServerScriptService.Combat.MatchSimulator` | Runs a whole automatic match from two stat blocks and a seed. Returns the winner and a time-ordered punch log. |
 | `PveOpponents` | `ServerScriptService.Combat.PveOpponents` | The computer opponent for each PvE level (1 to 50), and a suggested level for a robot's power rating. |
+| `RobotService` | `ServerScriptService.Combat.RobotService` | A player's robots: create, rename, delete, equip and unequip parts, active robot, fighting style, stats, power rating, "is this component equipped?". |
+
+### RobotService and Person 1's services
+
+`RobotService` is built against the **proposed** interfaces in `SHARED_CONTRACTS.md` section 3. Person 1's services don't exist yet, so it receives them through `RobotService.new(deps)` instead of requiring them:
+
+```lua
+local robotService = RobotService.new({
+	PlayerData = PlayerDataService,        -- uses WaitForData(player) and Update(player, "Robots", fn)
+	Inventory = InventoryService,          -- uses GetComponents(player)
+	GetDefinition = function(definitionId) -- looks up a ComponentDefinition in ReplicatedStorage.Config
+		return ComponentDefinitions[definitionId]
+	end,
+	-- Optional: FilterName (defaults to TextService), Now (os.time), GenerateId (GUID)
+})
+```
+
+When Person 1's services land, wiring is this one call in a server Script, plus remote handlers for the `Combat_*` remotes in section 8.7. Every `RobotService` function already checks argument types, lengths and ownership, so handlers only need a per-player rate limit.
+
+Robot names follow Roblox's text rules: filtered with `TextService` before saving, one name submission (create or rename) per player per 60 seconds, and `RefilterNames(player)` to call when a player joins.
+
+Every function returns a result or `nil, "ErrorCode"`. Codes: `NoData`, `RobotLimit`, `InvalidName`, `NameCooldown`, `FilterFailed`, `InvalidRobot`, `InvalidComponent`, `NotOwned`, `UnknownComponent`, `EquippedElsewhere`, `InvalidSlot`, `InvalidStyle`, plus `StatCalculator` reasons from `GetStats`.
 
 The logic modules are **pure**: no player data, DataStores, remotes or real-time waiting. They don't depend on Person 1's services yet, so they can be tested now and wired in later by `RobotService` and the match service.
 
@@ -58,7 +80,7 @@ local result = MatchSimulator.Simulate(statsA, statsB, seed)
 
 ## Tests
 
-Unit tests are in `tests/Combat/` (43 cases). They use the built-in harness format from the `rbx-unit-test` Roblox skill: each file returns `function(t)` using `t.test` and `t.expect`.
+Unit tests are in `tests/Combat/` (66 cases). `RobotService_Test` uses fake PlayerData and Inventory services shaped like the contract. They use the built-in harness format from the `rbx-unit-test` Roblox skill: each file returns `function(t)` using `t.test` and `t.expect`.
 
 `tests/` is not in `default.project.json`, so Rojo doesn't sync it. To run the tests, either:
 - copy the case modules into `ServerStorage.UnitTest.Cases` in your dev place and run them with the harness, or
@@ -66,10 +88,15 @@ Unit tests are in `tests/Combat/` (43 cases). They use the built-in harness form
 
 Run them in a **Play** session (server side). In Edit mode, Studio keeps serving the first version of a module it loaded, so after Rojo syncs a change, Edit-mode requires can return stale code.
 
-Last run: 2026-12-18, 43 passed, 0 failed (Studio Play, server, synced by Rojo).
+Last run: 2026-12-18, 66 passed, 0 failed (Studio Play, server, synced by Rojo). The real `TextService` filter was also checked in a playtest: "Iron Crusher" came back unchanged.
 
 ## Not built yet
 
-- `RobotService` (assembly, equip and unequip, remotes): waits for the contract review and Person 1's `PlayerDataService` and `InventoryService`.
+- Wiring `RobotService` to Person 1's real `PlayerDataService` and `InventoryService`, and the `Combat_*` remote handlers (Person 1 owns the remotes module).
 - Match service (runs a match for a player, sends results), matchmaking for PvP, abilities, animations, effects, spectating, combat UI.
-- The list of fighting styles needs adding to `SHARED_CONTRACTS.md` section 8 (`Robot.FightingStyle` ids), in a contract update after PR #4.
+
+## Contract additions to propose after PR #4
+
+- The fighting style ids (`Balanced`, `Brawler`, `Speedster`, `Tank`) for `Robot.FightingStyle`.
+- A `Combat_SetFightingStyle(robotId, styleId)` remote, which section 8.7 doesn't list yet.
+- `RobotService.RefilterNames(player)`, to be called on join.
