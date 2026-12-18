@@ -125,6 +125,13 @@ Last run: **300/300 passed** (Core's 213 and combat's 87). A boss fight simulate
 - Fights happen at Person 3's arena: the nearest `RedCorner` / `BlueCorner` markers (`ArenaMarker` attribute). Without markers, the fight happens in front of the player.
 - The fight camera stops in front of anything solid between it and the robots, and stays above the floor the robots stand on, so on a raised ring it is always inside the ropes. Tune it with `CameraDistance`, `CameraHeight`, `CameraMargin` and `CameraMinDistance` in `CombatConfig.Presentation`.
 - While a fight plays, the arena's giant screens (`ArenaScreen` attribute) show the matchup on that player's screen, and go back to their own text afterwards.
+## Comfort settings
+
+Combat follows two of Core's existing settings (`Config.Settings`, on Person 3's Settings screen), read when each fight starts:
+
+- **ReducedMotion:** no camera shake, no slow motion on knockouts and big hits, and no pop-in on the big banner text.
+- **SoundEffects** off: combat plays no sounds.
+
 ## Known limitations
 
 - Sound ids are empty, so everything is silent until Person 3 fills `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.

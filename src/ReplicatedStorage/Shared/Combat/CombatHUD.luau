@@ -266,8 +266,12 @@ function CombatHUD:Banner(text: string, color: Color3?, seconds: number?)
 	b.TextColor3 = color or Color3.new(1, 1, 1)
 	b.TextTransparency = 0
 	b.TextStrokeTransparency = 0.3
-	self._bannerScale.Scale = 1.6
-	TweenService:Create(self._bannerScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	if self.ReducedMotion then
+		self._bannerScale.Scale = 1 -- no pop for players who turned on Reduced Motion
+	else
+		self._bannerScale.Scale = 1.6
+		TweenService:Create(self._bannerScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
 	task.delay(seconds or 1.2, function()
 		if self._bannerToken == token and b.Parent then
 			TweenService:Create(b, TweenInfo.new(0.3), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
