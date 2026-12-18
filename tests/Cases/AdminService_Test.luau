@@ -22,6 +22,46 @@ return function(t)
 		return list[#list]
 	end
 
+	t.test("tester grants pay listed accounts once", function()
+		local tester = TestKit.makePlayer()
+		local grants = { [tester.UserId] = { { Key = "k1", Currency = "Scrap", Amount = 5000, Note = "tester" } } }
+		local kit = TestKit.new({ testerGrants = grants })
+		kit:join(tester)
+		expect.equal(kit.s.currency:Get(tester, "Scrap"), 5000)
+		local entry = lastAudit(kit, tester)
+		expect.equal(entry.Action, "GrantCurrency")
+		expect.equal(entry.Ok, true)
+		expect.equal(entry.Note, "tester [k1]")
+		-- Applying again (as on the next join with saved data) pays nothing.
+		expect.equal(kit.s.admin:ApplyTesterGrants(tester, grants[tester.UserId]), 0)
+		expect.equal(kit.s.currency:Get(tester, "Scrap"), 5000)
+		-- A new Key is paid once.
+		table.insert(grants[tester.UserId], { Key = "k2", Currency = "Scrap", Amount = 100, Note = "more" })
+		expect.equal(kit.s.admin:ApplyTesterGrants(tester, grants[tester.UserId]), 1)
+		expect.equal(kit.s.currency:Get(tester, "Scrap"), 5100)
+		-- Anyone else gets nothing.
+		local other = kit:join()
+		expect.equal(kit.s.currency:Get(other, "Scrap"), 0)
+	end)
+
+	t.test("shipped tester grants are well formed", function()
+		local list = require(ServerScriptService.Core.TesterGrants)
+		local keys = {}
+		local count = 0
+		for userId, grants in list do
+			expect.truthy(type(userId) == "number" and userId > 0)
+			for _, g in grants do
+				count += 1
+				expect.truthy(type(g.Key) == "string" and keys[g.Key] == nil)
+				keys[g.Key] = true
+				expect.truthy(g.Currency == "Scrap" or g.Currency == "Credits" or g.Currency == "Cores" or g.Currency == "EventTokens")
+				expect.truthy(type(g.Amount) == "number" and g.Amount > 0 and g.Amount <= 100000)
+				expect.truthy(type(g.Note) == "string" and #g.Note > 0)
+			end
+		end
+		expect.truthy(count <= 10) -- a short list of team testers, not a giveaway
+	end)
+
 	t.test("grant and remove currency are audited", function()
 		local kit = TestKit.new()
 		local p = kit:join()

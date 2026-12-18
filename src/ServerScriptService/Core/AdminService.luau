@@ -25,6 +25,9 @@
 	      ComponentValidator. Components in an old format (e.g. "v1 component format")
 	      can't be restored: grant a replacement with GrantComponent instead.
 	  AdminService.GetSuspicion(player) -> { [reason]: count }   (current minute)
+	Tester grants (Core.TesterGrants, by UserId) are paid automatically when a listed player's
+	data loads: Class:ApplyTesterGrants(player, list) pays each grant whose Key isn't in
+	Audit.TesterGrants yet, audits it, and marks the Key so it is paid once per account.
 	  AdminService.GetAudit(player) -> { entry }?               (read-only)
 
 	Errors: "bad_note", "not_loaded", "not_found", "invalid", "duplicate_uid", "full",
@@ -138,6 +141,31 @@ function Class.GrantComponent(self: any, player: any, definitionId: string, rari
 		self:_audit(player, "GrantComponent", note, false, `{detail} ({tostring(result)})`)
 	end
 	return component, result
+end
+
+-- Pays the one-time grants in `list` that this account hasn't received. Returns how many were paid.
+function Class.ApplyTesterGrants(self: any, player: any, list: { any }?): number
+	if type(list) ~= "table" or not self._deps.data:IsLoaded(player) then
+		return 0
+	end
+	local paid = 0
+	for _, grant in list do
+		local audit = self._deps.data:_peek(player, "Audit")
+		local done = audit and type(audit.TesterGrants) == "table" and audit.TesterGrants[grant.Key] == true
+		if not done and type(grant.Key) == "string" then
+			-- Mark first, so a failure can't lead to a double payment on a retry.
+			self._deps.data:Update(player, "Audit", function(a)
+				a.TesterGrants = if type(a.TesterGrants) == "table" then a.TesterGrants else {}
+				a.TesterGrants[grant.Key] = true
+				return a
+			end)
+			local ok = self:GrantCurrency(player, grant.Currency, grant.Amount, `{grant.Note} [{grant.Key}]`)
+			if ok then
+				paid += 1
+			end
+		end
+	end
+	return paid
 end
 
 function Class.ListQuarantine(self: any, player: any): { any }?
