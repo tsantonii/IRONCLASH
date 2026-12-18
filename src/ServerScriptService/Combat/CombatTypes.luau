@@ -41,6 +41,7 @@ export type MatchResult = {
 	EndReason: "KO" | "Decision" | "Draw",
 	Duration: number,
 	Events: { MatchEvent },
+	StartHealth: { A: number, B: number }, -- each robot's full health, for health bars
 	FinalHealth: { A: number, B: number },
 }
 

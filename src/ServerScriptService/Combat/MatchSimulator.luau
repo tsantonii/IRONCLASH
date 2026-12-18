@@ -136,6 +136,7 @@ function MatchSimulator.Simulate(statsA: RobotStats, statsB: RobotStats, seed: n
 		EndReason = endReason,
 		Duration = duration,
 		Events = events,
+		StartHealth = { A = statsA.Health, B = statsB.Health },
 		FinalHealth = { A = health.A, B = health.B },
 	}
 end

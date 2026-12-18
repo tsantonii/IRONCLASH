@@ -11,6 +11,7 @@ Owner: Person 2 (`combat-systems`). Built against the **proposed** robot contrac
 | `StatCalculator` | `ServerScriptService.Combat.StatCalculator` | Robot stats from the component in each slot, damage reduction, attack rate, power rating. |
 | `MatchSimulator` | `ServerScriptService.Combat.MatchSimulator` | Runs a whole automatic match from two stat blocks and a seed. Returns the winner and a time-ordered punch log. |
 | `PveOpponents` | `ServerScriptService.Combat.PveOpponents` | The computer opponent for each PvE level (1 to 50), and a suggested level for a robot's power rating. |
+| `MatchPlayback` | `ReplicatedStorage.Shared.Combat.MatchPlayback` | Plays a finished match back over time as Hit, Miss, KO and End steps, with health, speed control and skip. Shared, so player screens can use it for animations and health bars. |
 | `RobotService` | `ServerScriptService.Combat.RobotService` | A player's robots: create, rename, delete, equip and unequip parts, active robot, fighting style, stats, power rating, "is this component equipped?". |
 
 ### RobotService and Person 1's services
@@ -80,7 +81,7 @@ local result = MatchSimulator.Simulate(statsA, statsB, seed)
 
 ## Tests
 
-Unit tests are in `tests/Combat/` (66 cases). `RobotService_Test` uses fake PlayerData and Inventory services shaped like the contract. They use the built-in harness format from the `rbx-unit-test` Roblox skill: each file returns `function(t)` using `t.test` and `t.expect`.
+Unit tests are in `tests/Combat/` (80 cases). `RobotService_Test` uses fake PlayerData and Inventory services shaped like the contract. They use the built-in harness format from the `rbx-unit-test` Roblox skill: each file returns `function(t)` using `t.test` and `t.expect`.
 
 `tests/` is not in `default.project.json`, so Rojo doesn't sync it. To run the tests, either:
 - copy the case modules into `ServerStorage.UnitTest.Cases` in your dev place and run them with the harness, or
@@ -88,15 +89,16 @@ Unit tests are in `tests/Combat/` (66 cases). `RobotService_Test` uses fake Play
 
 Run them in a **Play** session (server side). In Edit mode, Studio keeps serving the first version of a module it loaded, so after Rojo syncs a change, Edit-mode requires can return stale code.
 
-Last run: 2026-12-18, 66 passed, 0 failed (Studio Play, server, synced by Rojo). The real `TextService` filter was also checked in a playtest: "Iron Crusher" came back unchanged.
+Last run: 2026-12-18, 80 passed, 0 failed (Studio Play, server, synced by Rojo; the 14 MatchPlayback cases ran after the simulator gained StartHealth, the other 66 just before). MatchPlayback was also loaded and played on the client side of a playtest. The real `TextService` filter was also checked in a playtest: "Iron Crusher" came back unchanged.
 
 ## Not built yet
 
 - Wiring `RobotService` to Person 1's real `PlayerDataService` and `InventoryService`, and the `Combat_*` remote handlers (Person 1 owns the remotes module).
-- Match service (runs a match for a player, sends results), matchmaking for PvP, abilities, animations, effects, spectating, combat UI.
+- Match service (runs a match for a player, sends results), matchmaking for PvP, abilities, animations, effects, spectating, combat UI. `MatchPlayback` is ready for the animation and UI side.
 
 ## Contract additions to propose after PR #4
 
 - The fighting style ids (`Balanced`, `Brawler`, `Speedster`, `Tank`) for `Robot.FightingStyle`.
 - A `Combat_SetFightingStyle(robotId, styleId)` remote, which section 8.7 doesn't list yet.
 - `RobotService.RefilterNames(player)`, to be called on join.
+- `MatchResult.StartHealth` (added so health bars know each robot's full health), and `ReplicatedStorage.Shared.Combat` as Combat's shared folder.
