@@ -1,0 +1,5 @@
+# Toolchain versions for IRONCLASH, managed by Rokit (https://github.com/rojo-rbx/rokit).
+# Every developer runs `rokit install` in the repo folder to get these exact versions.
+
+[tools]
+rojo = "rojo-rbx/rojo@7.8.0"
