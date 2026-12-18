@@ -9,11 +9,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
 local CombatOpponents = require(ReplicatedStorage.Config.CombatOpponents)
 local RobotAssembler = require(script.Parent.RobotAssembler)
-local CoreConfigFixture = require(script.Parent.CoreConfigFixture)
 
 local Opponents = {}
 
-local definitions, multipliers = CoreConfigFixture.Resolve()
+-- Core's real component definitions and rarity multipliers (Person 1's config).
+local Components = require(ReplicatedStorage.Config.Components) :: any
+local Rarities = require(ReplicatedStorage.Config.Rarities) :: any
+local definitions = Components.Definitions
+local multipliers = {}
+for id, tier in Rarities.Tiers do
+	multipliers[id] = tier.StatMultiplier
+end
 
 local function round2(n: number): number
 	return math.floor(n * 100 + 0.5) / 100

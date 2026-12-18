@@ -1,0 +1,49 @@
+--!strict
+--[[
+	Combat remote definitions
+	Owner: Person 2 (Combat). Merged into Remotes.Definitions (Person 1's file), which is the single list
+	Core creates remotes from. Same format and rules as Definitions (SHARED_CONTRACTS section 4).
+	Handlers: ServerScriptService.Combat.CombatRemotes, bound through Core's RemoteGuard.
+	Clients send intent only; everything is decided on the server.
+]]
+
+local Inventory = require(script.Parent.Parent.Config.Inventory)
+
+local INDEX = { Type = "integer", Min = 1, Max = Inventory.MaxLoadouts }
+local NAME = { Type = "string", MaxLength = 80 }
+local STYLE = { Type = "enum", Values = { "Aggressor", "Heavyweight", "Technical", "Defensive", "Berserker" } }
+local ABILITY = { Type = "enum", Optional = true, Values = { "Overdrive", "TitanPunch", "EmpBurst", "ReinforcedGuard", "AdrenalineSurge", "Counterstrike", "InfernoDrive", "CriticalProtocol" } }
+local ID = { Type = "string", MaxLength = 32 }
+
+return {
+	---------------------------------------------------------------- Combat: client -> server
+	-- () -> { ok, Value = Profile }  robots per loadout, PvE and PvP progress
+	Combat_GetProfile = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 5, PerSecond = 1 } },
+	-- (loadoutIndex, name) -> { ok, err? }  filtered; also limited to one name per minute by RobotService
+	Combat_RenameRobot = { Kind = "Function", From = "Client", Args = { INDEX, NAME }, Rate = { Capacity = 2, PerSecond = 0.2 }, Exclusive = true },
+	-- (loadoutIndex, styleId) -> { ok, err? }
+	Combat_SetStyle = { Kind = "Function", From = "Client", Args = { INDEX, STYLE }, Rate = { Capacity = 5, PerSecond = 1 } },
+	-- (loadoutIndex, abilityId?, abilityId?) -> { ok, err? }
+	Combat_SetAbilities = { Kind = "Function", From = "Client", Args = { INDEX, ABILITY, ABILITY }, Rate = { Capacity = 5, PerSecond = 1 } },
+	-- (level) -> { ok, Value?, err? }
+	Combat_StartPve = { Kind = "Function", From = "Client", Args = { { Type = "integer", Min = 1, Max = 100 } }, Rate = { Capacity = 3, PerSecond = 0.5 } },
+	-- (mode "Casual" | "Ranked") -> { ok, err? }
+	Combat_JoinQueue = { Kind = "Function", From = "Client", Args = { { Type = "enum", Values = { "Casual", "Ranked" } } }, Rate = { Capacity = 3, PerSecond = 0.5 } },
+	Combat_LeaveQueue = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 1 } },
+	-- (targetUserId, bestOf 1|3, private) -> { ok, Value = challengeId?, err? }
+	Combat_Challenge = { Kind = "Function", From = "Client", Args = { { Type = "integer", Min = 1, Max = 2 ^ 53 }, { Type = "integer", Min = 1, Max = 3 }, { Type = "boolean" } }, Rate = { Capacity = 2, PerSecond = 0.2 } },
+	-- (challengeId, accept) -> { ok, err? }
+	Combat_RespondChallenge = { Kind = "Function", From = "Client", Args = { ID, { Type = "boolean" } }, Rate = { Capacity = 3, PerSecond = 1 } },
+	-- () -> { ok, Value = battles }
+	Combat_ListBattles = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 } },
+	-- (battleId) -> { ok, err? }  the battle itself arrives through Combat_BattleStarted
+	Combat_Spectate = { Kind = "Function", From = "Client", Args = { ID }, Rate = { Capacity = 3, PerSecond = 0.5 } },
+	Combat_StopSpectating = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 1 } },
+
+	---------------------------------------------------------------- Combat: server -> client
+	Combat_BattleStarted = { Kind = "Event", From = "Server" }, -- (packet) the whole battle, once
+	Combat_BattleFinished = { Kind = "Event", From = "Server" }, -- (summary) results, after playback time
+	Combat_ChallengeReceived = { Kind = "Event", From = "Server" }, -- (challenge)
+	Combat_ChallengeAnswered = { Kind = "Event", From = "Server" }, -- ({ ChallengeId, Accepted, Reason? })
+	Combat_ProfileChanged = { Kind = "Event", From = "Server" }, -- (profile)
+}

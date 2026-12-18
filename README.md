@@ -47,7 +47,7 @@ src/                 Luau code, synced into Studio by Rojo (see default.project.
   StarterGui/          UI scripts and UI built in code
   Workspace/           Not synced by Rojo; world geometry is built in Studio
 assets/              Source art: blender/, robots/, components/, arenas/, effects/, audio/
-tests/               Unit tests for ModuleScripts
+tests/               Unit tests, synced to ServerStorage.UnitTest (see documentation/STUDIO_WORKFLOW.md)
 documentation/       Workflow and system docs
 tools/               Setup scripts
 ```
@@ -57,4 +57,6 @@ tools/               Setup scripts
 - [PROJECT_RULES.md](PROJECT_RULES.md): rules every developer follows
 - [SHARED_CONTRACTS.md](SHARED_CONTRACTS.md): shared data structures and interfaces between areas
 - [GAME_DESIGN.md](GAME_DESIGN.md): what the game is
+- [documentation/INTEGRATION_GUIDE.md](documentation/INTEGRATION_GUIDE.md): how to build on Core (data, currency, inventory, remotes, clicking)
+- [documentation/CORE_ARCHITECTURE.md](documentation/CORE_ARCHITECTURE.md): how Core works inside, known gaps and risks
 - [CHANGELOG.md](CHANGELOG.md): what changed and when

@@ -1,6 +1,6 @@
 # Combat Systems
 
-Owner: Person 2 (`combat-systems`). Built on Person 1's Core contract v0.3 (tsantonii/IRONCLASH#5). The agreed integration points are in `SHARED_CONTRACTS.md` section 8.
+Owner: Person 2 (`combat-systems`). Built on Person 1's Core (merged to `main` in tsantonii/IRONCLASH#5 and #6). The integration points are in `SHARED_CONTRACTS.md` section 13.
 
 Fights are **automatic**. The server simulates the whole battle from both robots' stats and a server seed, and sends the result to the clients. Clients only play it back. Nothing a client sends can change who wins.
 
@@ -25,7 +25,8 @@ Fights are **automatic**. The server simulates the whole battle from both robots
 | `Rating` | `ServerScriptService.Combat` | Elo, divisions and matchmaking compatibility, including beginner protection. |
 | `RobotService` | `ServerScriptService.Combat` | The `Robots` data area: names (filtered), styles, abilities, PvE progress, PvP record. Builds the fighter for the active loadout. |
 | `BattleService` | `ServerScriptService.Combat` | PvE, casual and ranked queues, challenges, private matches, best of three, spectating, disconnects, finishing. |
-| `CombatRemotes` | `ServerScriptService.Combat` | Remote definitions and their handlers. |
+| `CombatDefinitions` | `ReplicatedStorage.Remotes` | Combat's remote declarations, merged into Core's `Remotes.Definitions`. |
+| `CombatRemotes` | `ServerScriptService.Combat` | Handlers for those remotes, bound through Core's `RemoteGuard`. |
 | `CombatBootstrap` | `ServerScriptService.Combat` | Wires everything to Core at startup. Stays idle (with a warning) until Core and the remote definitions exist. |
 | `CombatServices` | `ServerScriptService.Combat` | Shared handles (`Robots`, `Battles`) for other server systems. |
 | `MatchPlayback` | `ReplicatedStorage.Shared.Combat` | Pure timeline of a battle packet: intro, events, games, outro, late join, speed and skip. Validates packets. |
@@ -104,16 +105,23 @@ The presenter reads ahead in the battle log, so each punch winds up before its i
 - playback;
 - the Blender rig data.
 
-They use the same `expect` API as Person 1's `tests/RunUnitTest.luau`, and run in Studio Play (Server) once `tests` is mapped to `ServerStorage.UnitTest` (core-systems).
+They run with Person 1's runner alongside the Core tests: in Studio Play, on the server, run `require(game.ServerStorage.UnitTest.RunUnitTest)()`, or pass `"Combat"` to run only these.
 
-Last run: **87/87 passed**. A boss fight simulates in about 0.4 ms, and 500 fights take under a second. The client presentation was checked in Studio with a real boss battle sent over a RemoteEvent: entrance, fight, abilities, KO, victory and result card.
+Last run: **300/300 passed** (Core's 213 and combat's 87). A boss fight simulates in about 0.4 ms, and 500 fights take under a second.
+
+**End to end on the real Core**, in a Studio playtest:
+- With an empty loadout, the robot is refused.
+- The player was given five real Epic parts through `AdminService` and equipped them with `LoadoutService`.
+- From the client, through `CombatNet` and the real remotes: a locked level is refused; a forged style is rejected by `RemoteGuard`; the profile loads; abilities save; the PvE fight starts; and a second start is refused as `Busy`.
+- The fight played in the world with the HUD and result card.
+- The server then saved `Pve.Cleared = 1` in the real `Robots` data and called the rewards hook with the declared rewards.
 
 ## Known limitations
 
-- `CoreConfigFixture` copies Core's component and rarity numbers until core-systems is merged. After the merge it reads the real `Config.Components` and `Config.Rarities`, and the fixture can be deleted.
-- The combat remotes must be copied into `Remotes.Definitions`. Until then combat is idle.
 - Sound ids are empty, so everything is silent until Person 3 fills `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.
 - Robots are placeholder block models in each component's rarity colours. Person 3's final part models can replace the boxes in `RobotRig`; joints and animations stay the same.
+- Rewards are only declared. Nothing is granted until Person 4 connects `CombatServices.Battles:SetOnFinished`.
 - Training-tier fights average about 13 s between evenly matched robots, slightly above the 10–12 s target. Stronger players finish faster.
-- The HUD and challenge prompt are functional but basic. Person 3 owns the final UI style and can restyle them freely.
-- Not tested yet: the whole thing running against the real Core services. Combat's server code has only run against the test kit's fakes, because core-systems isn't merged on this branch.
+- The HUD and challenge prompt are functional but basic. Person 3 owns the final UI style and can restyle them freely. There is no menu yet for starting fights; menus call `CombatNet`.
+- PvP, spectating and best of three are covered by tests with fake players, but haven't been played by two real clients yet. That needs a multi-client Studio test or a live server.
+- `PlayerDataService.WaitForData` returns nil if called before a player's data has started loading. Combat only reads data from player requests and on `OnLoaded`, so it never hits this, but new callers should know.
