@@ -233,7 +233,7 @@ end
 function CombatPresenter:_showOnScreens()
 	self._screens = {}
 	local a, b = self.Packet.Fighters.A, self.Packet.Fighters.B
-	local text = string.upper(string.format("%s\nVS\n%s", tostring(a.Name), tostring(b.Name)))
+	local text = string.upper(string.format("%s\nVS\n%s", tostring(a.OwnerName or a.Name), tostring(b.OwnerName or b.Name)))
 	for _, inst in workspace:GetDescendants() do
 		if inst:IsA("BasePart") and inst:GetAttribute("ArenaScreen") ~= nil and (inst.Position - self.Centre).Magnitude < 150 then
 			local labelInst = inst:FindFirstChildWhichIsA("SurfaceGui")
@@ -275,7 +275,7 @@ function CombatPresenter:_intro()
 		self.Effects:Shake(0.6)
 		CombatPresenter.Crowd:Fire("Roar", 1)
 	else
-		self.HUD:Banner(string.upper(packet.Fighters.A.Name or "?") .. "  VS  " .. string.upper(b.Name or "?"), nil, packet.Intro - 0.6)
+		self.HUD:Banner(string.upper(packet.Fighters.A.OwnerName or packet.Fighters.A.Name or "?") .. "  VS  " .. string.upper(b.OwnerName or b.Name or "?"), nil, packet.Intro - 0.6)
 		CombatPresenter.Crowd:Fire("Cheer", 0.5)
 	end
 	self.Effects:Sound(P.Sounds.Bell)
@@ -725,7 +725,7 @@ function CombatPresenter:_outro(winner: string)
 		text, color = if won then "VICTORY!" else "DEFEAT", if won then Color3.fromRGB(255, 215, 70) else Color3.fromRGB(200, 70, 70)
 		self.Effects:Sound(if won then P.Sounds.Victory else P.Sounds.Defeat)
 	else
-		text, color = string.upper(self.Packet.Fighters[winner].Name or "?") .. " WINS", COLORS[winner]
+		text, color = string.upper(self.Packet.Fighters[winner].OwnerName or self.Packet.Fighters[winner].Name or "?") .. " WINS", COLORS[winner]
 	end
 	self.HUD:Banner(text, color, self.Packet.Outro)
 	self.Effects:Sound(P.Sounds.Cheer)
@@ -782,11 +782,12 @@ function CombatPresenter:ShowSummary(summary: any)
 		end
 		local change = summary.RatingChange and summary.RatingChange[self.YourSide]
 		if change then
-			table.insert(lines, string.format("Rating %s%d", if change >= 0 then "+" else "", change))
+			local division = summary.Division and summary.Division[self.YourSide]
+			table.insert(lines, string.format("Rating %s%d%s", if change >= 0 then "+" else "", change, if type(division) == "string" then "  ·  " .. division else ""))
 		end
 	else
 		color = if winner == "A" or winner == "B" then COLORS[winner] else Color3.fromRGB(220, 220, 220)
-		table.insert(lines, if winner == "Draw" then "DRAW" else string.upper(self.Packet.Fighters[winner].Name or "?") .. " WINS")
+		table.insert(lines, if winner == "Draw" then "DRAW" else string.upper(self.Packet.Fighters[winner].OwnerName or self.Packet.Fighters[winner].Name or "?") .. " WINS")
 	end
 	if not self.Playback:IsDone() then
 		self:Skip()

@@ -100,6 +100,17 @@ function BattleService:_queued(player: any): (any?, number?)
 	return nil, nil
 end
 
+-- The player's display name, shown in PvP so two robots with the same name can be told apart.
+local function ownerName(player: any): string?
+	if player == nil then
+		return nil
+	end
+	local ok, name = pcall(function()
+		return player.DisplayName or player.Name
+	end)
+	return if ok and type(name) == "string" then name else nil
+end
+
 -- What a fighter looks like to clients (no hidden or exploitable data; stats are derived and public).
 local function publicFighter(fighter: any, extra: any?): any
 	local view = {
@@ -172,10 +183,10 @@ function BattleService:_start(mode: string, players: any, fighters: any, options
 end
 
 function BattleService:_packet(battle: any, side: string?, elapsed: number): any
-	local extraA = if battle.Pve then nil else { UserId = battle.Players.A and uid(battle.Players.A) }
+	local extraA = if battle.Pve then nil else { UserId = battle.Players.A and uid(battle.Players.A), OwnerName = ownerName(battle.Players.A) }
 	local extraB = if battle.Pve
 		then { Level = battle.Pve.Level, Tier = battle.Pve.Tier, Boss = battle.Pve.Boss, Color = battle.Pve.Visual.Color }
-		else { UserId = battle.Players.B and uid(battle.Players.B) }
+		else { UserId = battle.Players.B and uid(battle.Players.B), OwnerName = ownerName(battle.Players.B) }
 	return {
 		BattleId = battle.Id,
 		Mode = battle.Mode,
@@ -463,6 +474,7 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 			before[side] = if areas[side] then areas[side].Pvp.Rating else P.StartRating
 		end
 		summary.RatingChange = {}
+		summary.Division = {}
 		for side, player in battle.Players do
 			local other = if side == "A" then "B" else "A"
 			local s = score(winner, side)
@@ -470,6 +482,7 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 			if ranked and areas[side] then
 				after = Rating.Update(before[side], before[other], s, areas[side].Pvp.Games)
 				summary.RatingChange[side] = after - before[side]
+				summary.Division[side] = Rating.Division(after)
 			end
 			-- Recorded for the player who left too, so leaving never dodges a loss.
 			self._robots:RecordPvp(player, s, after)

@@ -31,7 +31,8 @@ return {
 	Combat_JoinQueue = { Kind = "Function", From = "Client", Args = { { Type = "enum", Values = { "Casual", "Ranked" } } }, Rate = { Capacity = 3, PerSecond = 0.5 } },
 	Combat_LeaveQueue = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 1 } },
 	-- (targetUserId, bestOf 1|3, private) -> { ok, Value = challengeId?, err? }
-	Combat_Challenge = { Kind = "Function", From = "Client", Args = { { Type = "integer", Min = 1, Max = 2 ^ 53 }, { Type = "integer", Min = 1, Max = 3 }, { Type = "boolean" } }, Rate = { Capacity = 2, PerSecond = 0.2 } },
+	-- Target user ids can be negative: Studio's test players are -1, -2... The server checks the player is here.
+	Combat_Challenge = { Kind = "Function", From = "Client", Args = { { Type = "integer", Min = -(2 ^ 53), Max = 2 ^ 53 }, { Type = "integer", Min = 1, Max = 3 }, { Type = "boolean" } }, Rate = { Capacity = 2, PerSecond = 0.2 } },
 	-- (challengeId, accept) -> { ok, err? }
 	Combat_RespondChallenge = { Kind = "Function", From = "Client", Args = { ID, { Type = "boolean" } }, Rate = { Capacity = 3, PerSecond = 1 } },
 	-- () -> { ok, Value = battles }

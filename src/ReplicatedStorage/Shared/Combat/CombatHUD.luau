@@ -173,7 +173,7 @@ function CombatHUD:SetFighters(packet: any)
 		local styleName = if style and style.DisplayName then style.DisplayName else f.Style
 		panel.Sub.Text = if f.Level
 			then string.format("Level %d%s  ·  %s", f.Level, if f.Boss then "  ·  BOSS" else "", styleName)
-			else string.format("%s  ·  Power %d", styleName, f.PowerRating or 0)
+			else string.format("%s%s  ·  Power %d", if type(f.OwnerName) == "string" then f.OwnerName .. "  ·  " else "", styleName, f.PowerRating or 0)
 		for i, slot in panel.Slots do
 			local id = f.Abilities and f.Abilities[i]
 			local cfg = id and CombatConfig.Abilities[id]

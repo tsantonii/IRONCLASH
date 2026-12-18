@@ -128,5 +128,5 @@ Last run: **300/300 passed** (Core's 213 and combat's 87). A boss fight simulate
 - Rewards are only declared. Nothing is granted until Person 4 connects `CombatServices.Battles:SetOnFinished`.
 - Fight length is on target: a player with parts as good as a Training bot's wins about 92% of those fights, in 10 s on average. Stronger players finish faster.
 - The HUD and challenge prompt are functional but basic. Person 3 owns the final UI style and can restyle them freely. There is no menu yet for starting fights; menus call `CombatNet`.
-- PvP, spectating and best of three are covered by tests with fake players, but haven't been played by two real clients yet. That needs a multi-client Studio test or a live server.
+- PvP was played by two real clients in a Studio "Server & Clients" test: casual and ranked queues, a best-of-three challenge, spectating a live fight, and leaving mid-fight (the other player wins by forfeit). Not yet tried on a live server with real accounts.
 - `PlayerDataService.WaitForData` returns nil if called before a player's data has started loading. Combat only reads data from player requests and on `OnLoaded`, so it never hits this, but new callers should know.

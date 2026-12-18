@@ -92,6 +92,15 @@ return function(t)
 		end
 		expect.equal(ra.Games, 1)
 		expect.truthy(k.finished[1].outcome.Division ~= nil)
+		-- Each player's packet names both owners (two robots can share a name), and the result card
+		-- gets each side's rating change and division.
+		local packet = k:sentTo(a, "Combat_BattleStarted")[1]
+		expect.equal(packet.Fighters.A.OwnerName, a.Name)
+		expect.equal(packet.Fighters.B.OwnerName, b.Name)
+		local summary = k:sentTo(a, "Combat_BattleFinished")[1]
+		expect.equal(type(summary.Division.A), "string")
+		expect.equal(type(summary.Division.B), "string")
+		expect.equal(type(summary.RatingChange.A), "number")
 	end)
 	t.test("casual games don't change rating", function()
 		local k = K.new()

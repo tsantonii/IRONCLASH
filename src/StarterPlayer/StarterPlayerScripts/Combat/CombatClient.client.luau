@@ -14,11 +14,23 @@ local MatchPlayback = require(Combat:WaitForChild("MatchPlayback")) :: any
 local player = Players.LocalPlayer
 local current: any = nil
 local pendingSummary: { [string]: any } = {}
+local prompts: { [ScreenGui]: true } = {} -- open challenge invitations
+
+local function closePrompts()
+	for gui in prompts do
+		gui:Destroy()
+	end
+	table.clear(prompts)
+end
 
 local function play(packet: any)
 	if MatchPlayback.Validate(packet) ~= nil then
 		warn("[CombatClient] ignored a malformed battle packet")
 		return
+	end
+	-- A battle is starting (often the challenge just accepted): invitations are stale now.
+	if packet.YourSide then
+		closePrompts()
 	end
 	if current then
 		current:Destroy()
@@ -91,6 +103,7 @@ local function challengePrompt(challenge: any)
 		b.Parent = card
 		Instance.new("UICorner").Parent = b
 		b.Activated:Connect(function()
+			prompts[gui] = nil
 			gui:Destroy()
 			CombatNet.RespondChallenge(challenge.ChallengeId, accept)
 		end)
@@ -98,7 +111,9 @@ local function challengePrompt(challenge: any)
 	button("Fight", 12, Color3.fromRGB(60, 170, 90), true)
 	button("Decline", 178, Color3.fromRGB(150, 60, 60), false)
 	gui.Parent = player:WaitForChild("PlayerGui")
+	prompts[gui] = true
 	task.delay(challenge.ExpiresIn or 30, function()
+		prompts[gui] = nil
 		gui:Destroy()
 	end)
 end
