@@ -15,3 +15,7 @@ sourcemap.json
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Blender backup copies (the .blend itself is kept)
+*.blend1
+*.blend2

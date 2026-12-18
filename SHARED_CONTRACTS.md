@@ -442,6 +442,49 @@ No remotes are needed: this is server-to-client display data only.
 - **Person 1:** Core's mutations are `Overclocked`, `Galvanized`, `Corrupted`, `Prismatic` and `Glitched`. Person 3 maps them, and `Variant`, to visuals (12.3). Events can raise mutation chance overall, but cannot target one mutation. Add per-mutation weights if you want themed events like "Prismatic Rush".
 - **Person 4:** seasonal currencies, shops and rewards reference a season by its `Id` in `Config.World.Seasons`. Check `WorldEventService.IsSeasonActive(id)` on the server before selling or granting.
 
+## 14. Combat (Person 2) *(Proposed on `combat-systems`, PR #4; built as 12.1 suggests)*
+
+**Reviewers:** Person 1 (Core use, remotes), Person 3 (arena, sounds, UI), Person 4 (rewards, unlocks). Full details: `documentation/COMBAT.md`.
+
+- **Robots.** A robot is a saved loadout plus combat's own data, keyed by loadout index. Combat reads parts with `LoadoutService.GetActiveLoadout` and `IsComplete`, computes stats every battle (never stored), and leaves equipping to `Core_EquipComponent` / `Core_UnequipSlot`. A battle snapshots the stats when it starts, so changing parts mid-battle has no effect on it.
+- **`Robots` area** (written only by `Combat.RobotService` through `PlayerDataService.Update`; repaired on read):
+  ```lua
+  Robots = {
+    Version = 1,
+    Robots = { ["<loadout index>"] = { Name: string, Style: StyleId, Abilities: { AbilityId } } },  -- up to 2 abilities
+    Pve = { Cleared: number },                                  -- highest PvE level beaten, 0..30
+    Pvp = { Rating, Peak, Games, Wins, Losses, Draws: number },
+  }
+  ```
+- **Stat meaning:**
+  - Skeleton: Durability is health; Weight adds health and punch but slows punches; Stability resists stagger.
+  - Systems: Power is damage; Energy is the ability energy pool.
+  - Neuroptics: Accuracy is hit chance, Reaction is evasion, CritChance is crit chance.
+  - Wiring: AttackSpeed is punch speed; Efficiency covers energy regen and cost; AbilityRate is cooldowns.
+  - Shell: Armor reduces punch damage; Resistance reduces ability damage and effects.
+  - Formulas live in `Config.CombatConfig`.
+- **Stable ids.**
+  - Styles: `Aggressor`, `Heavyweight`, `Technical`, `Defensive`, `Berserker`.
+  - Abilities: `Overdrive`, `TitanPunch`, `EmpBurst`, `ReinforcedGuard`, `AdrenalineSurge`, `Counterstrike`, `InfernoDrive`, `CriticalProtocol`.
+  - PvP divisions: `Bronze`, `Silver`, `Gold`, `Platinum`, `Diamond`, `Champion`.
+- **Remotes.** Declared in `Remotes.CombatDefinitions` and merged into `Remotes.Definitions`, all `Combat_*`. Client functions return `{ ok, Value?, err? }`. The server sends `Combat_BattleStarted` (the whole battle, once), `Combat_BattleFinished`, `Combat_ChallengeReceived`, `Combat_ChallengeAnswered` and `Combat_ProfileChanged`. Clients use `Shared.Combat.CombatNet`.
+  - Battle packet fighters (`Fighters.A` / `.B`): `Name, Style, Abilities, Mechanics, PowerRating, Visual, CooldownMultiplier`. PvP adds `UserId, OwnerName` (the player's display name; robots often share a name). PvE's opponent adds `Level, Tier, Boss, Color`.
+  - Battle summary (`Combat_BattleFinished`): `BattleId, Mode, Winner ("A"|"B"|"Draw"), Reason ("Normal"|"Forfeit")`. PvE adds `Level, FirstClear`; PvP adds `RatingChange = { A?, B? }` and `Division = { A?, B? }` (ranked only).
+  - `Combat_Challenge` takes the target's `UserId`. It may be negative in Studio tests; the server checks that the player is in the game.
+- **Hooks** (server, `Combat.CombatServices`):
+  ```lua
+  CombatServices.Battles:SetOnFinished(fn(player, outcome))   -- Person 4 grants rewards; combat grants nothing
+  -- outcome: { BattleId, Mode, Won, Draw, Level?, Tier?, Boss?, FirstClear?, DeclaredRewards? = { Scrap, Credits },
+  --            Ranked?, Division?, OpponentUserId?, Forfeit? }
+  CombatServices.Robots:SetAbilityUnlockCheck(fn(player, abilityId) -> boolean)  -- Person 4; default: all unlocked
+  ```
+- **Person 3.**
+  - Arena markers are parts with attribute `ArenaMarker` = `RedCorner` / `BlueCorner` / `RedEntrance` / `BlueEntrance`.
+  - Arena: combat uses the `RedCorner` / `BlueCorner` markers on the `WorldBuilder` ring.
+  - World modifiers (optional): if `WorldEventService.GetActiveModifiers()` exists, combat reads `CombatThemeBoost` and `CritChanceBonus` (0 to 0.25) from it. It doesn't exist yet (13.5), so combat uses none.
+  - `Shared.Combat.CombatPresenter.Crowd` and `.Moment` signals are available.
+  - Sound ids go in `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.
+
 ---
 
 ## Change log
@@ -453,5 +496,6 @@ No remotes are needed: this is server-to-client display data only.
 | 0.3 | 2026-12-17 | Core implemented: schema v2 (migration from v1), five categories, ten rarities, ComponentInstance v2, currencies incl. EventTokens, CurrencyService moved to Core as the validated ledger (Person 4 calls it), RNG/luck/pity/odds, machines, inventory, loadouts, clicking, boosts, event modifiers, RemoteGuard, Core remotes, CoreClient. Supersedes Person 2's slot/rarity/stat proposal (section 12.1). |
 | 0.4 | 2026-12-17 | Offline auto-scavenge earnings (Stats.LastSeen/OfflinePaidAt/LastOffline/ScrapFromOffline). AdminService support tools and the Audit area. GrantSpecific returns `bad_mutation`. `GetAutoScavengePerTick(player, permanentOnly?)`. |
 | 0.5 | 2026-12-17 | Accessibility auto-click: `AutoClick` setting, `Config.Click.AutoClick`, `ClickResult.Auto`, `Stats.AutoClicks` / `ScrapFromAutoClicks`, `CoreClient.SetAutoClick`, `ProfileView.Click.AutoClick`. |
+| 0.5 + combat | 2026-12-17 | Person 2 proposes section 14 (combat on loadouts, the `Robots` area, `Combat_*` remotes, hooks). Version number left for Person 1 to bump on merge. |
 | 0.6 | 2026-12-18 | `PlayerDataService.OnReleasing(fn)`: runs before a leaving player's final save, so leave-time results (combat forfeits) are never lost. |
 | 0.7 | 2026-12-18 | Schema v3. Parts gain `Condition` (1–100), upgrade `Level` and `RolledStats`; v2 parts migrate unchanged. Part upgrades, salvage (Scrap), sell (Credits), discovery rewards and deleting loadout presets (section 7, 7.2). `Core_DeleteLoadout`, `Core_UpgradeComponent`, `Core_SalvageComponents`, `Core_SellComponents`. `LoadoutService.OnLoadoutDeleted` for combat's `Robots` keys. `Shared.PartMath`, `Config.PartEconomy`, list remote arguments. |

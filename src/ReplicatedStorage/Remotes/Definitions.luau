@@ -105,4 +105,10 @@ local Definitions = {
 	Core_ModifiersChanged = { Kind = "Event", From = "Server" },
 }
 
+-- Person 2 (Combat): combat's remotes, declared in Remotes.CombatDefinitions.
+for name, definition in require(script.Parent.CombatDefinitions) :: any do
+	assert(Definitions[name] == nil, "duplicate remote name: " .. name)
+	Definitions[name] = definition
+end
+
 return Definitions
