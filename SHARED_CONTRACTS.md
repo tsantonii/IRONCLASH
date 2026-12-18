@@ -486,6 +486,7 @@ No remotes are needed: this is server-to-client display data only.
   - World modifiers (optional): if `WorldEventService.GetActiveModifiers()` exists, combat reads `CombatThemeBoost` and `CritChanceBonus` (0 to 0.25) from it. It doesn't exist yet (13.5), so combat uses none.
   - `Shared.Combat.CombatPresenter.Crowd` and `.Moment` signals are available.
   - Sound ids go in `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.
+  - Ranked leaderboard: `CombatNet.GetLeaderboard()` returns `{ Entries = { { Rank, UserId, Name, Rating, Division } }, UpdatedAt }` (top 50, cached server-side, `Combat_GetLeaderboard`). Or tag any part `RankedLeaderboard` and combat fills it with a top 10 board (attribute `LeaderboardFace` picks the face; Front by default).
 
 ---
 
