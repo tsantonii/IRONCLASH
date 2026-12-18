@@ -12,6 +12,13 @@
 	     (the local dev build does this; see documentation/INTEGRATION.md).
 	  2. Command bar:  require(game.ServerStorage.WorldBuilder).Build()
 
+	Safe by default: it only replaces its OWN two folders. It never deletes or
+	changes anything else in the place unless you ask:
+	  Build({ RemoveDefaults = true })   also deletes the template Baseplate and
+	                                     the default "SpawnLocation"
+	  Build({ SetLighting = true })      also sets place-wide Lighting and adds Bloom
+	Use those only in your own dev place, or in the shared place with the team's OK.
+
 	Interaction: station prompts carry an "OpensScreen" attribute; the client UI
 	opens that screen when the player triggers the prompt.
 	Parts tagged "WeatherAccent" are recoloured by the weather presenter.
@@ -519,7 +526,10 @@ end
 
 ----------------------------------------------------------------------
 
-function WorldBuilder.Build()
+export type Options = { RemoveDefaults: boolean?, SetLighting: boolean? }
+
+function WorldBuilder.Build(options: Options?)
+	local opts: Options = options or {}
 	local old = workspace:FindFirstChild("IRONCLASH_World")
 	if old then
 		old:Destroy()
@@ -528,9 +538,13 @@ function WorldBuilder.Build()
 	if oldLib then
 		oldLib:Destroy()
 	end
-	for _, child in workspace:GetChildren() do
-		if child.Name == "Baseplate" or (child:IsA("SpawnLocation") and child.Name == "SpawnLocation") then
-			child:Destroy()
+	local removed = {}
+	if opts.RemoveDefaults then
+		for _, child in workspace:GetChildren() do
+			if child.Name == "Baseplate" or (child:IsA("SpawnLocation") and child.Name == "SpawnLocation") then
+				table.insert(removed, child:GetFullName())
+				child:Destroy()
+			end
 		end
 	end
 
@@ -566,18 +580,20 @@ function WorldBuilder.Build()
 	buildHalloweenDecor(lib)
 	lib.Parent = ServerStorage
 
-	-- Base lighting (the weather presenter blends from here).
+	-- Base lighting (the weather presenter blends from here). Place-wide, so only when asked.
 	-- Lighting.Technology can't be set by scripts: set it to Future by hand in Studio (Lighting > Technology).
-	Lighting.EnvironmentDiffuseScale = 0.5
-	Lighting.EnvironmentSpecularScale = 0.6
-	Lighting.GlobalShadows = true
-	Lighting.ClockTime = 17.2
-	if not Lighting:FindFirstChildOfClass("Bloom") then
-		local bloom = Instance.new("BloomEffect")
-		bloom.Intensity = 0.6
-		bloom.Size = 28
-		bloom.Threshold = 1.6
-		bloom.Parent = Lighting
+	if opts.SetLighting then
+		Lighting.EnvironmentDiffuseScale = 0.5
+		Lighting.EnvironmentSpecularScale = 0.6
+		Lighting.GlobalShadows = true
+		Lighting.ClockTime = 17.2
+		if not Lighting:FindFirstChildOfClass("Bloom") then
+			local bloom = Instance.new("BloomEffect")
+			bloom.Intensity = 0.6
+			bloom.Size = 28
+			bloom.Threshold = 1.6
+			bloom.Parent = Lighting
+		end
 	end
 
 	local count = 0
@@ -586,7 +602,7 @@ function WorldBuilder.Build()
 			count += 1
 		end
 	end
-	return { parts = count, stations = #STATIONS }
+	return { parts = count, stations = #STATIONS, removed = removed, lighting = opts.SetLighting == true }
 end
 
 return WorldBuilder

@@ -156,7 +156,16 @@ Run it in Studio **Edit mode** from the command bar:
 require(game.ServerStorage.WorldBuilder).Build()
 ```
 
-It replaces `IRONCLASH_World` and `ServerStorage.IRONCLASH_SeasonDecor`, so only run it in the shared place with Person 1's agreement. Once it has run, set Lighting → Technology to **Future** by hand; scripts can't set it.
+By default it only replaces its own two folders, `Workspace.IRONCLASH_World` and `ServerStorage.IRONCLASH_SeasonDecor`, and touches nothing else. Two options change the rest of the place, so use them only in your own dev place or with the team's OK:
+- `Build({ RemoveDefaults = true })` also deletes the template `Baseplate` and the default `SpawnLocation`.
+- `Build({ SetLighting = true })` also sets place-wide Lighting and adds Bloom. Set Lighting → Technology to **Future** by hand; scripts can't set it.
+
+### Putting the world into the shared place
+
+Do this **after** PR #3 is merged into `main`, so the stations' screens and world events exist there too, and with Person 1's agreement:
+1. Person 1 syncs `main` into the shared place as usual.
+2. One person (only one, so two copies are never built at once) runs `Build()` in Edit mode, checks the hub and arena, then decides with the team whether to also run `RemoveDefaults` and `SetLighting`.
+3. Team Create saves it to Roblox automatically. Rerunning `Build()` replaces only the builder's own folders, so hand edits made inside `IRONCLASH_World` are lost on a rerun: make lasting changes in `tools/WorldBuilder.luau` instead.
 
 ## Not built yet (waiting on backends)
 
