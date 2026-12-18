@@ -72,6 +72,15 @@ CombatConfig.Robots = table.freeze({
 	FallbackName = "Robot",
 })
 
+-- Starting matches (MatchService).
+CombatConfig.Matches = table.freeze({
+	-- A player can't start another match until the last one has finished playing back, plus this
+	-- many seconds. Stops players skipping the fight to farm rewards faster.
+	SecondsBetweenMatches = 3,
+	-- Playback speed the busy time assumes. If the UI plays fights at 2x, set this to 2.
+	PlaybackSpeed = 1,
+})
+
 -- Fighting styles: a robot's chosen style multiplies its final stats.
 -- Styles trade one strength for another; none is strictly better.
 CombatConfig.DefaultFightingStyle = "Balanced"
