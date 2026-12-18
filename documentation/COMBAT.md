@@ -18,7 +18,8 @@ The logic modules are **pure**: no player data, DataStores, remotes or real-time
 
 - **Stats:** `stat = base + sum(component stat x rarity multiplier)`. A robot needs all four slots filled.
 - **Attack rate:** `Speed / 10` punches per second, clamped to 0.1 to 4.
-- **Damage:** `Power x (1 - Defense / (Defense + 50)) x random(0.9 to 1.1)`, at least 1.
+- **Misses:** each punch misses with `10% + 1% per point the target's Speed is above the attacker's`, kept between 5% and 30%. A miss deals 0 damage and is logged with `Missed = true` so animations can show a dodge.
+- **Damage (hits):** `Power x (1 - Defense / (Defense + 50)) x random(0.9 to 1.1)`, at least 1.
 - **Match:** KO when health hits 0. After 60 simulated seconds, the higher fraction of health left wins by decision; equal is a draw.
 - **Deterministic:** same stats and seed give the same match, so matches can be replayed for spectating and checked for disputes.
 - **Power rating:** `sqrt(effective health x damage per second) x 10`, for leaderboards and matchmaking.
@@ -27,9 +28,16 @@ The logic modules are **pure**: no player data, DataStores, remotes or real-time
 
 ## Balance notes (for review, not decided)
 
-Measured in Studio on 2026-12-18 with a starter robot (four Common parts, rating 308):
-- It beat PvE levels 1 to 4 in 20 of 20 matches each, and lost to level 5 in 20 of 20. Fights are very predictable because the only randomness is the +/-10% damage spread. A miss or dodge chance would make close fights less certain.
-- `SuggestLevel` suggested level 4 for it, which matches those results.
+Measured in Studio on 2026-12-18 with a starter robot (four Common parts, rating 308), 100 matches per level:
+
+| PvE level (rating) | Before misses | With misses |
+|---|---|---|
+| 4 (281) | 100% wins | 98% wins |
+| 5 (342) | 0% wins | 7% wins |
+| 6 (414) | 0% wins | 0% wins |
+
+- Misses add some upsets near even fights, but a rating gap of about 10% still decides most matches. To make close fights more of a coin flip, raise `MissChance` or `DamageVariance` in `CombatConfig.Match`.
+- `SuggestLevel` suggests level 4 for this robot, which matches the results.
 - PvE ratings: level 1 is 160, level 10 is 793, level 30 is 12,838, level 50 is 154,937. Growth is exponential, so the late levels depend on how strong Person 4's economy makes components.
 
 ## Example
@@ -50,7 +58,7 @@ local result = MatchSimulator.Simulate(statsA, statsB, seed)
 
 ## Tests
 
-Unit tests are in `tests/Combat/` (39 cases). They use the built-in harness format from the `rbx-unit-test` Roblox skill: each file returns `function(t)` using `t.test` and `t.expect`.
+Unit tests are in `tests/Combat/` (43 cases). They use the built-in harness format from the `rbx-unit-test` Roblox skill: each file returns `function(t)` using `t.test` and `t.expect`.
 
 `tests/` is not in `default.project.json`, so Rojo doesn't sync it. To run the tests, either:
 - copy the case modules into `ServerStorage.UnitTest.Cases` in your dev place and run them with the harness, or
@@ -58,7 +66,7 @@ Unit tests are in `tests/Combat/` (39 cases). They use the built-in harness form
 
 Run them in a **Play** session (server side). In Edit mode, Studio keeps serving the first version of a module it loaded, so after Rojo syncs a change, Edit-mode requires can return stale code.
 
-Last run: 2026-12-18, 39 passed, 0 failed (Studio Play, server, synced by Rojo).
+Last run: 2026-12-18, 43 passed, 0 failed (Studio Play, server, synced by Rojo).
 
 ## Not built yet
 

@@ -125,6 +125,13 @@ function StatCalculator.AttacksPerSecond(speed: number): number
 	return math.clamp(perSecond, match.MinAttacksPerSecond, match.MaxAttacksPerSecond)
 end
 
+-- Chance (0 to 1) that an attacker's punch misses a target, from both robots' Speed.
+function StatCalculator.MissChance(attackerSpeed: number, targetSpeed: number): number
+	local match = CombatConfig.Match
+	local chance = match.MissChance + (targetSpeed - attackerSpeed) * match.MissChancePerSpeed
+	return math.clamp(chance, match.MinMissChance, match.MaxMissChance)
+end
+
 --[[
 	One number summing up how strong a robot is, for leaderboards and matchmaking.
 	It is the geometric mean of how much damage the robot can take and how fast it deals damage,

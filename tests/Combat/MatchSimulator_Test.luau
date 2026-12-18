@@ -33,27 +33,80 @@ return function(t)
 		expect.equal(result.Winner, "B")
 	end)
 
-	-- Power 0 still deals MinDamage (1). Speed 5 = one punch every 2 s, so 30 punches each by 60 s:
-	-- both end on 70 of 100, which is a draw.
-	t.test("equal robots that can't knock out end in a draw", function()
+	-- Power 0 hits still deal MinDamage (1). Speed 5 = one punch every 2 s, so 30 punches each by 60 s.
+	-- Each robot loses exactly 1 Health per punch that landed on it.
+	t.test("a match with no KO runs the full time and health matches landed punches", function()
 		local a = { Health = 100, Power = 0, Defense = 0, Speed = 5 }
 		local b = { Health = 100, Power = 0, Defense = 0, Speed = 5 }
 		local result = MatchSimulator.Simulate(a, b, 7)
-		expect.equal(result.Winner, "Draw")
-		expect.equal(result.EndReason, "Draw")
 		expect.equal(#result.Events, 60)
-		expect.near(result.FinalHealth.A, 70)
-		expect.near(result.FinalHealth.B, 70)
 		expect.near(result.Duration, 60)
+		local landedOn = { A = 0, B = 0 }
+		for _, event in result.Events do
+			if not event.Missed then
+				landedOn[if event.Attacker == "A" then "B" else "A"] += 1
+			end
+		end
+		expect.near(result.FinalHealth.A, 100 - landedOn.A)
+		expect.near(result.FinalHealth.B, 100 - landedOn.B)
 	end)
 
-	-- Decision uses the fraction of health left: A keeps 970/1000, B keeps 70/100.
-	t.test("without a KO the higher health fraction wins by decision", function()
+	-- Without a KO, the higher fraction of health left wins; equal fractions are a draw.
+	t.test("without a KO the decision follows the health fractions", function()
+		local a = { Health = 100, Power = 0, Defense = 0, Speed = 5 }
+		local b = { Health = 100, Power = 0, Defense = 0, Speed = 5 }
+		for seed = 1, 20 do
+			local result = MatchSimulator.Simulate(a, b, seed)
+			if result.FinalHealth.A > result.FinalHealth.B then
+				expect.equal(result.Winner, "A")
+				expect.equal(result.EndReason, "Decision")
+			elseif result.FinalHealth.B > result.FinalHealth.A then
+				expect.equal(result.Winner, "B")
+				expect.equal(result.EndReason, "Decision")
+			else
+				expect.equal(result.Winner, "Draw")
+				expect.equal(result.EndReason, "Draw")
+			end
+		end
+	end)
+
+	-- A takes at most 30 damage, so keeps at least 97% of 1000. B would need 28 of A's 30 punches
+	-- to miss to keep more than 97% of 100, which a 10% miss chance makes practically impossible.
+	t.test("a much tougher robot wins by decision", function()
 		local a = { Health = 1000, Power = 0, Defense = 0, Speed = 5 }
 		local b = { Health = 100, Power = 0, Defense = 0, Speed = 5 }
 		local result = MatchSimulator.Simulate(a, b, 3)
 		expect.equal(result.Winner, "A")
 		expect.equal(result.EndReason, "Decision")
+	end)
+
+	-- A miss deals no damage and leaves the target's health unchanged.
+	t.test("missed punches deal no damage", function()
+		local result = MatchSimulator.Simulate({ Health = 10000, Power = 20, Defense = 0, Speed = 40 }, { Health = 10000, Power = 20, Defense = 0, Speed = 40 }, 11)
+		local health = { A = 10000, B = 10000 }
+		local misses = 0
+		for _, event in result.Events do
+			local target = if event.Attacker == "A" then "B" else "A"
+			if event.Missed then
+				misses += 1
+				expect.equal(event.Damage, 0)
+				expect.near(event.TargetHealth, health[target])
+			end
+			health[target] = event.TargetHealth
+		end
+		expect.truthy(misses > 0)
+	end)
+
+	-- Equal Speed = 10% miss chance. Over 480 punches the miss rate should be near 10% (5% to 15%).
+	t.test("miss rate matches the configured chance for equal speeds", function()
+		local result = MatchSimulator.Simulate({ Health = 10000, Power = 20, Defense = 0, Speed = 40 }, { Health = 10000, Power = 20, Defense = 0, Speed = 40 }, 2024)
+		local misses = 0
+		for _, event in result.Events do
+			if event.Missed then misses += 1 end
+		end
+		local rate = misses / #result.Events
+		expect.truthy(#result.Events == 480)
+		expect.truthy(rate >= 0.05 and rate <= 0.15)
 	end)
 
 	-- Events are in time order, inside the match, and health never goes below 0.
@@ -64,7 +117,7 @@ return function(t)
 			expect.truthy(event.Time >= lastTime)
 			expect.truthy(event.Time <= 60)
 			expect.truthy(event.TargetHealth >= 0)
-			expect.truthy(event.Damage >= 1)
+			expect.truthy(if event.Missed then event.Damage == 0 else event.Damage >= 1)
 			lastTime = event.Time
 		end
 		expect.truthy(result.Duration <= 60)
@@ -80,11 +133,13 @@ return function(t)
 		expect.near(result.Duration, last.Time)
 	end)
 
-	-- Damage stays within +/- 10% of Power when Defense is 0 (and above MinDamage).
-	t.test("damage stays within the variance range", function()
+	-- A hit's damage stays within +/- 10% of Power when Defense is 0 (and above MinDamage).
+	t.test("damage of hits stays within the variance range", function()
 		local result = MatchSimulator.Simulate({ Health = 10000, Power = 20, Defense = 0, Speed = 40 }, { Health = 10000, Power = 20, Defense = 0, Speed = 40 }, 42)
 		for _, event in result.Events do
-			expect.truthy(event.Damage >= 18 - 0.01 and event.Damage <= 22 + 0.01)
+			if not event.Missed then
+				expect.truthy(event.Damage >= 18 - 0.01 and event.Damage <= 22 + 0.01)
+			end
 		end
 	end)
 

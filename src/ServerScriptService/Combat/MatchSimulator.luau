@@ -10,7 +10,9 @@
 --
 -- How a match works:
 --   * Each robot punches every 1 / AttacksPerSecond(Speed) seconds, starting one interval in.
---   * Damage = max(MinDamage, Power * (1 - target's DamageReduction) * random(1 +/- DamageVariance)).
+--   * Each punch first rolls StatCalculator.MissChance (faster targets dodge more). A miss deals 0 damage
+--     but is still logged, so animations can show it.
+--   * A hit deals max(MinDamage, Power * (1 - target's DamageReduction) * random(1 +/- DamageVariance)).
 --   * Health reaching 0 is a KO. If both punch at the same moment, a seeded coin flip decides who goes first.
 --   * At MaxDuration, the robot with the higher fraction of its health left wins by decision;
 --     equal fractions are a draw.
@@ -91,14 +93,18 @@ function MatchSimulator.Simulate(statsA: RobotStats, statsB: RobotStats, seed: n
 		local target: Side = if attacker == "A" then "B" else "A"
 		local now = nextAttack[attacker]
 
-		local variance = 1 + rng:NextNumber(-match.DamageVariance, match.DamageVariance)
-		local rawDamage = stats[attacker].Power * (1 - StatCalculator.DamageReduction(stats[target].Defense)) * variance
-		local damage = round2(math.max(match.MinDamage, rawDamage))
-
-		health[target] = math.max(0, round2(health[target] - damage))
+		local missed = rng:NextNumber() < StatCalculator.MissChance(stats[attacker].Speed, stats[target].Speed)
+		local damage = 0
+		if not missed then
+			local variance = 1 + rng:NextNumber(-match.DamageVariance, match.DamageVariance)
+			local rawDamage = stats[attacker].Power * (1 - StatCalculator.DamageReduction(stats[target].Defense)) * variance
+			damage = round2(math.max(match.MinDamage, rawDamage))
+			health[target] = math.max(0, round2(health[target] - damage))
+		end
 		table.insert(events, {
 			Time = round2(now),
 			Attacker = attacker,
+			Missed = missed,
 			Damage = damage,
 			TargetHealth = health[target],
 		})

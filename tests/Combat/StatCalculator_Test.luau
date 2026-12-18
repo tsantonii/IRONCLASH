@@ -138,6 +138,15 @@ return function(t)
 		expect.equal(StatCalculator.PowerRating({ Health = 100, Power = 10, Defense = 0, Speed = 5 }), 224)
 	end)
 
+	-- Miss chance: 10% at equal Speed, +1% per point the target is faster, kept within 5% to 30%.
+	t.test("miss chance follows the speed difference and is clamped", function()
+		expect.near(StatCalculator.MissChance(10, 10), 0.1)
+		expect.near(StatCalculator.MissChance(10, 15), 0.15)
+		expect.near(StatCalculator.MissChance(15, 10), 0.05)
+		expect.near(StatCalculator.MissChance(10, 100), 0.3)
+		expect.near(StatCalculator.MissChance(100, 10), 0.05)
+	end)
+
 	-- Balanced (and no style) leaves stats unchanged.
 	t.test("Balanced and nil style leave stats unchanged", function()
 		local stats = { Health = 100, Power = 10, Defense = 20, Speed = 5 }

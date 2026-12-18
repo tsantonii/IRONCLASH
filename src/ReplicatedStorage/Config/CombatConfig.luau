@@ -50,6 +50,13 @@ CombatConfig.Match = table.freeze({
 	DamageVariance = 0.1,
 	-- A landed punch always does at least this much damage.
 	MinDamage = 1,
+	-- Chance that a punch misses (deals no damage). Faster targets dodge more:
+	-- miss chance = MissChance + (target Speed - attacker Speed) * MissChancePerSpeed,
+	-- kept between MinMissChance and MaxMissChance.
+	MissChance = 0.1,
+	MissChancePerSpeed = 0.01,
+	MinMissChance = 0.05,
+	MaxMissChance = 0.3,
 })
 
 -- Fighting styles: a robot's chosen style multiplies its final stats.

@@ -31,6 +31,7 @@ export type Side = "A" | "B"
 export type MatchEvent = {
 	Time: number, -- simulated seconds since the match started
 	Attacker: Side,
+	Missed: boolean, -- true = the punch missed and Damage is 0
 	Damage: number,
 	TargetHealth: number, -- target's health after this punch (never below 0)
 }
