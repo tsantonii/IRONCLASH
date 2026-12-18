@@ -7,6 +7,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Combat = ServerScriptService.Combat
 local RobotService = require(Combat.RobotService)
 local BattleService = require(Combat.BattleService)
+local SavedRobots = require(Combat.SavedRobots)
 local Opponents = require(Combat.Opponents)
 
 local CombatTestKit = {}
@@ -93,8 +94,15 @@ function CombatTestKit.new(opts: any?)
 			return (string.gsub(text, "badword", "#######"))
 		end,
 	})
+	-- opts.saved: saved robots on (local only), or opts.store: a fake shared store (see CombatTestKit.FakeStore).
+	if opts.saved or opts.store then
+		self.saved = SavedRobots.new({ Store = opts.store or false, Now = function()
+			return kit.clock
+		end })
+	end
 	self.battles = BattleService.new({
 		Robots = self.robots,
+		SavedRobots = self.saved,
 		Now = function()
 			return kit.clock
 		end,
@@ -140,6 +148,30 @@ end
 function CombatTestKit:finishAll()
 	self.clock += 1000
 	self.battles:Update()
+end
+
+-- A fake MemoryStore sorted map shared by several kits ("servers"). fail = true makes every call error.
+function CombatTestKit.FakeStore()
+	local store = { items = {}, fail = false }
+	function store.Set(key, value, sortKey)
+		if store.fail then
+			error("store down")
+		end
+		store.items[key] = { value = deepCopy(value), sortKey = sortKey }
+	end
+	function store.Range(minSort, maxSort, count)
+		if store.fail then
+			error("store down")
+		end
+		local list = {}
+		for _, item in store.items do
+			if item.sortKey > minSort and item.sortKey < maxSort and #list < count then
+				table.insert(list, deepCopy(item.value))
+			end
+		end
+		return list
+	end
+	return store
 end
 
 return CombatTestKit

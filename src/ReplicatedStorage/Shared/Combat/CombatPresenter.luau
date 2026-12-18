@@ -777,6 +777,11 @@ function CombatPresenter:ShowSummary(summary: any)
 		if summary.Reason == "Forfeit" then
 			table.insert(lines, if won then "Your opponent left the battle." else "You left the battle.")
 		end
+		if summary.Saved then
+			local other = self.Packet.Fighters[if self.YourSide == "A" then "B" else "A"]
+			local owner = other and type(other.OwnerName) == "string" and other.OwnerName or "another player"
+			table.insert(lines, "vs " .. owner .. "'s saved robot")
+		end
 		if summary.Level then
 			table.insert(lines, string.format("Level %d%s", summary.Level, if summary.FirstClear then "  ·  First clear!" elseif won then "  ·  Cleared" else ""))
 		end

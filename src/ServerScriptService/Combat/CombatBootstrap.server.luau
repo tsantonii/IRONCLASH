@@ -31,6 +31,7 @@ end
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
 local RobotService = require(Combat.RobotService)
 local BattleService = require(Combat.BattleService)
+local SavedRobots = require(Combat.SavedRobots)
 local CombatRemotes = require(Combat.CombatRemotes)
 
 -- Check combat's categories still match Core's, so a renamed stat fails loudly here, not mid-fight.
@@ -77,6 +78,8 @@ local battles = BattleService.new({
 		end
 		return {}
 	end,
+	-- Copies of players' robots, shared by every server: fought when nobody else is queued.
+	SavedRobots = SavedRobots.new(),
 	OnBattleFinished = nil, -- Person 4: set with CombatServices.Battles:SetOnFinished(fn)
 })
 

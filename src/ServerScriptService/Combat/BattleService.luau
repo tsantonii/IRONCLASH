@@ -20,7 +20,11 @@
 --   Send             (player, remoteName, payload)   default: no-op (wired to RemoteGuard.Fire by bootstrap)
 --   OnBattleFinished optional (player, outcome) for Person 4's rewards; errors are contained
 --   GetWorld         optional () -> world modifiers (Person 3's WorldEventService.GetActiveModifiers)
+--   SavedRobots      optional SavedRobots: queued players with nobody to fight get a saved robot
 --   Now, NewSeed     optional, for tests
+--
+-- Saved robots: a Casual or Ranked battle against a copy of another player's robot has Players.A only
+-- and battle.Saved = { UserId, OwnerName, Rating }. Only the live player gets a result.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -28,6 +32,7 @@ local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
 local BattleEngine = require(script.Parent.BattleEngine)
 local Opponents = require(script.Parent.Opponents)
 local Rating = require(script.Parent.Rating)
+local RobotAssembler = require(script.Parent.RobotAssembler)
 
 local B = CombatConfig.Battle
 local P = CombatConfig.Pvp
@@ -47,6 +52,7 @@ function BattleService.new(deps: any)
 		return {}
 	end
 	self._now = deps.Now or os.clock
+	self._saved = deps.SavedRobots
 	local rng = Random.new()
 	self._newSeed = deps.NewSeed or function()
 		return rng:NextInteger(1, 2 ^ 31 - 1)
@@ -172,6 +178,7 @@ function BattleService:_start(mode: string, players: any, fighters: any, options
 		EndsAt = now + playTime,
 		Spectators = {},
 		Pve = options.Pve,
+		Saved = options.Saved,
 		Finished = false,
 	}
 	self._battles[battle.Id] = battle
@@ -186,6 +193,7 @@ function BattleService:_packet(battle: any, side: string?, elapsed: number): any
 	local extraA = if battle.Pve then nil else { UserId = battle.Players.A and uid(battle.Players.A), OwnerName = ownerName(battle.Players.A) }
 	local extraB = if battle.Pve
 		then { Level = battle.Pve.Level, Tier = battle.Pve.Tier, Boss = battle.Pve.Boss, Color = battle.Pve.Visual.Color }
+		elseif battle.Saved then { UserId = battle.Saved.UserId, OwnerName = battle.Saved.OwnerName, Saved = true }
 		else { UserId = battle.Players.B and uid(battle.Players.B), OwnerName = ownerName(battle.Players.B) }
 	return {
 		BattleId = battle.Id,
@@ -248,7 +256,7 @@ function BattleService:JoinQueue(player: any, mode: any): (boolean?, string?)
 		return nil, reason
 	end
 	local area = self._robots:GetArea(player)
-	table.insert(self._queue, {
+	local entry = {
 		Player = player,
 		Mode = mode,
 		Rating = area.Pvp.Rating,
@@ -256,7 +264,11 @@ function BattleService:JoinQueue(player: any, mode: any): (boolean?, string?)
 		PveCleared = area.Pve.Cleared,
 		Games = area.Pvp.Wins + area.Pvp.Losses + area.Pvp.Draws, -- every PvP game, ranked or not
 		JoinedAt = self._now(),
-	})
+	}
+	table.insert(self._queue, entry)
+	if self._saved then
+		self._saved:Save(player, fighter, entry, ownerName(player))
+	end
 	return true
 end
 
@@ -304,6 +316,62 @@ function BattleService:_matchmake(now: number)
 		end
 	end
 	self._queue = remaining
+	self:_offerSavedRobots(now)
+end
+
+-- Players who have waited SavedRobotWaitSeconds with nobody to fight get a saved robot, if one fits.
+function BattleService:_offerSavedRobots(now: number)
+	local saved = self._saved
+	if saved == nil then
+		return
+	end
+	for _, entry in table.clone(self._queue) do
+		entry.WaitedSeconds = now - entry.JoinedAt
+		if entry.WaitedSeconds >= P.SavedRobotWaitSeconds and not entry.SavedPending and (entry.SavedRetryAt or 0) <= now then
+			entry.SavedPending = true
+			local ranked = entry.Mode == "Ranked"
+			saved:Find(entry, ranked, function(a, b)
+				return Rating.Compatible(a, b, ranked)
+			end, function(a, b)
+				return Rating.MatchScore(a, b, ranked)
+			end, function(copy)
+				entry.SavedPending = false
+				-- Still waiting? (They may have left the queue, been matched, or left the game meanwhile.)
+				if select(1, self:_queued(entry.Player)) ~= entry then
+					return
+				end
+				if copy == nil then
+					entry.SavedRetryAt = self._now() + P.SavedRobotRetrySeconds
+					return
+				end
+				local ok, reason = self:_startSaved(entry, copy)
+				if not ok then
+					entry.SavedRetryAt = self._now() + P.SavedRobotRetrySeconds
+					warn("[BattleService] saved robot battle didn't start: " .. tostring(reason))
+				end
+			end)
+		end
+	end
+end
+
+-- Starts a queued player's battle against a saved copy of another player's robot.
+function BattleService:_startSaved(entry: any, copy: any): (any?, string?)
+	local ranked = entry.Mode == "Ranked"
+	local a, reason = self._robots:GetFighter(entry.Player, { Normalize = ranked })
+	if a == nil then
+		return nil, reason
+	end
+	local b = table.clone(copy.Fighter)
+	b.Mechanics = b.Mechanics or {}
+	if ranked then
+		b.Stats = RobotAssembler.Normalize(b.Stats, P.NormalizeTarget, P.NormalizeStrength)
+	end
+	self:LeaveQueue(entry.Player)
+	local battle = self:_start(entry.Mode, { A = entry.Player }, { A = a, B = b }, {
+		Ranked = ranked,
+		Saved = { UserId = copy.UserId, OwnerName = copy.OwnerName, Rating = copy.Rating },
+	})
+	return battle
 end
 
 -- Builds both fighters and starts. Returns nil and a reason (with the side) if either can't fight.
@@ -473,6 +541,10 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 			areas[side] = self._robots:GetArea(player)
 			before[side] = if areas[side] then areas[side].Pvp.Rating else P.StartRating
 		end
+		if battle.Saved then
+			before.B = battle.Saved.Rating -- the copy's rating when it was saved; it never changes
+			summary.Saved = true
+		end
 		summary.RatingChange = {}
 		summary.Division = {}
 		for side, player in battle.Players do
@@ -488,7 +560,8 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 			self._robots:RecordPvp(player, s, after)
 			self:_notify(player, {
 				BattleId = battle.Id, Mode = battle.Mode, Won = s == 1, Draw = s == 0.5,
-				Ranked = ranked, OpponentUserId = uid(battle.Players[other]), Forfeit = reason == "Forfeit",
+				Ranked = ranked, OpponentUserId = if battle.Players[other] then uid(battle.Players[other]) elseif battle.Saved then battle.Saved.UserId else nil,
+				Saved = battle.Saved ~= nil, Forfeit = reason == "Forfeit",
 				Division = if after then Rating.Division(after) else nil,
 			})
 		end
@@ -526,6 +599,9 @@ end
 
 -- Call on PlayerRemoving.
 function BattleService:RemovePlayer(player: any)
+	if self._saved then
+		self._saved:RemovePlayer(player)
+	end
 	self:LeaveQueue(player)
 	self:StopSpectating(player)
 	for id, c in self._challenges do
