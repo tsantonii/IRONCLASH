@@ -4,6 +4,8 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-18 · `core-systems` · Saved "tutorial done" flag: `Settings.TutorialDone` (default false), `CoreClient.SetTutorialDone()` and `CoreClient.IsTutorialDone()`, so the tutorial never repeats after a player finishes or skips it. No schema change. SHARED_CONTRACTS v0.8.
+
 - 2026-12-18 · `core-systems` · Part condition, upgrades, salvage/sell, discovery rewards, deleting presets:
   - Every rolled part gets a condition from 1% to 100% that scales its stats (×0.88 to ×1.10). Most parts land mid-range. Finishes (mutations) roll as before.
   - Parts can be upgraded with Credits, up to level 10 (+3% stats per level); rarer parts cost more.

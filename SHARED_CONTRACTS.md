@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v0.7.** Sections marked **Implemented** are built and covered by tests in `tests/` (264 passing in Studio on main + Core). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v0.8.** Sections marked **Implemented** are built and covered by tests in `tests/` (362 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -346,6 +346,8 @@ CoreClient.Ready: Signal(profile)       CoreClient.GetProfile(): ProfileView?
 CoreClient.Click(): boolean             -- fires CoreClient.Clicked immediately for feedback
 CoreClient.Clicked: Signal()            CoreClient.ClickConfirmed: Signal(ClickResult)
 CoreClient.SetAutoClick(enabled)        -- accessibility auto-click (see section 5)
+CoreClient.SetTutorialDone()            -- saves Settings.TutorialDone = true (finished or skipped)
+CoreClient.IsTutorialDone() -> boolean?  -- nil until the profile has loaded
 CoreClient.OpenMachine(poolId) / GetOdds(poolId) / Equip(i, uid) / Unequip(i, category)
 CoreClient.SetActiveLoadout(i) / CreateLoadout() / DeleteLoadout(i) / SetLocked(uid, locked) / SetSetting(id, value)
 CoreClient.UpgradeComponent(uid) / SalvageComponents({ uid }) / SellComponents({ uid })   -- prices: Shared.PartMath
@@ -499,3 +501,4 @@ No remotes are needed: this is server-to-client display data only.
 | 0.5 + combat | 2026-12-17 | Person 2 proposes section 14 (combat on loadouts, the `Robots` area, `Combat_*` remotes, hooks). Version number left for Person 1 to bump on merge. |
 | 0.6 | 2026-12-18 | `PlayerDataService.OnReleasing(fn)`: runs before a leaving player's final save, so leave-time results (combat forfeits) are never lost. |
 | 0.7 | 2026-12-18 | Schema v3. Parts gain `Condition` (1–100), upgrade `Level` and `RolledStats`; v2 parts migrate unchanged. Part upgrades, salvage (Scrap), sell (Credits), discovery rewards and deleting loadout presets (section 7, 7.2). `Core_DeleteLoadout`, `Core_UpgradeComponent`, `Core_SalvageComponents`, `Core_SellComponents`. `LoadoutService.OnLoadoutDeleted` for combat's `Robots` keys. `Shared.PartMath`, `Config.PartEconomy`, list remote arguments. |
+| 0.8 | 2026-12-18 | `Settings.TutorialDone` (boolean, default false) for the tutorial; `CoreClient.SetTutorialDone` / `IsTutorialDone`. No schema change. |
