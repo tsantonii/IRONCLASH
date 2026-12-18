@@ -138,6 +138,44 @@ return function(t)
 		expect.equal(StatCalculator.PowerRating({ Health = 100, Power = 10, Defense = 0, Speed = 5 }), 224)
 	end)
 
+	-- Balanced (and no style) leaves stats unchanged.
+	t.test("Balanced and nil style leave stats unchanged", function()
+		local stats = { Health = 100, Power = 10, Defense = 20, Speed = 5 }
+		expect.deepEqual(StatCalculator.ApplyStyle(stats, "Balanced"), stats)
+		expect.deepEqual(StatCalculator.ApplyStyle(stats, nil), stats)
+	end)
+
+	-- Brawler: Power x1.15, Speed x0.9.
+	t.test("Brawler raises Power and lowers Speed", function()
+		local styled = StatCalculator.ApplyStyle({ Health = 100, Power = 10, Defense = 20, Speed = 5 }, "Brawler")
+		expect.near(styled.Power, 11.5)
+		expect.near(styled.Speed, 4.5)
+		expect.near(styled.Health, 100)
+		expect.near(styled.Defense, 20)
+	end)
+
+	-- Tank: Health x1.1, Defense x1.25, Speed x0.85.
+	t.test("Tank raises Health and Defense and lowers Speed", function()
+		local styled = StatCalculator.ApplyStyle({ Health = 100, Power = 10, Defense = 20, Speed = 10 }, "Tank")
+		expect.near(styled.Health, 110)
+		expect.near(styled.Defense, 25)
+		expect.near(styled.Speed, 8.5)
+	end)
+
+	-- Unknown styles are rejected, not silently treated as Balanced.
+	t.test("returns UnknownStyle for a style that doesn't exist", function()
+		local styled, reason = StatCalculator.ApplyStyle({ Health = 100, Power = 10, Defense = 0, Speed = 5 }, "Ninja")
+		expect.equal(styled, nil)
+		expect.equal(reason, "UnknownStyle:Ninja")
+	end)
+
+	-- Applying a style returns new stats and leaves the input alone.
+	t.test("ApplyStyle does not modify its input", function()
+		local stats = { Health = 100, Power = 10, Defense = 20, Speed = 5 }
+		StatCalculator.ApplyStyle(stats, "Speedster")
+		expect.deepEqual(stats, { Health = 100, Power = 10, Defense = 20, Speed = 5 })
+	end)
+
 	-- More of any stat never lowers the rating.
 	t.test("a stronger robot has a higher power rating", function()
 		local weak = { Health = 100, Power = 10, Defense = 0, Speed = 5 }

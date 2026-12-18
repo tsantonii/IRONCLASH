@@ -90,6 +90,26 @@ function StatCalculator.Calculate(definitionsBySlot: { [string]: ComponentDefini
 	}
 end
 
+--[[
+	Applies a fighting style to calculated stats and returns new stats (the input is not changed).
+	styleId: a key of CombatConfig.FightingStyles, e.g. "Brawler". Nil means the default style.
+	Returns nil and "UnknownStyle:<id>" for a style that doesn't exist.
+]]
+function StatCalculator.ApplyStyle(stats: RobotStats, styleId: string?): (RobotStats?, string?)
+	local id = styleId or CombatConfig.DefaultFightingStyle
+	local style = CombatConfig.FightingStyles[id]
+	if style == nil then
+		return nil, "UnknownStyle:" .. tostring(id)
+	end
+	local multipliers = style.Multipliers
+	return {
+		Health = stats.Health * (multipliers.Health or 1),
+		Power = stats.Power * (multipliers.Power or 1),
+		Defense = stats.Defense * (multipliers.Defense or 1),
+		Speed = stats.Speed * (multipliers.Speed or 1),
+	}
+end
+
 -- Fraction of incoming damage a Defense value blocks: 0 at Defense 0, 0.5 at DefenseHalfPoint, never 1.
 function StatCalculator.DamageReduction(defense: number): number
 	if defense <= 0 then

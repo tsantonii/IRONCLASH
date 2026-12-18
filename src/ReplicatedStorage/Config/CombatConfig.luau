@@ -52,4 +52,34 @@ CombatConfig.Match = table.freeze({
 	MinDamage = 1,
 })
 
+-- Fighting styles: a robot's chosen style multiplies its final stats.
+-- Styles trade one strength for another; none is strictly better.
+CombatConfig.DefaultFightingStyle = "Balanced"
+CombatConfig.FightingStyles = table.freeze({
+	Balanced = table.freeze({ DisplayName = "Balanced", Multipliers = table.freeze({}) }),
+	Brawler = table.freeze({ DisplayName = "Brawler", Multipliers = table.freeze({ Power = 1.15, Speed = 0.9 }) }),
+	Speedster = table.freeze({ DisplayName = "Speedster", Multipliers = table.freeze({ Speed = 1.2, Power = 0.9 }) }),
+	Tank = table.freeze({ DisplayName = "Tank", Multipliers = table.freeze({ Health = 1.1, Defense = 1.25, Speed = 0.85 }) }),
+})
+
+-- PvE opponents. Level 1 is the first fight; each level is stronger by the growth rates below.
+-- Rewards per level are Person 4's (economy) and are not set here.
+CombatConfig.Pve = table.freeze({
+	MaxLevel = 50,
+	-- Level 1 stats.
+	StartStats = table.freeze({ Health = 80, Power = 8, Defense = 0, Speed = 4 }),
+	-- Health and Power multiply by these each level; Defense and Speed add these each level.
+	HealthGrowth = 1.12,
+	PowerGrowth = 1.1,
+	DefensePerLevel = 3,
+	SpeedPerLevel = 0.6,
+	-- Names cycle through this list; repeats get "Mk 2", "Mk 3"...
+	Names = table.freeze({
+		"Scrap Bot", "Rust Bucket", "Bolt Biter", "Gear Grinder", "Piston Pete",
+		"Copper Crusher", "Volt Vandal", "Iron Jaw", "Steel Sentinel", "Titan Core",
+	}),
+	-- Styles cycle by level so opponents feel different.
+	StyleCycle = table.freeze({ "Balanced", "Brawler", "Speedster", "Tank" }),
+})
+
 return table.freeze(CombatConfig)
