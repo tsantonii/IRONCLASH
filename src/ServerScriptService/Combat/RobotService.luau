@@ -1,398 +1,363 @@
 --!strict
 -- RobotService
--- Owner: Person 2 (Combat)
--- Server-only. Creates, names, deletes and assembles a player's robots, and answers questions other
--- systems ask about them (stats, power rating, "is this component equipped?").
--- Implements SHARED_CONTRACTS.md section 8 (proposed, PR #4).
+-- Owner: Person 2 (Combat). Server-only.
 --
--- Dependencies are passed in to RobotService.new(deps) instead of required directly, because Person 1's
--- PlayerDataService and InventoryService don't exist yet. The game will pass the real services; tests
--- pass fakes. Only the functions listed in the contract are used:
---   PlayerData.WaitForData(player) -> PlayerData?
---   PlayerData.Update(player, "Robots", fn)        -- fn gets the current Robots table, returns the new one
---   Inventory.GetComponents(player) -> { [uid]: ComponentInstance }
+-- A robot = one of the player's saved loadouts (Core's LoadoutService, five component Uids) plus
+-- combat's own settings for it in the "Robots" data area: name, fighting style and abilities.
+-- Implements SHARED_CONTRACTS v0.3 section 12.1. Parts are equipped through Core (Core_EquipComponent);
+-- this service never copies components and computes stats fresh every time, never stores them.
 --
--- Every function that takes player input treats it as untrusted (it will be reached from remotes):
--- types, lengths and ownership are checked here. Results are (ok-value, nil) or (nil, "ErrorCode").
+-- Dependencies (RobotService.new(deps)), so tests can pass fakes:
+--   PlayerData   Core PlayerDataService: WaitForData(player), Update(player, "Robots", fn)
+--   Loadouts     Core LoadoutService: GetLoadouts(player), GetActiveLoadout(player)
+--   FilterName   optional (player, text) -> string?  (default TextService, for everyone to see)
+--   Now          optional clock (default os.clock)
+-- Results are (value) or (nil, "ErrorCode"). Every argument is treated as untrusted.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextService = game:GetService("TextService")
-local HttpService = game:GetService("HttpService")
 
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
-local CombatTypes = require(script.Parent.CombatTypes)
-local StatCalculator = require(script.Parent.StatCalculator)
-
-type RobotStats = CombatTypes.RobotStats
-type ComponentDefinition = CombatTypes.ComponentDefinition
-
-export type Robot = {
-	Id: string,
-	Name: string,
-	Parts: { [string]: string }, -- slot -> component Uid; a missing key means the slot is empty
-	FightingStyle: string,
-	CreatedAt: number,
-}
-
-export type RobotsData = {
-	List: { [string]: Robot },
-	ActiveRobotId: string?,
-	MaxRobots: number,
-}
-
-export type Dependencies = {
-	PlayerData: {
-		WaitForData: (player: any) -> any,
-		Update: (player: any, area: string, fn: (any) -> any) -> (),
-	},
-	Inventory: {
-		GetComponents: (player: any) -> { [string]: any },
-	},
-	-- Looks up a component definition by DefinitionId (component definitions live in ReplicatedStorage.Config).
-	GetDefinition: (definitionId: string) -> ComponentDefinition?,
-	-- Returns the filtered name everyone may see, or nil if filtering failed. Defaults to TextService.
-	FilterName: ((player: any, text: string) -> string?)?,
-	-- Current time in seconds. Defaults to os.time.
-	Now: (() -> number)?,
-	-- New unique robot id. Defaults to HttpService:GenerateGUID(false).
-	GenerateId: (() -> string)?,
-}
+local RobotAssembler = require(script.Parent.RobotAssembler)
+local Abilities = require(script.Parent.Abilities)
 
 local RobotService = {}
 RobotService.__index = RobotService
 
-local MAX_ID_LENGTH = 64
+RobotService.AREA = "Robots"
+RobotService.VERSION = 1
 
-local isSlot: { [string]: boolean } = {}
-for _, slot in CombatConfig.Slots do
-	isSlot[slot] = true
-end
-
--- Filters a robot name with TextService for everyone in the server to see. Nil on any failure.
 function RobotService.DefaultFilterName(player: Player, text: string): string?
 	local ok, result = pcall(function()
-		local filterResult = TextService:FilterStringAsync(text, player.UserId)
-		return filterResult:GetNonChatStringForBroadcastAsync()
+		return TextService:FilterStringAsync(text, player.UserId):GetNonChatStringForBroadcastAsync()
 	end)
-	if ok and type(result) == "string" then
-		return result
+	return if ok and type(result) == "string" then result else nil
+end
+
+function RobotService.new(deps: any)
+	assert(type(deps) == "table" and deps.PlayerData and deps.Loadouts, "RobotService.new needs PlayerData and Loadouts")
+	local self = setmetatable({}, RobotService)
+	self._data = deps.PlayerData
+	self._loadouts = deps.Loadouts
+	self._filter = deps.FilterName or RobotService.DefaultFilterName
+	self._now = deps.Now or os.clock
+	self._lastName = {} :: { [number]: number }
+	-- Person 4 can restrict abilities to unlocked ones: fn(player, abilityId) -> boolean. Must not yield.
+	self._abilityUnlocked = function(_player: any, _id: string): boolean
+		return true
+	end
+	return self
+end
+
+function RobotService:SetAbilityUnlockCheck(fn: (any, string) -> boolean)
+	self._abilityUnlocked = fn
+end
+
+-- A complete, valid Robots area from whatever is saved (nil, {}, or older data). Never deletes fields.
+function RobotService.Normalize(saved: any): any
+	local area: any = if type(saved) == "table" then table.clone(saved) else {}
+	area.Version = RobotService.VERSION
+	area.Robots = if type(area.Robots) == "table" then table.clone(area.Robots) else {}
+	area.Pve = if type(area.Pve) == "table" then table.clone(area.Pve) else {}
+	if type(area.Pve.Cleared) ~= "number" then
+		area.Pve.Cleared = 0
+	end
+	area.Pvp = if type(area.Pvp) == "table" then table.clone(area.Pvp) else {}
+	local P = CombatConfig.Pvp
+	for key, default in { Rating = P.StartRating, Peak = P.StartRating, Games = 0, Wins = 0, Losses = 0, Draws = 0 } do
+		if type(area.Pvp[key]) ~= "number" then
+			area.Pvp[key] = default
+		end
+	end
+	for key, robot in area.Robots do
+		local r = if type(robot) == "table" then table.clone(robot) else {}
+		if type(r.Name) ~= "string" then
+			r.Name = CombatConfig.Robots.DefaultName .. " " .. tostring(key)
+		end
+		if CombatConfig.Styles[r.Style] == nil then
+			r.Style = CombatConfig.DefaultStyle
+		end
+		local abilities = {}
+		if type(r.Abilities) == "table" then
+			for _, id in r.Abilities do
+				if Abilities.Exists(id) and not table.find(abilities, id) and #abilities < CombatConfig.MaxEquippedAbilities then
+					table.insert(abilities, id)
+				end
+			end
+		end
+		r.Abilities = abilities
+		area.Robots[key] = r
+	end
+	return area
+end
+
+local function key(index: number): string
+	return tostring(index)
+end
+
+function RobotService:GetArea(player: any): any?
+	local data = self._data.WaitForData(player)
+	if data == nil then
+		return nil
+	end
+	return RobotService.Normalize(data.Robots)
+end
+
+-- Loadout index the player fights with, and the loadouts area.
+function RobotService:_loadoutsOf(player: any): (any?, number?)
+	local loadouts = self._loadouts.GetLoadouts(player)
+	if type(loadouts) ~= "table" or type(loadouts.List) ~= "table" then
+		return nil, nil
+	end
+	return loadouts, loadouts.Active
+end
+
+local function validIndex(loadouts: any, index: any): boolean
+	return type(index) == "number" and index % 1 == 0 and index >= 1 and loadouts.List[index] ~= nil
+end
+
+-- Robot settings for a loadout index (defaults if never customised).
+function RobotService:GetRobot(player: any, index: number): any?
+	local area = self:GetArea(player)
+	if area == nil then
+		return nil
+	end
+	local robot = area.Robots[key(index)]
+	if robot then
+		return robot
+	end
+	return { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle, Abilities = {} }
+end
+
+function RobotService:_update(player: any, fn: (any) -> string?): (boolean?, string?)
+	local err
+	local ok, updateErr = pcall(function()
+		self._data.Update(player, RobotService.AREA, function(current)
+			local area = RobotService.Normalize(current)
+			err = fn(area)
+			return if err then current or area else area
+		end)
+	end)
+	if not ok then
+		warn("[RobotService] update failed: " .. tostring(updateErr))
+		return nil, "NotLoaded"
+	end
+	if err then
+		return nil, err
+	end
+	return true
+end
+
+function RobotService:_robotFor(area: any, index: number): any
+	local k = key(index)
+	if area.Robots[k] == nil then
+		area.Robots[k] = { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle, Abilities = {} }
+	end
+	return area.Robots[k]
+end
+
+function RobotService:_checkIndex(player: any, index: any): string?
+	local loadouts = self:_loadoutsOf(player)
+	if loadouts == nil then
+		return "NotLoaded"
+	end
+	if not validIndex(loadouts, index) then
+		return "InvalidRobot"
 	end
 	return nil
 end
 
-function RobotService.new(deps: Dependencies)
-	assert(type(deps) == "table", "RobotService.new needs dependencies")
-	assert(deps.PlayerData and deps.Inventory and deps.GetDefinition, "RobotService.new: missing a required dependency")
-	local self = setmetatable({}, RobotService)
-	self._playerData = deps.PlayerData
-	self._inventory = deps.Inventory
-	self._getDefinition = deps.GetDefinition
-	self._filterName = deps.FilterName or RobotService.DefaultFilterName
-	self._now = deps.Now or os.time
-	self._generateId = deps.GenerateId or function()
-		return HttpService:GenerateGUID(false)
+-- Filters and saves a robot name. One name per player per NameSubmitCooldown seconds.
+function RobotService:Rename(player: any, index: any, name: any): (boolean?, string?)
+	local bad = self:_checkIndex(player, index)
+	if bad then
+		return nil, bad
 	end
-	self._lastNameSubmit = {} :: { [any]: number }
-	return self
-end
-
-local function isShortString(value: any, maxLength: number): boolean
-	return type(value) == "string" and #value > 0 and #value <= maxLength
-end
-
--- Turns whatever is saved (nil, {}, or a full RobotsData) into a complete RobotsData.
-local function normalize(saved: any): RobotsData
-	local data: any = if type(saved) == "table" then saved else {}
-	if type(data.List) ~= "table" then
-		data.List = {}
-	end
-	if type(data.MaxRobots) ~= "number" then
-		data.MaxRobots = CombatConfig.Robots.StartingMaxRobots
-	end
-	if data.ActiveRobotId ~= nil and data.List[data.ActiveRobotId] == nil then
-		data.ActiveRobotId = nil
-	end
-	return data
-end
-
-local function countRobots(robots: RobotsData): number
-	local count = 0
-	for _ in robots.List do
-		count += 1
-	end
-	return count
-end
-
-local function playerKey(player: any): any
-	return if type(player) == "table" or typeof(player) == "Instance" then player.UserId else player
-end
-
--- Applies fn to the player's Robots table inside PlayerData.Update. fn returns (result, errorCode);
--- on an error the saved data is left as it was.
-function RobotService:_mutate(player: any, fn: (RobotsData) -> (any, string?)): (any, string?)
-	local result, errorCode
-	self._playerData.Update(player, "Robots", function(current)
-		local robots = normalize(current)
-		result, errorCode = fn(robots)
-		if errorCode then
-			return current
-		end
-		return robots
-	end)
-	return result, errorCode
-end
-
--- Checks the name length and the one-submission-per-minute limit, then filters it.
-function RobotService:_prepareName(player: any, name: any): (string?, string?)
 	local settings = CombatConfig.Robots
 	if type(name) ~= "string" then
 		return nil, "InvalidName"
 	end
 	local trimmed = string.match(name, "^%s*(.-)%s*$") or ""
-	if utf8.len(trimmed) == nil or #trimmed < settings.NameMinLength or (utf8.len(trimmed) :: number) > settings.NameMaxLength then
+	local length = utf8.len(trimmed)
+	if length == nil or length < settings.NameMinLength or length > settings.NameMaxLength then
 		return nil, "InvalidName"
 	end
-	local key = playerKey(player)
 	local now = self._now()
-	local last = self._lastNameSubmit[key]
+	local last = self._lastName[player.UserId]
 	if last and now - last < settings.NameSubmitCooldown then
 		return nil, "NameCooldown"
 	end
-	self._lastNameSubmit[key] = now
-	local filtered = self._filterName(player, trimmed)
+	self._lastName[player.UserId] = now
+	local filtered = self._filter(player, trimmed)
 	if type(filtered) ~= "string" or filtered == "" then
 		return nil, "FilterFailed"
 	end
-	return filtered
-end
-
--- The player's robots, or nil if their data isn't loaded (for example they left).
-function RobotService:GetRobots(player: any): RobotsData?
-	local data = self._playerData.WaitForData(player)
-	if data == nil then
+	return self:_update(player, function(area)
+		self:_robotFor(area, index).Name = filtered
 		return nil
-	end
-	return normalize(data.Robots)
-end
-
-function RobotService:CreateRobot(player: any, name: any): (string?, string?)
-	local robots = self:GetRobots(player)
-	if robots == nil then
-		return nil, "NoData"
-	end
-	if countRobots(robots) >= robots.MaxRobots then
-		return nil, "RobotLimit"
-	end
-	local filtered, nameError = self:_prepareName(player, name)
-	if not filtered then
-		return nil, nameError
-	end
-	return self:_mutate(player, function(current)
-		if countRobots(current) >= current.MaxRobots then
-			return nil, "RobotLimit"
-		end
-		local id = self._generateId()
-		current.List[id] = {
-			Id = id,
-			Name = filtered,
-			Parts = {},
-			FightingStyle = CombatConfig.DefaultFightingStyle,
-			CreatedAt = self._now(),
-		}
-		if current.ActiveRobotId == nil then
-			current.ActiveRobotId = id
-		end
-		return id
 	end)
 end
 
-function RobotService:RenameRobot(player: any, robotId: any, name: any): (boolean?, string?)
-	if not isShortString(robotId, MAX_ID_LENGTH) then
-		return nil, "InvalidRobot"
+function RobotService:SetStyle(player: any, index: any, style: any): (boolean?, string?)
+	local bad = self:_checkIndex(player, index)
+	if bad then
+		return nil, bad
 	end
-	local robots = self:GetRobots(player)
-	if robots == nil then
-		return nil, "NoData"
-	end
-	if robots.List[robotId] == nil then
-		return nil, "InvalidRobot"
-	end
-	local filtered, nameError = self:_prepareName(player, name)
-	if not filtered then
-		return nil, nameError
-	end
-	return self:_mutate(player, function(current)
-		local robot = current.List[robotId]
-		if robot == nil then
-			return nil, "InvalidRobot"
-		end
-		robot.Name = filtered
-		return true
-	end)
-end
-
--- Deletes a robot. Its components stay in the inventory, just no longer equipped.
-function RobotService:DeleteRobot(player: any, robotId: any): (boolean?, string?)
-	if not isShortString(robotId, MAX_ID_LENGTH) then
-		return nil, "InvalidRobot"
-	end
-	return self:_mutate(player, function(current)
-		if current.List[robotId] == nil then
-			return nil, "InvalidRobot"
-		end
-		current.List[robotId] = nil
-		if current.ActiveRobotId == robotId then
-			current.ActiveRobotId = next(current.List)
-		end
-		return true
-	end)
-end
-
--- Puts an owned component into its slot on a robot. A component already in that slot is unequipped
--- (it stays in the inventory). A component equipped on another robot must be unequipped there first.
-function RobotService:EquipPart(player: any, robotId: any, componentUid: any): (boolean?, string?)
-	if not isShortString(robotId, MAX_ID_LENGTH) then
-		return nil, "InvalidRobot"
-	end
-	if not isShortString(componentUid, MAX_ID_LENGTH) then
-		return nil, "InvalidComponent"
-	end
-	local owned = self._inventory.GetComponents(player)
-	local instance = owned and owned[componentUid]
-	if instance == nil then
-		return nil, "NotOwned"
-	end
-	local definition = self._getDefinition(instance.DefinitionId)
-	if definition == nil or not isSlot[definition.Slot] then
-		return nil, "UnknownComponent"
-	end
-	return self:_mutate(player, function(current)
-		local robot = current.List[robotId]
-		if robot == nil then
-			return nil, "InvalidRobot"
-		end
-		for otherId, other in current.List do
-			for _, uid in other.Parts do
-				if uid == componentUid and otherId ~= robotId then
-					return nil, "EquippedElsewhere"
-				end
-			end
-		end
-		robot.Parts[definition.Slot] = componentUid
-		return true
-	end)
-end
-
-function RobotService:UnequipPart(player: any, robotId: any, slot: any): (boolean?, string?)
-	if not isShortString(robotId, MAX_ID_LENGTH) then
-		return nil, "InvalidRobot"
-	end
-	if type(slot) ~= "string" or not isSlot[slot] then
-		return nil, "InvalidSlot"
-	end
-	return self:_mutate(player, function(current)
-		local robot = current.List[robotId]
-		if robot == nil then
-			return nil, "InvalidRobot"
-		end
-		robot.Parts[slot] = nil
-		return true
-	end)
-end
-
-function RobotService:SetActiveRobot(player: any, robotId: any): (boolean?, string?)
-	if not isShortString(robotId, MAX_ID_LENGTH) then
-		return nil, "InvalidRobot"
-	end
-	return self:_mutate(player, function(current)
-		if current.List[robotId] == nil then
-			return nil, "InvalidRobot"
-		end
-		current.ActiveRobotId = robotId
-		return true
-	end)
-end
-
-function RobotService:SetFightingStyle(player: any, robotId: any, styleId: any): (boolean?, string?)
-	if not isShortString(robotId, MAX_ID_LENGTH) then
-		return nil, "InvalidRobot"
-	end
-	if type(styleId) ~= "string" or CombatConfig.FightingStyles[styleId] == nil then
+	if type(style) ~= "string" or CombatConfig.Styles[style] == nil then
 		return nil, "InvalidStyle"
 	end
-	return self:_mutate(player, function(current)
-		local robot = current.List[robotId]
-		if robot == nil then
-			return nil, "InvalidRobot"
-		end
-		robot.FightingStyle = styleId
-		return true
+	return self:_update(player, function(area)
+		self:_robotFor(area, index).Style = style
+		return nil
 	end)
 end
 
--- True if the component is in any of the player's robots. Inventory removal and trading must refuse it.
-function RobotService:IsComponentEquipped(player: any, uid: string): boolean
-	local robots = self:GetRobots(player)
-	if robots == nil then
-		return false
+-- Equips up to MaxEquippedAbilities abilities (a list; empty clears them).
+function RobotService:SetAbilities(player: any, index: any, list: any): (boolean?, string?)
+	local bad = self:_checkIndex(player, index)
+	if bad then
+		return nil, bad
 	end
-	for _, robot in robots.List do
-		for _, equippedUid in robot.Parts do
-			if equippedUid == uid then
-				return true
-			end
+	if type(list) ~= "table" or #list > CombatConfig.MaxEquippedAbilities then
+		return nil, "InvalidAbilities"
+	end
+	local clean = {}
+	for i, id in list do
+		if type(i) ~= "number" or not Abilities.Exists(id) or table.find(clean, id) then
+			return nil, "InvalidAbilities"
 		end
+		if not self._abilityUnlocked(player, id) then
+			return nil, "AbilityLocked"
+		end
+		table.insert(clean, id)
 	end
-	return false
+	return self:_update(player, function(area)
+		self:_robotFor(area, index).Abilities = clean
+		return nil
+	end)
+end
+
+local function visualOf(parts: any): any
+	local visual = {}
+	for category, component in parts do
+		visual[category] = {
+			DefinitionId = component.DefinitionId,
+			Rarity = component.Rarity,
+			Mutation = component.Mutation,
+			Variant = component.Variant,
+			Seed = type(component.Visual) == "table" and component.Visual.Seed or nil,
+		}
+	end
+	return visual
 end
 
 --[[
-	A robot's final fight stats (components, rarity and fighting style applied), or nil and a reason.
-	A part the player no longer owns counts as an empty slot, so a robot can't fight with traded-away parts.
+	The fighter for the player's active loadout, ready for BattleEngine.Simulate, or nil and a reason.
+	options.Normalize: apply the competitive ruleset (ranked).
+	Abilities the player no longer has unlocked are dropped, so locked abilities never reach a fight.
 ]]
-function RobotService:GetStats(player: any, robotId: any): (RobotStats?, string?)
-	if not isShortString(robotId, MAX_ID_LENGTH) then
-		return nil, "InvalidRobot"
+function RobotService:GetFighter(player: any, options: any?): (any?, string?)
+	local loadouts, active = self:_loadoutsOf(player)
+	if loadouts == nil or active == nil then
+		return nil, "NotLoaded"
 	end
-	local robots = self:GetRobots(player)
-	if robots == nil then
-		return nil, "NoData"
+	local parts = self._loadouts.GetActiveLoadout(player)
+	if type(parts) ~= "table" then
+		return nil, "NotLoaded"
 	end
-	local robot = robots.List[robotId]
-	if robot == nil then
-		return nil, "InvalidRobot"
-	end
-	local owned = self._inventory.GetComponents(player) or {}
-	local definitions = {}
-	for slot, uid in robot.Parts do
-		local instance = owned[uid]
-		local definition = instance and self._getDefinition(instance.DefinitionId)
-		if definition then
-			definitions[slot] = definition
-		end
-	end
-	local stats, reason = StatCalculator.Calculate(definitions)
+	local stats, reason = RobotAssembler.Build(parts)
 	if not stats then
-		return nil, reason
+		return nil, "Incomplete:" .. tostring(reason)
 	end
-	return StatCalculator.ApplyStyle(stats, robot.FightingStyle)
-end
-
-function RobotService:GetPowerRating(player: any, robotId: any): number?
-	local stats = self:GetStats(player, robotId)
-	return if stats then StatCalculator.PowerRating(stats) else nil
-end
-
--- Refilters every robot name. Call when the player joins: Roblox requires saved player text to be
--- filtered again while its author is in the server. A name that fails filtering becomes FallbackName.
-function RobotService:RefilterNames(player: any)
-	self:_mutate(player, function(current)
-		for _, robot in current.List do
-			local filtered = self._filterName(player, robot.Name)
-			robot.Name = if type(filtered) == "string" and filtered ~= "" then filtered else CombatConfig.Robots.FallbackName
+	local robot = self:GetRobot(player, active)
+	if robot == nil then
+		return nil, "NotLoaded"
+	end
+	local abilities = {}
+	for _, id in robot.Abilities do
+		if self._abilityUnlocked(player, id) then
+			table.insert(abilities, id)
 		end
-		return true
+	end
+	local rating = RobotAssembler.PowerRating(stats)
+	if options and options.Normalize then
+		local P = CombatConfig.Pvp
+		stats = RobotAssembler.Normalize(stats, P.NormalizeTarget, P.NormalizeStrength)
+	end
+	return {
+		Name = robot.Name,
+		Stats = stats,
+		Style = robot.Style,
+		Abilities = abilities,
+		Mechanics = {},
+		PowerRating = rating, -- unnormalised, for matchmaking and display
+		Visual = visualOf(parts),
+		LoadoutIndex = active,
+	}
+end
+
+-- Called by BattleService only.
+function RobotService:RecordPveWin(player: any, level: number): boolean
+	local firstClear = false
+	self:_update(player, function(area)
+		if level > area.Pve.Cleared then
+			area.Pve.Cleared = level
+			firstClear = true
+		end
+		return nil
 	end)
+	return firstClear
+end
+
+-- Called by BattleService only. ratingAfter is nil for unranked games.
+function RobotService:RecordPvp(player: any, score: number, ratingAfter: number?)
+	self:_update(player, function(area)
+		local p = area.Pvp
+		if score == 1 then p.Wins += 1 elseif score == 0 then p.Losses += 1 else p.Draws += 1 end
+		if ratingAfter then
+			p.Games += 1
+			p.Rating = ratingAfter
+			p.Peak = math.max(p.Peak, ratingAfter)
+		end
+		return nil
+	end)
+end
+
+-- Refilters saved robot names. Call when a player joins (Roblox requires refiltering stored text).
+function RobotService:RefilterNames(player: any)
+	self:_update(player, function(area)
+		for k, robot in area.Robots do
+			local filtered = self._filter(player, robot.Name)
+			robot.Name = if type(filtered) == "string" and filtered ~= "" then filtered else CombatConfig.Robots.DefaultName .. " " .. k
+		end
+		return nil
+	end)
+end
+
+-- What the player's combat UI needs: robots per loadout with power ratings, PvE and PvP progress.
+function RobotService:GetProfile(player: any): any?
+	local area = self:GetArea(player)
+	local loadouts, active = self:_loadoutsOf(player)
+	if area == nil or loadouts == nil then
+		return nil
+	end
+	local robots = {}
+	for index in loadouts.List do
+		local robot = area.Robots[key(index)] or { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle, Abilities = {} }
+		robots[key(index)] = { Name = robot.Name, Style = robot.Style, Abilities = robot.Abilities }
+	end
+	local fighter = self:GetFighter(player)
+	return {
+		Robots = robots,
+		ActiveIndex = active,
+		ActivePower = if fighter then fighter.PowerRating else nil,
+		Pve = area.Pve,
+		Pvp = area.Pvp,
+	}
+end
+
+function RobotService:RemovePlayer(player: any)
+	self._lastName[player.UserId] = nil
 end
 
 return RobotService

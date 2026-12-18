@@ -1,0 +1,87 @@
+--!strict
+-- Opponents
+-- Owner: Person 2 (Combat). Builds PvE opponents from Config.CombatOpponents using the same five-part
+-- model and the same stat formula as Core's component generator:
+--   stat = lerp(Min, Max, quality) x rarity StatMultiplier   (no mutation on opponents)
+-- so an opponent is directly comparable to a player robot.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
+local CombatOpponents = require(ReplicatedStorage.Config.CombatOpponents)
+local RobotAssembler = require(script.Parent.RobotAssembler)
+local CoreConfigFixture = require(script.Parent.CoreConfigFixture)
+
+local Opponents = {}
+
+local definitions, multipliers = CoreConfigFixture.Resolve()
+
+local function round2(n: number): number
+	return math.floor(n * 100 + 0.5) / 100
+end
+
+-- One opponent part as a ComponentInstance-like table (Stats, plus fields presentation uses).
+function Opponents.BuildPart(spec: any): any
+	local definition = definitions[spec.DefinitionId]
+	assert(definition, "unknown opponent part " .. tostring(spec.DefinitionId))
+	local multiplier = multipliers[spec.Rarity]
+	assert(multiplier, "unknown rarity " .. tostring(spec.Rarity))
+	local stats = {}
+	for stat, range in definition.BaseStats do
+		stats[stat] = round2((range[1] + (range[2] - range[1]) * spec.Quality) * multiplier)
+	end
+	return { DefinitionId = spec.DefinitionId, Category = definition.Category, Rarity = spec.Rarity, Stats = stats, Mutation = "None", Variant = "Standard" }
+end
+
+local cache: { [number]: any } = {}
+
+-- The fighter for a PvE level, ready for BattleEngine.Simulate, plus its config entry.
+function Opponents.Get(level: any): (any, any)
+	local opponent = CombatOpponents.Get(level)
+	if not opponent then
+		return nil, nil
+	end
+	if not cache[level] then
+		local parts = {}
+		for category, spec in opponent.Parts do
+			parts[category] = Opponents.BuildPart(spec)
+		end
+		local stats = assert(RobotAssembler.Build(parts))
+		for _, tier in CombatOpponents.Tiers do
+			if tier.Id == opponent.Tier and tier.HealthMult then
+				stats.MaxHealth *= tier.HealthMult
+			end
+		end
+		if opponent.Boss then
+			stats.MaxHealth *= CombatConfig.Battle.BossHealthMult
+			stats.Damage *= CombatConfig.Battle.BossDamageMult
+		end
+		cache[level] = {
+			Name = opponent.DisplayName,
+			Stats = stats,
+			Style = opponent.Style,
+			Abilities = opponent.Abilities,
+			Mechanics = opponent.Mechanics,
+			Parts = parts,
+			PowerRating = RobotAssembler.PowerRating(stats),
+		}
+	end
+	return cache[level], opponent
+end
+
+-- Highest level whose opponent rating is at or below the given rating (at least 1).
+function Opponents.SuggestLevel(rating: number): number
+	local best = 1
+	for level = 1, CombatOpponents.MaxLevel do
+		local fighter = Opponents.Get(level)
+		if fighter.PowerRating <= rating then
+			best = level
+		end
+	end
+	return best
+end
+
+function Opponents.MaxDuration(opponent: any): number
+	return if opponent.Boss then CombatConfig.Battle.MaxDuration.Boss else CombatConfig.Battle.MaxDuration.Standard
+end
+
+return Opponents

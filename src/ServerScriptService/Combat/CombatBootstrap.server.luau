@@ -1,0 +1,101 @@
+--!strict
+-- CombatBootstrap
+-- Owner: Person 2 (Combat). Starts combat once Person 1's Core is present.
+--
+-- On a branch without Core (ServerScriptService.Core.LoadoutService etc.), combat stays off and says so.
+-- Once core-systems is merged, this wires RobotService and BattleService to Core's PlayerDataService,
+-- LoadoutService and RemoteGuard, Person 3's WorldEventService (if present) for world modifiers, and
+-- runs ONE update loop (once a second) for every battle in the server.
+
+local Players = game:GetService("Players")
+local ServerScriptService = game:GetService("ServerScriptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Combat = script.Parent
+local Core = ServerScriptService:FindFirstChild("Core")
+
+local function coreModule(name: string): any
+	local m = Core and Core:FindFirstChild(name)
+	return if m then require(m) :: any else nil
+end
+
+local PlayerDataService = coreModule("PlayerDataService")
+local LoadoutService = coreModule("LoadoutService")
+local RemoteGuard = coreModule("RemoteGuard")
+
+if not (PlayerDataService and LoadoutService and RemoteGuard) then
+	warn("[Combat] Core services not found (core-systems not merged): combat is idle. Its logic is tested on its own.")
+	return
+end
+
+local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
+local RobotService = require(Combat.RobotService)
+local BattleService = require(Combat.BattleService)
+local CombatRemotes = require(Combat.CombatRemotes)
+
+-- Check combat's categories still match Core's, so a renamed stat fails loudly here, not mid-fight.
+local componentsModule = ReplicatedStorage.Config:FindFirstChild("Components")
+if componentsModule then
+	local Components = require(componentsModule) :: any
+	for category, stats in CombatConfig.CategoryStats do
+		local coreStats = Components.CategoryStats[category]
+		assert(coreStats and #coreStats == #stats, "[Combat] category mismatch with Core: " .. category)
+		for _, stat in stats do
+			assert(table.find(coreStats, stat), "[Combat] stat " .. stat .. " missing from Core's " .. category)
+		end
+	end
+end
+
+-- Remotes must be declared in Core's Definitions (see CombatRemotes); warn if they aren't yet.
+local Definitions = require(ReplicatedStorage.Remotes.Definitions) :: any
+for name in CombatRemotes.Definitions do
+	if Definitions[name] == nil then
+		warn("[Combat] remote " .. name .. " is not declared in Remotes.Definitions yet; combat remotes are off")
+		return
+	end
+end
+
+local function send(player: Player, name: string, payload: any)
+	RemoteGuard.Fire(player, name, payload)
+end
+
+local worldModule = ServerScriptService:FindFirstChild("Services") and ServerScriptService.Services:FindFirstChild("WorldEventService")
+local WorldEventService = if worldModule then require(worldModule) :: any else nil
+
+local robots = RobotService.new({ PlayerData = PlayerDataService, Loadouts = LoadoutService })
+local battles = BattleService.new({
+	Robots = robots,
+	Send = send,
+	GetWorld = function()
+		return if WorldEventService then WorldEventService.GetActiveModifiers() else {}
+	end,
+	OnBattleFinished = nil, -- Person 4: set with CombatServices.Battles:SetOnFinished(fn)
+})
+
+-- Other systems (Person 4's rewards, tournaments) reach combat through this shared table.
+local shared = require(Combat.CombatServices) :: any
+shared.Robots = robots
+shared.Battles = battles
+
+CombatRemotes.BindAll(function(name, handler)
+	RemoteGuard.Bind(name, handler)
+end, { Robots = robots, Battles = battles, Players = Players, Send = send })
+
+PlayerDataService.OnLoaded(function(player)
+	robots:RefilterNames(player)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	battles:RemovePlayer(player)
+	robots:RemovePlayer(player)
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(1)
+		local ok, err = pcall(battles.Update, battles)
+		if not ok then
+			warn("[Combat] update failed: " .. tostring(err))
+		end
+	end
+end)

@@ -1,169 +1,186 @@
 --!strict
 -- MatchPlayback
--- Owner: Person 2 (Combat)
--- Plays back a finished match (the MatchResult from ServerScriptService.Combat.MatchSimulator) over time,
--- so animations, sounds, health bars and spectators can follow the fight punch by punch.
+-- Owner: Person 2 (Combat). Shared, pure logic (no rendering, no clock).
 --
--- It does no rendering and reads no clock: the caller moves it forward, for example
---   local playback = MatchPlayback.new(result)
---   RunService.Heartbeat:Connect(function(dt)
---       for _, step in playback:Advance(dt) do
---           -- step.Kind is "Hit", "Miss", "KO" or "End"; play the matching animation or effect
---       end
---   end)
--- Shared so both the server (spectating, timing rewards) and clients (UI, effects) can use it.
--- Results reaching a client come from the server, but they are still checked before use.
-
-export type Side = "A" | "B"
-
-export type Step = {
-	Kind: "Hit" | "Miss" | "KO" | "End",
-	Time: number, -- match seconds when it happened
-	Attacker: Side?, -- nil for End
-	Target: Side?, -- nil for End
-	Damage: number, -- 0 for Miss and End
-	Health: { A: number, B: number }, -- both robots' health after this step
-	Winner: (Side | "Draw")?, -- only on End
-	EndReason: string?, -- only on End: "KO", "Decision" or "Draw"
-}
+-- Turns a battle packet (Combat_BattleStarted) into a timeline the presentation follows:
+--   Intro -> game 1 events -> gap -> game 2 ... -> Outro -> Done
+-- The caller advances it with real seconds; it returns the steps that happened, in order:
+--   { Kind = "Intro" }                                  entrances start
+--   { Kind = "GameStart", Game = n }                    a game of the series begins
+--   { Kind = "Event", Game = n, Event = BattleEvent }   one punch / ability / burn / mechanic / KO
+--   { Kind = "GameEnd", Game = n, Result = BattleResult }
+--   { Kind = "Outro", Winner = side | "Draw" }          victory and defeat poses
+--   { Kind = "Done" }
+-- Spectators joining late pass the packet's Elapsed: everything before it is skipped silently and
+-- GetState() still reports the right health and energy.
+-- Speed can be changed (slow motion on big hits) without changing what happens.
 
 local MatchPlayback = {}
 MatchPlayback.__index = MatchPlayback
 
-local function isNumber(value: any): boolean
-	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+local function isNumber(v: any): boolean
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 end
 
-local function isSide(value: any): boolean
-	return value == "A" or value == "B"
+local function isSide(v: any): boolean
+	return v == "A" or v == "B"
 end
 
--- Checks the parts of a MatchResult playback relies on. Returns nil if fine, or a reason.
-function MatchPlayback.Validate(result: any): string?
-	if type(result) ~= "table" or type(result.Events) ~= "table" then
-		return "InvalidResult"
+-- Checks the parts of a packet the playback relies on. Nil if fine, else a reason.
+function MatchPlayback.Validate(packet: any): string?
+	if type(packet) ~= "table" or type(packet.Games) ~= "table" or #packet.Games == 0 or #packet.Games > 3 then
+		return "InvalidPacket"
 	end
-	for _, key in { "StartHealth", "FinalHealth" } do
-		local health = result[key]
-		if type(health) ~= "table" or not isNumber(health.A) or not isNumber(health.B) then
-			return "Invalid" .. key
+	for _, key in { "Intro", "Outro", "Gap" } do
+		if not isNumber(packet[key]) or packet[key] < 0 or packet[key] > 30 then
+			return "InvalidPacket"
 		end
 	end
-	if not (isSide(result.Winner) or result.Winner == "Draw") or not isNumber(result.Duration) then
-		return "InvalidResult"
-	end
-	local last = 0
-	for index, event in result.Events do
-		if type(index) ~= "number" or type(event) ~= "table" or not isSide(event.Attacker)
-			or not isNumber(event.Time) or event.Time < last or not isNumber(event.Damage)
-			or not isNumber(event.TargetHealth) or type(event.Missed) ~= "boolean" then
-			return "InvalidEvent:" .. tostring(index)
+	for g, game in packet.Games do
+		if type(game) ~= "table" or type(game.Events) ~= "table" or not isNumber(game.Duration) or game.Duration < 0 or game.Duration > 300 then
+			return "InvalidGame:" .. tostring(g)
 		end
-		last = event.Time
+		for _, key in { "StartHealth", "FinalHealth" } do
+			local h = game[key]
+			if type(h) ~= "table" or not isNumber(h.A) or not isNumber(h.B) then
+				return "InvalidGame:" .. tostring(g)
+			end
+		end
+		local last = 0
+		for i, e in game.Events do
+			if type(e) ~= "table" or not isNumber(e.T) or e.T < last or e.T > game.Duration + 0.01 or not isSide(e.Actor)
+				or type(e.Health) ~= "table" or not isNumber(e.Health.A) or not isNumber(e.Health.B) then
+				return "InvalidEvent:" .. g .. ":" .. i
+			end
+			last = e.T
+		end
 	end
 	return nil
 end
 
--- Creates a playback at time 0. Errors on a malformed result (use Validate first for untrusted data).
--- speed: playback rate, 1 = real time (default), 2 = twice as fast.
-function MatchPlayback.new(result: any, speed: number?)
-	local reason = MatchPlayback.Validate(result)
+function MatchPlayback.new(packet: any)
+	local reason = MatchPlayback.Validate(packet)
 	if reason then
 		error("MatchPlayback.new: " .. reason, 2)
 	end
-	assert(speed == nil or (isNumber(speed) and (speed :: number) > 0), "MatchPlayback.new: speed must be above 0")
 	local self = setmetatable({}, MatchPlayback)
-	self._result = result
-	self._speed = speed or 1
+	self._packet = packet
+	self._speed = 1
 	self._time = 0
-	self._nextIndex = 1
-	self._ended = false
-	self._health = { A = result.StartHealth.A, B = result.StartHealth.B }
+	self._cursor = 0 -- index into the flattened timeline
+	self._timeline = MatchPlayback._buildTimeline(packet)
+	self._state = { Game = 1, Health = table.clone(packet.Games[1].StartHealth), Energy = { A = 0, B = 0 }, Phase = "Intro" }
+	self._done = false
+	local elapsed = packet.Elapsed
+	if isNumber(elapsed) and elapsed > 0 then
+		self:_advanceTo(elapsed, true)
+	end
 	return self
 end
 
-function MatchPlayback:SetSpeed(speed: number)
-	assert(isNumber(speed) and speed > 0, "MatchPlayback:SetSpeed: speed must be above 0")
-	self._speed = speed
+-- Every step with its absolute time from the start of the battle.
+function MatchPlayback._buildTimeline(packet: any): { any }
+	local timeline = { { At = 0, Step = { Kind = "Intro" } } }
+	local t = packet.Intro
+	for g, game in packet.Games do
+		if g > 1 then
+			t += packet.Gap
+		end
+		table.insert(timeline, { At = t, Step = { Kind = "GameStart", Game = g } })
+		for _, e in game.Events do
+			table.insert(timeline, { At = t + e.T, Step = { Kind = "Event", Game = g, Event = e } })
+		end
+		t += game.Duration
+		table.insert(timeline, { At = t, Step = { Kind = "GameEnd", Game = g, Result = game } })
+	end
+	table.insert(timeline, { At = t, Step = { Kind = "Outro", Winner = packet.Winner } })
+	t += packet.Outro
+	table.insert(timeline, { At = t, Step = { Kind = "Done" } })
+	return timeline
 end
 
--- Current match time in seconds.
+function MatchPlayback:TotalTime(): number
+	return self._timeline[#self._timeline].At
+end
+
 function MatchPlayback:GetTime(): number
 	return self._time
 end
 
--- Both robots' health as of the current time.
-function MatchPlayback:GetHealth(): { A: number, B: number }
-	return { A = self._health.A, B = self._health.B }
+function MatchPlayback:SetSpeed(speed: number)
+	assert(isNumber(speed) and speed > 0 and speed <= 10, "speed must be between 0 and 10")
+	self._speed = speed
 end
 
--- Health as a fraction of full health (0 to 1), for health bars.
-function MatchPlayback:GetHealthFraction(): { A: number, B: number }
-	local start = self._result.StartHealth
-	local function fraction(side: Side): number
-		return if start[side] > 0 then math.clamp(self._health[side] / start[side], 0, 1) else 0
+function MatchPlayback:GetSpeed(): number
+	return self._speed
+end
+
+function MatchPlayback:IsDone(): boolean
+	return self._done
+end
+
+-- Current game, health, energy and phase ("Intro", "Fighting", "Gap", "Outro", "Done").
+function MatchPlayback:GetState(): any
+	local s = self._state
+	return { Game = s.Game, Health = table.clone(s.Health), Energy = table.clone(s.Energy), Phase = s.Phase }
+end
+
+function MatchPlayback:_apply(step: any)
+	local s = self._state
+	if step.Kind == "GameStart" then
+		s.Game = step.Game
+		s.Health = table.clone(self._packet.Games[step.Game].StartHealth)
+		s.Phase = "Fighting"
+	elseif step.Kind == "Event" then
+		s.Health = table.clone(step.Event.Health)
+		if type(step.Event.Energy) == "table" then
+			s.Energy = table.clone(step.Event.Energy)
+		end
+	elseif step.Kind == "GameEnd" then
+		s.Health = table.clone(step.Result.FinalHealth)
+		s.Phase = "Gap"
+	elseif step.Kind == "Outro" then
+		s.Phase = "Outro"
+	elseif step.Kind == "Done" then
+		s.Phase = "Done"
+		self._done = true
 	end
-	return { A = fraction("A"), B = fraction("B") }
 end
 
-function MatchPlayback:IsFinished(): boolean
-	return self._ended
-end
-
-function MatchPlayback:_endStep(): Step
-	self._ended = true
-	local result = self._result
-	self._health = { A = result.FinalHealth.A, B = result.FinalHealth.B }
-	return {
-		Kind = "End",
-		Time = result.Duration,
-		Damage = 0,
-		Health = self:GetHealth(),
-		Winner = result.Winner,
-		EndReason = result.EndReason,
-	}
-end
-
--- Moves forward by dt real seconds (scaled by the speed) and returns every step that happened, in order.
--- The last call returns an End step once the match duration is reached; later calls return nothing.
-function MatchPlayback:Advance(dt: number): { Step }
-	assert(isNumber(dt) and dt >= 0, "MatchPlayback:Advance: dt must be a number of seconds")
-	local steps: { Step } = {}
-	if self._ended then
-		return steps
-	end
-	local result = self._result
-	self._time = math.min(self._time + dt * self._speed, result.Duration)
-	local events = result.Events
-	while self._nextIndex <= #events and events[self._nextIndex].Time <= self._time do
-		local event = events[self._nextIndex]
-		self._nextIndex += 1
-		local target: Side = if event.Attacker == "A" then "B" else "A"
-		self._health[target] = event.TargetHealth
-		local kind = if event.Missed then "Miss" elseif event.TargetHealth <= 0 then "KO" else "Hit"
-		table.insert(steps, {
-			Kind = kind,
-			Time = event.Time,
-			Attacker = event.Attacker,
-			Target = target,
-			Damage = if event.Missed then 0 else event.Damage,
-			Health = self:GetHealth(),
-		} :: Step)
-	end
-	if self._time >= result.Duration and self._nextIndex > #events then
-		table.insert(steps, self:_endStep())
+function MatchPlayback:_advanceTo(time: number, silent: boolean): { any }
+	local steps = {}
+	self._time = math.min(time, self:TotalTime())
+	while self._cursor < #self._timeline and self._timeline[self._cursor + 1].At <= self._time do
+		self._cursor += 1
+		local step = self._timeline[self._cursor].Step
+		self:_apply(step)
+		if not silent then
+			table.insert(steps, step)
+		end
 	end
 	return steps
 end
 
--- Jumps straight to the end, for a "skip" button. Returns the End step.
-function MatchPlayback:Skip(): Step?
-	if self._ended then
-		return nil
+-- Moves forward dt real seconds (times the speed). Returns the steps that happened.
+function MatchPlayback:Advance(dt: number): { any }
+	assert(isNumber(dt) and dt >= 0, "dt must be a number of seconds")
+	if self._done then
+		return {}
 	end
-	self._time = self._result.Duration
-	self._nextIndex = #self._result.Events + 1
-	return self:_endStep()
+	return self:_advanceTo(self._time + dt * self._speed, false)
+end
+
+-- Jumps to the end (a Skip button). Returns the remaining steps' final Outro and Done.
+function MatchPlayback:Skip(): { any }
+	local all = self:_advanceTo(self:TotalTime(), false)
+	local tail = {}
+	for _, step in all do
+		if step.Kind == "Outro" or step.Kind == "Done" or step.Kind == "GameEnd" then
+			table.insert(tail, step)
+		end
+	end
+	return tail
 end
 
 return MatchPlayback

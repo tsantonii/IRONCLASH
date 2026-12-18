@@ -1,114 +1,288 @@
 --!strict
 -- CombatConfig
--- Owner: Person 2 (Combat)
--- Tunable numbers for robot stats and automatic matches.
--- Every value here is a PLACEHOLDER until SHARED_CONTRACTS.md section 8 is approved.
--- Change balance here, never in code.
+-- Owner: Person 2 (Combat). Every combat balance number lives here; code reads it, never hard-codes it.
+-- Shared (ReplicatedStorage) so the UI can show styles, abilities and stat explanations.
+--
+-- A robot is five components, one per category (SHARED_CONTRACTS v0.3 section 3, owned by Person 1).
+-- Each component's rolled stats already include its rarity and mutation, so combat never reads rarity
+-- directly: two robots of the same rarity can play very differently.
 
 local CombatConfig = {}
 
--- Robot slots, in display order. Each robot holds exactly one component per slot.
-CombatConfig.Slots = table.freeze({ "Head", "Torso", "Arms", "Legs" })
-
--- Rarities from lowest to highest.
-CombatConfig.Rarities = table.freeze({ "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" })
-
--- A component's stats are multiplied by its rarity's multiplier.
-CombatConfig.RarityMultiplier = table.freeze({
-	Common = 1.0,
-	Uncommon = 1.15,
-	Rare = 1.35,
-	Epic = 1.6,
-	Legendary = 2.0,
-	Mythic = 2.5,
+-- Must match Config.Components.CategoryStats (Person 1). CombatBootstrap checks this at startup.
+CombatConfig.Categories = table.freeze({ "Skeleton", "Systems", "Neuroptics", "Wiring", "Shell" })
+CombatConfig.CategoryStats = table.freeze({
+	Skeleton = table.freeze({ "Durability", "Weight", "Stability" }),
+	Systems = table.freeze({ "Power", "Energy" }),
+	Neuroptics = table.freeze({ "Accuracy", "Reaction", "CritChance" }),
+	Wiring = table.freeze({ "AttackSpeed", "Efficiency", "AbilityRate" }),
+	Shell = table.freeze({ "Armor", "Resistance" }),
 })
 
--- The four combat stats.
-CombatConfig.StatNames = table.freeze({ "Health", "Power", "Defense", "Speed" })
+-- Anti-exploit ceiling for any single component stat. Core's ComponentValidator is the real check;
+-- this only stops impossible numbers reaching the simulation if something upstream breaks.
+CombatConfig.MaxStatValue = 5000
 
--- Every robot starts from these values before its components are added.
-CombatConfig.BaseStats = table.freeze({
-	Health = 100, -- hit points at the start of a match
-	Power = 10, -- damage per landed punch, before the target's Defense
-	Defense = 0, -- reduces incoming damage (see DefenseHalfPoint)
-	Speed = 5, -- attacks per SpeedWindow seconds
-})
+--[[
+	How component stats become fight stats. What each category does:
+	  Skeleton   Durability -> health. Weight -> health, harder hits, but slower. Stability -> resists stagger.
+	  Systems    Power -> punch damage. Energy -> energy pool for abilities.
+	  Neuroptics Accuracy -> hit chance. Reaction -> dodging. CritChance -> critical hits.
+	  Wiring     AttackSpeed -> punches per second. Efficiency -> energy regen, cheaper abilities.
+	             AbilityRate -> shorter ability cooldowns.
+	  Shell      Armor -> less punch damage. Resistance -> less ability damage and disruption.
+	A common robot fights for about 10 to 16 seconds against an equal opponent.
+]]
+CombatConfig.Formulas = table.freeze({
+	BaseHealth = 60,
+	HealthPerDurability = 1.1,
+	HealthPerWeight = 0.3,
 
-CombatConfig.Match = table.freeze({
-	-- Longest a match can last, in simulated seconds. No knockout by then = decision on remaining health.
-	MaxDuration = 60,
-	-- Speed means "attacks per this many seconds".
-	SpeedWindow = 10,
-	-- Attack rate limits, in attacks per second. The floor keeps very slow robots fighting;
-	-- the ceiling keeps the event log (and animations) a sensible size.
-	MinAttacksPerSecond = 0.1,
-	MaxAttacksPerSecond = 4,
-	-- Defense that halves incoming damage. Reduction = Defense / (Defense + DefenseHalfPoint),
-	-- so Defense never reaches 100% reduction (diminishing returns).
-	DefenseHalfPoint = 50,
-	-- Each punch's damage varies randomly by up to this fraction, up or down.
-	DamageVariance = 0.1,
-	-- A landed punch always does at least this much damage.
+	BaseDamage = 6,
+	DamagePerPower = 1.4,
+	DamagePerWeight = 0.04,
+
+	BaseAttackInterval = 1.6, -- seconds between punches before AttackSpeed
+	AttackSpeedFactor = 0.045, -- interval = base / (1 + AttackSpeed * factor)
+	WeightSlowdownStart = 50, -- Weight above this slows punches
+	WeightSlowdownPerPoint = 0.004,
+	MinAttackInterval = 0.45,
+	MaxAttackInterval = 3,
+
+	ArmorHalfPoint = 60, -- Armor at which punches lose half their damage
+	MaxArmorReduction = 0.75,
+	ResistanceHalfPoint = 40,
+	MaxResistance = 0.75,
+
+	BaseHitChance = 0.82,
+	AccuracyPivot = 60, -- Accuracy above this raises hit chance, below lowers it
+	HitPerAccuracy = 0.004,
+	MinHitChance = 0.45,
+	MaxHitChance = 0.97,
+	EvasionPerReaction = 0.006,
+	MaxEvasion = 0.3,
+
+	BaseCritChance = 0.03,
+	CritPerStat = 0.01,
+	MaxCritChance = 0.5,
+	CritMultiplier = 1.6,
+
+	StartEnergyFraction = 0.3,
+	BaseEnergyRegen = 3, -- energy per second
+	RegenPerEfficiency = 0.2,
+	CostReductionPerEfficiency = 0.01,
+	MinCostMultiplier = 0.5,
+	CooldownReductionPerAbilityRate = 0.04,
+	MinCooldownMultiplier = 0.4,
+
+	BaseStaggerChance = 0.08,
+	StaggerHalfPoint = 20, -- Stability at which stagger chance is halved
+	StaggerDelay = 0.45, -- seconds a stagger pushes back the target's next punch
+
+	DamageVariance = 0.08, -- each hit is +/- 8%
 	MinDamage = 1,
-	-- Chance that a punch misses (deals no damage). Faster targets dodge more:
-	-- miss chance = MissChance + (target Speed - attacker Speed) * MissChancePerSpeed,
-	-- kept between MinMissChance and MaxMissChance.
-	MissChance = 0.1,
-	MissChancePerSpeed = 0.01,
-	MinMissChance = 0.05,
-	MaxMissChance = 0.3,
 })
 
--- Robot ownership and naming (RobotService).
+-- Fight timing.
+CombatConfig.Battle = table.freeze({
+	TickRate = 20, -- simulation steps per second (simulation only; nothing runs per frame on the server)
+	MaxDuration = table.freeze({ Standard = 30, Boss = 60 }),
+	IntroSeconds = 3, -- entrances before the first punch
+	OutroSeconds = 4, -- KO / victory pose after the last punch
+	SeriesGapSeconds = 3, -- between games of a best-of-three
+	DrawMargin = 0.005, -- health fractions this close at time-out count as equal
+	StartDelay = table.freeze({ 0.2, 0.6 }), -- first punch lands after this fraction of an interval
+	BossHealthMult = 1.9, -- bosses get this much more health so their fights last 20 to 40 seconds
+	BossDamageMult = 0.85,
+})
+
+--[[
+	Fighting styles. Each changes how the fight is simulated, not just how it looks.
+	Multipliers: 1 = no change. Chances: 0 to 1.
+]]
+CombatConfig.DefaultStyle = "Aggressor"
+CombatConfig.Styles = table.freeze({
+	Aggressor = table.freeze({
+		DisplayName = "Aggressor",
+		Description = "Fast, relentless punches and follow-up jabs. Takes more damage in return.",
+		IntervalMult = 0.8,
+		DamageMult = 0.95,
+		IncomingMult = 1.1,
+		ComboChance = 0.18, -- after a hit, chance of an extra quick jab
+		ComboDamage = 0.5,
+	}),
+	Heavyweight = table.freeze({
+		DisplayName = "Heavyweight",
+		Description = "Slow, crushing punches that stagger and knock opponents back.",
+		IntervalMult = 1.35,
+		DamageMult = 1.45,
+		StaggerBonus = 0.2,
+		Heavy = true,
+	}),
+	Technical = table.freeze({
+		DisplayName = "Technical",
+		Description = "Dodges, precise hits and counters after a dodge.",
+		DamageMult = 0.95,
+		EvasionBonus = 0.08,
+		HitBonus = 0.05,
+		CritBonus = 0.05,
+		CounterOnDodge = 0.35,
+		CounterDamage = 0.7,
+	}),
+	Defensive = table.freeze({
+		DisplayName = "Defensive",
+		Description = "Blocks punches, shrugs off damage and counters after a block.",
+		DamageMult = 0.85,
+		IncomingMult = 0.92,
+		BlockChance = 0.2,
+		BlockReduction = 0.6,
+		CounterOnBlock = 0.2,
+		CounterDamage = 0.6,
+	}),
+	Berserker = table.freeze({
+		DisplayName = "Berserker",
+		Description = "Gets faster and hits harder as its health drops. Risky but built for comebacks.",
+		IncomingMult = 1.1,
+		LowHealthDamage = 0.8, -- +80% damage at 0 health, scaling linearly
+		LowHealthSpeed = 0.35, -- up to 35% shorter interval
+	}),
+})
+
+--[[
+	Signature abilities. A robot equips up to MaxEquippedAbilities. Each is a module in
+	ServerScriptService.Combat.Abilities; these are its balance numbers and presentation.
+	Theme links to Person 3's world modifier CombatThemeBoost (ability damage multiplier).
+	Sound: asset id string or nil (Person 3 to supply); presentation skips nil sounds.
+]]
+CombatConfig.MaxEquippedAbilities = 2
+CombatConfig.AbilityInitialDelay = 2.5 -- no ability fires in the first seconds of a fight
+CombatConfig.Abilities = table.freeze({
+	Overdrive = table.freeze({
+		DisplayName = "Overdrive", Theme = "Kinetic", Color = Color3.fromRGB(255, 200, 60),
+		Description = "Punches much faster for a few seconds.",
+		Cooldown = 12, EnergyCost = 30, Duration = 4, IntervalMult = 0.6,
+	}),
+	TitanPunch = table.freeze({
+		DisplayName = "Titan Punch", Theme = "Kinetic", Color = Color3.fromRGB(255, 120, 40),
+		Description = "Replaces the next punch with a huge strike that always staggers.",
+		Cooldown = 10, EnergyCost = 35, DamageMult = 2.5, HitBonus = 0.1,
+	}),
+	EmpBurst = table.freeze({
+		DisplayName = "EMP Burst", Theme = "Electric", Color = Color3.fromRGB(90, 180, 255),
+		Description = "Shuts down the opponent's abilities and drains their energy.",
+		Cooldown = 15, EnergyCost = 30, DisableSeconds = 4, EnergyDrain = 30,
+	}),
+	ReinforcedGuard = table.freeze({
+		DisplayName = "Reinforced Guard", Theme = "Kinetic", Color = Color3.fromRGB(160, 200, 220),
+		Description = "Takes half damage for a few seconds when hurt.",
+		Cooldown = 14, EnergyCost = 25, Duration = 4, IncomingMult = 0.5, HealthBelow = 0.75,
+	}),
+	AdrenalineSurge = table.freeze({
+		DisplayName = "Adrenaline Surge", Theme = "Bio", Color = Color3.fromRGB(255, 70, 90),
+		Description = "Once per fight at low health: repairs a little and fights harder.",
+		Cooldown = 0, EnergyCost = 20, HealthBelow = 0.4, Duration = 6,
+		DamageMult = 1.3, IntervalMult = 0.8, HealFraction = 0.08,
+	}),
+	Counterstrike = table.freeze({
+		DisplayName = "Counterstrike", Theme = "Kinetic", Color = Color3.fromRGB(240, 240, 240),
+		Description = "Hits back straight after a dodge or block.",
+		Cooldown = 4, EnergyCost = 10, DamageMult = 1.2,
+	}),
+	InfernoDrive = table.freeze({
+		DisplayName = "Inferno Drive", Theme = "Fire", Color = Color3.fromRGB(255, 90, 20),
+		Description = "Burns stored energy into a fiery strike that keeps burning.",
+		Cooldown = 14, EnergyCost = 40, BaseMult = 1.0, MultPerEnergy = 0.03,
+		BurnSeconds = 3, BurnFraction = 0.3,
+	}),
+	CriticalProtocol = table.freeze({
+		DisplayName = "Critical Protocol", Theme = "Electric", Color = Color3.fromRGB(180, 120, 255),
+		Description = "Raises critical chance and critical damage for a few seconds.",
+		Cooldown = 14, EnergyCost = 30, Duration = 5, CritAdd = 0.3, CritMultAdd = 0.4,
+	}),
+})
+-- Optional sound asset ids per ability, filled in by Person 3. Missing = no sound.
+CombatConfig.AbilitySounds = table.freeze({} :: { [string]: string })
+
+-- Special mechanics opponents can have (bosses mostly). Logic in ServerScriptService.Combat.Mechanics.
+CombatConfig.Mechanics = table.freeze({
+	ArmoredPhase = table.freeze({ DisplayName = "Armored Phase", Description = "Takes half damage until below 75% health.", HealthAbove = 0.75, IncomingMult = 0.5 }),
+	Enrage = table.freeze({ DisplayName = "Enrage", Description = "After 20 seconds, hits harder and faster.", After = 20, DamageMult = 1.4, IntervalMult = 0.8 }),
+	SecondWind = table.freeze({ DisplayName = "Second Wind", Description = "Once, at 30% health, repairs 25%.", HealthBelow = 0.3, HealFraction = 0.25 }),
+	Overcharged = table.freeze({ DisplayName = "Overcharged", Description = "Starts with full energy and recharges faster.", RegenMult = 1.5 }),
+})
+
+-- Robot names (player-written text that others see).
 CombatConfig.Robots = table.freeze({
-	-- Robots a new player can own. Person 4 may raise a player's limit through upgrades.
-	StartingMaxRobots = 3,
-	-- Robot names: length limits, and one name submission (create or rename) per player per this many
-	-- seconds, as Roblox requires for player-written text that others see.
 	NameMinLength = 1,
 	NameMaxLength = 20,
-	NameSubmitCooldown = 60,
-	-- Name given if filtering fails, so a robot is never shown with unfiltered text.
-	FallbackName = "Robot",
+	NameSubmitCooldown = 60, -- one name per player per minute, as Roblox requires
+	DefaultName = "Robot",
 })
 
--- Starting matches (MatchService).
-CombatConfig.Matches = table.freeze({
-	-- A player can't start another match until the last one has finished playing back, plus this
-	-- many seconds. Stops players skipping the fight to farm rewards faster.
-	SecondsBetweenMatches = 3,
-	-- Playback speed the busy time assumes. If the UI plays fights at 2x, set this to 2.
-	PlaybackSpeed = 1,
-})
-
--- Fighting styles: a robot's chosen style multiplies its final stats.
--- Styles trade one strength for another; none is strictly better.
-CombatConfig.DefaultFightingStyle = "Balanced"
-CombatConfig.FightingStyles = table.freeze({
-	Balanced = table.freeze({ DisplayName = "Balanced", Multipliers = table.freeze({}) }),
-	Brawler = table.freeze({ DisplayName = "Brawler", Multipliers = table.freeze({ Power = 1.15, Speed = 0.9 }) }),
-	Speedster = table.freeze({ DisplayName = "Speedster", Multipliers = table.freeze({ Speed = 1.2, Power = 0.9 }) }),
-	Tank = table.freeze({ DisplayName = "Tank", Multipliers = table.freeze({ Health = 1.1, Defense = 1.25, Speed = 0.85 }) }),
-})
-
--- PvE opponents. Level 1 is the first fight; each level is stronger by the growth rates below.
--- Rewards per level are Person 4's (economy) and are not set here.
-CombatConfig.Pve = table.freeze({
-	MaxLevel = 50,
-	-- Level 1 stats.
-	StartStats = table.freeze({ Health = 80, Power = 8, Defense = 0, Speed = 4 }),
-	-- Health and Power multiply by these each level; Defense and Speed add these each level.
-	HealthGrowth = 1.12,
-	PowerGrowth = 1.1,
-	DefensePerLevel = 3,
-	SpeedPerLevel = 0.6,
-	-- Names cycle through this list; repeats get "Mk 2", "Mk 3"...
-	Names = table.freeze({
-		"Scrap Bot", "Rust Bucket", "Bolt Biter", "Gear Grinder", "Piston Pete",
-		"Copper Crusher", "Volt Vandal", "Iron Jaw", "Steel Sentinel", "Titan Core",
+-- PvP rating, divisions and matchmaking.
+CombatConfig.Pvp = table.freeze({
+	StartRating = 1000,
+	KFactor = 32,
+	NewPlayerKFactor = 48, -- for the first NewPlayerGames ranked games
+	NewPlayerGames = 10,
+	MinRating = 0,
+	Divisions = table.freeze({ -- lowest first: { Id, MinRating }
+		table.freeze({ "Bronze", 0 }),
+		table.freeze({ "Silver", 1100 }),
+		table.freeze({ "Gold", 1300 }),
+		table.freeze({ "Platinum", 1500 }),
+		table.freeze({ "Diamond", 1700 }),
+		table.freeze({ "Champion", 1900 }),
 	}),
-	-- Styles cycle by level so opponents feel different.
-	StyleCycle = table.freeze({ "Balanced", "Brawler", "Speedster", "Tank" }),
+	-- Matchmaking: both limits widen the longer someone waits.
+	RatingWindow = 100, RatingWindowGrowth = 20, MaxRatingWindow = 500, -- per second waited
+	PowerRatio = 1.3, PowerRatioGrowth = 0.02, MaxPowerRatio = 2.0,
+	-- Beginner protection: a player who has cleared fewer PvE levels than this, or played fewer
+	-- PvP games, never faces a robot more than BeginnerMaxPowerRatio times stronger.
+	BeginnerPveLevel = 5, BeginnerGames = 5, BeginnerMaxPowerRatio = 1.25,
+	-- Competitive ruleset (ranked): health and damage are scaled so power ratings converge toward
+	-- NormalizeTarget. Strength 0 = no change, 1 = everyone equal. Build choices and style still matter.
+	NormalizeTarget = 400, NormalizeStrength = 0.7,
+	ChallengeSeconds = 30, -- a challenge expires after this
+	MaxSpectators = 30,
+})
+
+-- Client presentation (pure visuals; never affects results). Person 3 may restyle any of this.
+CombatConfig.Presentation = table.freeze({
+	RigScale = 1.5, -- robot rig is ~5.5 studs tall at scale 1
+	FightGap = 5.6, -- studs between the two fighters' centres, before scale
+	TakeCamera = true, -- fight camera for players in the battle and spectators
+	CameraDistance = 26,
+	CameraHeight = 8,
+	SlowMoSpeed = 0.3, -- playback speed during KO and big-hit slow motion
+	SlowMoSeconds = 0.7,
+	MaxShake = 1.2, -- studs
+	DamageNumbers = true,
+	Colors = table.freeze({
+		A = Color3.fromRGB(235, 70, 60), -- red corner
+		B = Color3.fromRGB(60, 140, 255), -- blue corner
+		Crit = Color3.fromRGB(255, 210, 60),
+		Block = Color3.fromRGB(120, 200, 255),
+		Burn = Color3.fromRGB(255, 120, 30),
+		Metal = Color3.fromRGB(120, 125, 135),
+		DarkMetal = Color3.fromRGB(62, 66, 74),
+	}),
+	-- Used when Config.Rarities (Core) has no Color for a rarity.
+	RarityColors = table.freeze({
+		Common = Color3.fromRGB(190, 190, 190), Uncommon = Color3.fromRGB(90, 200, 90), Rare = Color3.fromRGB(70, 140, 255),
+		Epic = Color3.fromRGB(170, 80, 255), Legendary = Color3.fromRGB(255, 170, 40), Mythic = Color3.fromRGB(255, 60, 90),
+		Divine = Color3.fromRGB(255, 240, 150), Celestial = Color3.fromRGB(120, 230, 255), Secret = Color3.fromRGB(30, 30, 30),
+		Exclusive = Color3.fromRGB(255, 90, 200),
+	}),
+	-- Mechanic banners.
+	MechanicText = table.freeze({
+		ArmoredPhase = { Started = "ARMORED", Ended = "ARMOR BROKEN" },
+		Enrage = { Started = "ENRAGED!" },
+		SecondWind = { Started = "SECOND WIND!" },
+		Overcharged = { Started = "OVERCHARGED" },
+	}),
+	-- Sound ids (rbxassetid://...). Empty = silent until Person 3 supplies them.
+	Sounds = table.freeze({} :: { [string]: string }), -- Hit, HeavyHit, Crit, Block, Dodge, KO, Bell, Cheer, Victory, Defeat
 })
 
 return table.freeze(CombatConfig)

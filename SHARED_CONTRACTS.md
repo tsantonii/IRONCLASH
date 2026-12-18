@@ -124,188 +124,43 @@ Currency mutation goes through **CurrencyService (Person 4)**, which stores valu
 
 Start a player's gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.PlayerPresence.Connected`, not on `PlayerAdded`. Mobile players may be watching a pre-roll ad until then.
 
-## 8. Robots, slots, rarities and combat stats *(Proposed by Person 2, needs review)*
+## 8. Combat (Person 2) *(Proposed, built on Core contract v0.3 in PR #5)*
 
-**Reviewers:** Person 1 (data, inventory), Person 3 (models, inspection UI), Person 4 (rarity in economy, trading, tournaments).
-Nothing here is implemented yet. All numbers below are placeholders that will live in `ReplicatedStorage.Config`, not in code.
+**Reviewers:** Person 1 (Core), Person 3 (arena, UI, sounds), Person 4 (rewards, ranked seasons).
+This replaces the earlier four-slot robot proposal. Combat now uses Core's five component categories, rarities and rolled stats as they are. It follows v0.3 section 12.1: a robot is a loadout plus combat data. Full details are in `documentation/COMBAT.md`.
 
-### 8.1 Design rules
+### 8.1 What combat uses from Core
+- `LoadoutService.GetLoadouts` / `GetActiveLoadout` / `IsComplete`: the active loadout's five `ComponentInstance`s are the robot. Equipping stays in Core (`Core_EquipComponent`).
+- `PlayerDataService.WaitForData` / `Update(player, "Robots", fn)` / `OnLoaded`: combat owns the `Robots` area.
+- `RemoteGuard.Bind` / `Fire`: every combat remote is bound through it.
+- `Config.Components` / `Config.Rarities`: read directly. Combat keeps a temporary copy (`CoreConfigFixture`) only until core-systems is merged.
 
-1. **A robot is a set of references, not a copy.** Components stay in `Inventory.Components` (Person 1). A robot only stores component `Uid`s. There is one source of truth for ownership, so equipping can't duplicate anything.
-2. **An equipped component can't leave the inventory.** Trading, selling, scrapping or `InventoryService.RemoveComponent` must refuse a component that is equipped. See 8.6.
-3. **Stats are always calculated on the server** from component definitions in Config. They are never stored in player data and never accepted from the client.
-4. **A robot can fight only when every slot is filled.**
-
-### 8.2 Slots
-
-| Slot | Role in a boxing match |
-|---|---|
-| `Head` | Defense (resisting hits) |
-| `Torso` | Health |
-| `Arms` | Power (damage per punch) |
-| `Legs` | Speed (how often it attacks) |
-
-Any component can carry any stat, but each slot's components lean toward the stat above. Exactly one component per slot.
-
-### 8.3 Rarities
-
-`Common`, `Uncommon`, `Rare`, `Epic`, `Legendary`, `Mythic`, from lowest to highest.
-Each rarity has a stat multiplier in Config (placeholder: 1.0, 1.15, 1.35, 1.6, 2.0, 2.5). Person 4 owns drop odds and prices per rarity. Person 3 owns rarity colours and effects.
-
-### 8.4 Stats
-
-| Stat | Meaning | Placeholder robot base |
-|---|---|---|
-| `Health` | Hit points at the start of a match | 100 |
-| `Power` | Damage per landed punch, before Defense | 10 |
-| `Defense` | Reduces incoming damage, with diminishing returns (formula in Combat Config) | 0 |
-| `Speed` | Attacks per 10 seconds | 5 |
-
-Only these four for the first version. New stats (crit chance, stamina...) need a contract change.
-
-### 8.5 Data shapes
-
-Component definition (one entry per `DefinitionId` in `ReplicatedStorage.Config`, shared with Person 1's inventory and Person 3's models):
-
-```lua
-type SlotName = "Head" | "Torso" | "Arms" | "Legs"
-type Rarity = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary" | "Mythic"
-type StatName = "Health" | "Power" | "Defense" | "Speed"
-
-type ComponentDefinition = {
-	Id: string,                          -- same as ComponentInstance.DefinitionId
-	DisplayName: string,
-	Slot: SlotName,
-	Rarity: Rarity,
-	Stats: { [StatName]: number },       -- base values, before the rarity multiplier
-	ModelRef: string?,                   -- Person 3: name of the model in ReplicatedStorage (TBD)
+### 8.2 The `Robots` data area (owned by Combat)
+```
+Robots = {
+  Version = 1,
+  Robots = { ["<loadout index>"] = { Name: string, Style: string, Abilities: { string } } },
+  Pve = { Cleared: number },                       -- highest PvE level beaten (1-30)
+  Pvp = { Rating, Peak, Games, Wins, Losses, Draws },
 }
 ```
+Saved data is repaired on read, never trusted.
 
-The `Robots` sub-table of player data (written only by Combat through `PlayerDataService.Update(player, "Robots", fn)`):
+### 8.3 Remotes to add to `Remotes.Definitions`
+The exact definitions are in `ServerScriptService.Combat.CombatRemotes.Definitions`. Copy them into `Remotes.Definitions`; combat stays idle until they're declared.
+- Client functions: `Combat_GetProfile`, `Combat_RenameRobot`, `Combat_SetStyle`, `Combat_SetAbilities`, `Combat_StartPve`, `Combat_JoinQueue`, `Combat_LeaveQueue`, `Combat_Challenge`, `Combat_RespondChallenge`, `Combat_ListBattles`, `Combat_Spectate`, `Combat_StopSpectating`.
+- Server events: `Combat_BattleStarted`, `Combat_BattleFinished`, `Combat_ChallengeReceived`, `Combat_ChallengeAnswered`, `Combat_ProfileChanged`.
 
-```lua
-type Robot = {
-	Id: string,                          -- generated on the server (HttpService:GenerateGUID(false))
-	Name: string,                        -- player-chosen, filtered with TextService before saving
-	Parts: { [SlotName]: string? },      -- component Uids; nil = empty slot
-	FightingStyle: string,               -- "Balanced" (default), "Brawler", "Speedster" or "Tank"; see CombatConfig.FightingStyles
-	CreatedAt: number,                   -- os.time()
-}
+### 8.4 Hooks for other systems
+- Rewards (Person 4): `CombatServices.Battles:SetOnFinished(fn(player, outcome))`. The outcome includes `Won`, `Draw`, `Mode`, `Level`, `Boss`, `FirstClear`, `DeclaredRewards` (PvE) and `Ranked`, `Division`, `Forfeit` (PvP). Combat grants nothing itself.
+- Ability unlocks (Person 4): `CombatServices.Robots:SetAbilityUnlockCheck(fn(player, abilityId) -> boolean)`. All abilities are unlocked until this is set.
+- Arena (Person 3): parts with attribute `ArenaMarker` = `RedCorner`, `BlueCorner`, `RedEntrance`, `BlueEntrance`. World events: `WorldEventService.GetActiveModifiers()` (`CombatThemeBoost`, `CritChanceBonus`).
+- Presentation (Person 3): `Shared.Combat.CombatPresenter.Crowd` and `.Moment` BindableEvents, and sound ids in `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.
 
-type RobotsData = {
-	List: { [string]: Robot },           -- keyed by Robot.Id
-	ActiveRobotId: string?,              -- the robot used for matches
-	MaxRobots: number,                   -- starts at 3 (Config); Person 4 may raise it via upgrades
-}
-```
-
-Calculated (never saved):
-
-```lua
-type RobotStats = { Health: number, Power: number, Defense: number, Speed: number }
--- stat = robot base + sum over parts of (definition.Stats[stat] * rarity multiplier)
-```
-
-### 8.6 RobotService interface *(server-only, Person 2)*
-
-One `RobotService` object is created at server start with `RobotService.new({ PlayerData, Inventory, GetDefinition })`, passing Person 1's services and a component definition lookup. Other systems use it like this:
-
-```lua
-robotService:GetRobots(player: Player): RobotsData?
-robotService:GetStats(player: Player, robotId: string): (RobotStats?, string?)   -- nil + reason if robot missing or incomplete
-robotService:GetPowerRating(player: Player, robotId: string): number?          -- one number for leaderboards/matchmaking
-robotService:IsComponentEquipped(player: Player, uid: string): boolean
-robotService:RefilterNames(player: Player)                                     -- call on join: refilters saved robot names
-```
-
-It only uses these from Person 1: `PlayerDataService.WaitForData(player)`, `PlayerDataService.Update(player, "Robots", fn)` and `InventoryService.GetComponents(player)`. A component no longer in the inventory counts as an empty slot, so a robot can't fight with traded-away parts.
-
-Robot names follow Roblox's text rules: filtered with `TextService` before saving, one name submission (create or rename) per player per 60 seconds, and refiltered on join. A name that fails refiltering becomes "Robot".
-
-**Needs agreement with Person 1 and Person 4:** `InventoryService.RemoveComponent` and trading must call `RobotService.IsComponentEquipped` and refuse if it returns true. The other option is an `EquippedIn: string?` field on `ComponentInstance`, which would change Person 1's type. Person 2 prefers the function because it keeps ownership data in one place.
-
-### 8.7 Remotes *(Proposed)*
-
-Client → server. The client sends intent only. Every handler checks types, that the robot and component belong to the caller, that the component's `Slot` matches, and a per-player rate limit.
-
-| Remote | Arguments | Server does |
-|---|---|---|
-| `Combat_CreateRobot` | `name: string` | Creates an empty robot if under `MaxRobots` |
-| `Combat_RenameRobot` | `robotId: string, name: string` | Filters and saves the name |
-| `Combat_DeleteRobot` | `robotId: string` | Deletes the robot; its components stay in the inventory |
-| `Combat_EquipPart` | `robotId: string, componentUid: string` | Puts the component in its slot; any component already there goes back to the inventory (stays owned, just unequipped) |
-| `Combat_UnequipPart` | `robotId: string, slot: string` | Empties the slot |
-| `Combat_SetActiveRobot` | `robotId: string` | Sets `ActiveRobotId` |
-| `Combat_SetFightingStyle` | `robotId: string, styleId: string` | Sets the robot's fighting style |
-| `Combat_StartPveMatch` | `level: number` | Fights the active robot against that PvE level (see 8.8) |
-
-Server → client:
-- `Combat_RobotsUpdated(robots: RobotsData, stats: { [robotId]: RobotStats })`. Sent on join and after every change, so the UI (Person 3) never has to calculate stats itself.
-- `Combat_MatchStarted(info: MatchInfo)`. Sent to each player in a fight (see 8.8).
-
-A failed request gets a short error code back (for example `NameCooldown`, `NotOwned`, `Busy`) that the UI can turn into a message. The full list is in `documentation/COMBAT.md`.
-
-### 8.8 Matches *(Proposed)*
-
-The server simulates the whole fight at once from a seed it picks. Clients only receive the result and play it back over time with `ReplicatedStorage.Shared.Combat.MatchPlayback` (Hit, Miss, KO and End steps, health, speed and skip). `ReplicatedStorage.Shared.Combat` is Combat's folder for code both sides use.
-
-```lua
-type MatchEvent = {
-	Time: number,                        -- match seconds
-	Attacker: "A" | "B",
-	Missed: boolean,                     -- a miss deals 0 damage
-	Damage: number,
-	TargetHealth: number,                -- after this punch, never below 0
-}
-
-type MatchResult = {
-	Winner: "A" | "B" | "Draw",
-	EndReason: "KO" | "Decision" | "Draw",
-	Duration: number,
-	Events: { MatchEvent },
-	StartHealth: { A: number, B: number },
-	FinalHealth: { A: number, B: number },
-}
-
-type MatchInfo = {                       -- what each player receives
-	MatchId: string,
-	Mode: "Pve" | "Pvp",
-	YourSide: "A" | "B",
-	Opponent: { DisplayName: string, PowerRating: number, Level: number?, UserId: number? },
-	Result: MatchResult,
-}
-
-type MatchOutcome = {                    -- what Person 4 receives for rewards, once per player per fight
-	MatchId: string,
-	Mode: "Pve" | "Pvp",
-	Won: boolean,
-	Draw: boolean,
-	EndReason: string,
-	PveLevel: number?,
-	OpponentUserId: number?,
-}
-```
-
-`MatchService` (server-only, Person 2) is created with `MatchService.new({ Robots = robotService, OnMatchFinished = fn })`:
-
-```lua
-matchService:StartPveMatch(player, level): (MatchInfo?, string?)
-matchService:StartPvpMatch(playerA, playerB): (MatchInfo?, MatchInfo? | string?)
-matchService:IsBusy(player): boolean     -- true while the player's last fight is still playing back
-```
-
-A player can't start another fight until their last one has played back, plus 3 seconds, so skipping fights doesn't farm rewards faster. `OnMatchFinished(player, outcome)` is where Person 4 gives rewards. An error there is logged and doesn't break the fight.
-
-### 8.9 Open questions for reviewers
-
-- Person 1: does the "equipped check" in 8.6 work for you, or do you prefer the `EquippedIn` field?
-- Person 1: where do component definitions live, and who owns that config module? `RobotService` only needs a `GetDefinition(definitionId)` lookup.
-- Person 4: which PvE levels can a player fight? `MatchService` allows 1 to 50 and leaves unlocking to progression. Does `MatchOutcome` have what rewards need?
-- Everyone: how do two players agree to a PvP fight, with a challenge or a queue? Whatever does it calls `StartPvpMatch`.
-- Person 3: is `ModelRef` (a model name in ReplicatedStorage) a good way to link a definition to its model?
-- Person 4: can Robux-bought currency buy components of every rarity? (That affects the paid random items rules in section 6.)
-- Everyone: are four slots and four stats enough for launch?
+### 8.5 Open questions
+- Person 1: should `Core_EquipComponent` refuse to change a loadout while its robot is in a battle? Combat snapshots stats when the battle starts, so it is safe either way.
+- Person 4: are the reward amounts in `Config.CombatOpponents` (Scrap, Credits) right? Combat only declares them.
+- Person 3: arena marker names and the sound list.
 
 ---
 
@@ -314,3 +169,4 @@ A player can't start another fight until their last one has played back, plus 3 
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-17 | First draft by Person 1. |
+| 0.1-combat | 2026-12-17 | Person 2: section 8 rewritten to build combat on Core v0.3 (five categories, loadouts, `Robots` area); the four-slot proposal is withdrawn. |

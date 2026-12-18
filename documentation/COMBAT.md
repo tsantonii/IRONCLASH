@@ -1,110 +1,119 @@
 # Combat Systems
 
-Owner: Person 2 (`combat-systems`). Built against the **proposed** robot contract in `SHARED_CONTRACTS.md` section 8 (PR tsantonii/IRONCLASH#4). If review changes the contract, these modules change with it.
+Owner: Person 2 (`combat-systems`). Built on Person 1's Core contract v0.3 (tsantonii/IRONCLASH#5). The agreed integration points are in `SHARED_CONTRACTS.md` section 8.
 
-## What exists
+Fights are **automatic**. The server simulates the whole battle from both robots' stats and a server seed, and sends the result to the clients. Clients only play it back. Nothing a client sends can change who wins.
 
-| Module | Location in Studio | What it does |
+## How a battle works
+
+1. A player starts PvE, joins a queue, or accepts a challenge (all through validated remotes).
+2. `BattleService` builds both fighters from the active loadouts (`RobotService` and `RobotAssembler`) and runs `BattleEngine.Simulate` with a server seed. For best of three, it runs up to three games.
+3. Players and spectators get the whole battle once (`Combat_BattleStarted`). The client's `CombatPresenter` plays it in the arena: animated robots, effects, HUD and camera.
+4. When playback time is over on the server, the battle finishes. PvE progress, ranked rating and the rewards hook are applied, and `Combat_BattleFinished` is sent. Players stay busy until then, so they can't start a second fight mid-show.
+
+## Modules
+
+| Module | Where | What it does |
 |---|---|---|
-| `CombatConfig` | `ReplicatedStorage.Config.CombatConfig` | Slots, rarities and multipliers, base stats, match rules. All numbers are placeholders for balancing. |
-| `CombatTypes` | `ServerScriptService.Combat.CombatTypes` | Luau types from the contract (`RobotStats`, `ComponentDefinition`, `MatchResult`...). |
-| `StatCalculator` | `ServerScriptService.Combat.StatCalculator` | Robot stats from the component in each slot, damage reduction, attack rate, power rating. |
-| `MatchSimulator` | `ServerScriptService.Combat.MatchSimulator` | Runs a whole automatic match from two stat blocks and a seed. Returns the winner and a time-ordered punch log. |
-| `PveOpponents` | `ServerScriptService.Combat.PveOpponents` | The computer opponent for each PvE level (1 to 50), and a suggested level for a robot's power rating. |
-| `MatchPlayback` | `ReplicatedStorage.Shared.Combat.MatchPlayback` | Plays a finished match back over time as Hit, Miss, KO and End steps, with health, speed control and skip. Shared, so player screens can use it for animations and health bars. |
-| `MatchService` | `ServerScriptService.Combat.MatchService` | Starts fights: a player's active robot against a PvE level, or two players against each other. Picks the seed on the server, keeps a player busy until their fight has played back, and reports each outcome for rewards. |
-| `RobotService` | `ServerScriptService.Combat.RobotService` | A player's robots: create, rename, delete, equip and unequip parts, active robot, fighting style, stats, power rating, "is this component equipped?". |
+| `CombatConfig` | `ReplicatedStorage.Config` | Every balance number: stat formulas, styles, abilities, boss mechanics, PvP rating and matchmaking, presentation. |
+| `CombatOpponents` | `ReplicatedStorage.Config` | The 30-level PvE ladder in 6 tiers, with parts, styles, abilities, mechanics and declared rewards. |
+| `RobotAssembler` | `ServerScriptService.Combat` | Turns five rolled `ComponentInstance`s into fight stats. Also computes the power rating and the ranked normalisation. |
+| `BattleEngine` | `ServerScriptService.Combat` | Deterministic 20 Hz simulation: hits, dodges, blocks, crits, stagger, combos, counters, abilities, burns, mechanics, KO and time-out. |
+| `Abilities/*` | `ServerScriptService.Combat.Abilities` | One module per ability, registered by name. Adding an ability means adding a module and a config entry. |
+| `Mechanics` | `ServerScriptService.Combat` | Boss mechanics: Armored Phase, Enrage, Second Wind and Overcharged. |
+| `Opponents` | `ServerScriptService.Combat` | Builds PvE fighters from `CombatOpponents` using the same component formula as player parts. |
+| `Rating` | `ServerScriptService.Combat` | Elo, divisions and matchmaking compatibility, including beginner protection. |
+| `RobotService` | `ServerScriptService.Combat` | The `Robots` data area: names (filtered), styles, abilities, PvE progress, PvP record. Builds the fighter for the active loadout. |
+| `BattleService` | `ServerScriptService.Combat` | PvE, casual and ranked queues, challenges, private matches, best of three, spectating, disconnects, finishing. |
+| `CombatRemotes` | `ServerScriptService.Combat` | Remote definitions and their handlers. |
+| `CombatBootstrap` | `ServerScriptService.Combat` | Wires everything to Core at startup. Stays idle (with a warning) until Core and the remote definitions exist. |
+| `CombatServices` | `ServerScriptService.Combat` | Shared handles (`Robots`, `Battles`) for other server systems. |
+| `MatchPlayback` | `ReplicatedStorage.Shared.Combat` | Pure timeline of a battle packet: intro, events, games, outro, late join, speed and skip. Validates packets. |
+| `RobotAnimations` | `ReplicatedStorage.Shared.Combat` | **Generated** from Blender: the rig and 14 keyframed animations. |
+| `RobotRig` | `ReplicatedStorage.Shared.Combat` | Builds the robot from that data, coloured by component rarity, and plays animations with crossfades. |
+| `CombatEffects` | `ReplicatedStorage.Shared.Combat` | Pooled sparks, shockwaves, auras, fire, damage numbers, camera shake and sounds. |
+| `CombatHUD` | `ReplicatedStorage.Shared.Combat` | Health and energy bars, ability cooldowns, timer, series pips, banners, result card, Skip. |
+| `CombatPresenter` | `ReplicatedStorage.Shared.Combat` | Plays a battle in the world and fires crowd and moment signals. |
+| `CombatNet` | `ReplicatedStorage.Shared.Combat` | Client API for menus: `StartPve`, `JoinQueue`, `Challenge`, `Spectate`... |
+| `CombatClient` | `StarterPlayerScripts.IRONCLASH.Combat` | Shows battles the server sends and challenge invitations. |
 
-### RobotService and Person 1's services
+## Stats from parts
 
-`RobotService` is built against the **proposed** interfaces in `SHARED_CONTRACTS.md` section 3. Person 1's services don't exist yet, so it receives them through `RobotService.new(deps)` instead of requiring them:
+Each category drives its own part of the fight. The formulas are in `CombatConfig.Formulas`.
 
-```lua
-local robotService = RobotService.new({
-	PlayerData = PlayerDataService,        -- uses WaitForData(player) and Update(player, "Robots", fn)
-	Inventory = InventoryService,          -- uses GetComponents(player)
-	GetDefinition = function(definitionId) -- looks up a ComponentDefinition in ReplicatedStorage.Config
-		return ComponentDefinitions[definitionId]
-	end,
-	-- Optional: FilterName (defaults to TextService), Now (os.time), GenerateId (GUID)
-})
-```
-
-When Person 1's services land, wiring is this one call in a server Script, plus remote handlers for the `Combat_*` remotes in section 8.7. Every `RobotService` function already checks argument types, lengths and ownership, so handlers only need a per-player rate limit.
-
-Robot names follow Roblox's text rules: filtered with `TextService` before saving, one name submission (create or rename) per player per 60 seconds, and `RefilterNames(player)` to call when a player joins.
-
-Every function returns a result or `nil, "ErrorCode"`. Codes: `NoData`, `RobotLimit`, `InvalidName`, `NameCooldown`, `FilterFailed`, `InvalidRobot`, `InvalidComponent`, `NotOwned`, `UnknownComponent`, `EquippedElsewhere`, `InvalidSlot`, `InvalidStyle`, plus `StatCalculator` reasons from `GetStats`.
-
-The logic modules are **pure**: no player data, DataStores, remotes or real-time waiting. They don't depend on Person 1's services yet, so they can be tested now and wired in later by `RobotService` and the match service.
-
-## Rules in short
-
-- **Stats:** `stat = base + sum(component stat x rarity multiplier)`. A robot needs all four slots filled.
-- **Attack rate:** `Speed / 10` punches per second, clamped to 0.1 to 4.
-- **Misses:** each punch misses with `10% + 1% per point the target's Speed is above the attacker's`, kept between 5% and 30%. A miss deals 0 damage and is logged with `Missed = true` so animations can show a dodge.
-- **Damage (hits):** `Power x (1 - Defense / (Defense + 50)) x random(0.9 to 1.1)`, at least 1.
-- **Match:** KO when health hits 0. After 60 simulated seconds, the higher fraction of health left wins by decision; equal is a draw.
-- **Deterministic:** same stats and seed give the same match, so matches can be replayed for spectating and checked for disputes.
-- **Power rating:** `sqrt(effective health x damage per second) x 10`, for leaderboards and matchmaking.
-- **Fighting styles:** multiply a robot's final stats. `Balanced` (no change, the default), `Brawler` (Power x1.15, Speed x0.9), `Speedster` (Speed x1.2, Power x0.9), `Tank` (Health x1.1, Defense x1.25, Speed x0.85). Use `StatCalculator.ApplyStyle(stats, styleId)` after `Calculate`.
-- **PvE opponents:** level 1 is 80 Health, 8 Power, 0 Defense, 4 Speed. Each level multiplies Health by 1.12 and Power by 1.1, and adds 3 Defense and 0.6 Speed. Styles cycle Balanced, Brawler, Speedster, Tank. Names cycle through 10 names, then repeat as "Mk 2", "Mk 3". Rewards per level are Person 4's.
-
-## Balance notes (for review, not decided)
-
-Measured in Studio on 2026-12-18 with a starter robot (four Common parts, rating 308), 100 matches per level:
-
-| PvE level (rating) | Before misses | With misses |
+| Category | Stats | In the fight |
 |---|---|---|
-| 4 (281) | 100% wins | 98% wins |
-| 5 (342) | 0% wins | 7% wins |
-| 6 (414) | 0% wins | 0% wins |
+| Skeleton | Durability, Weight, Stability | Health; Weight adds health and punch but slows punches; Stability resists stagger. |
+| Systems | Power, Energy | Punch damage; energy pool for abilities. |
+| Neuroptics | Accuracy, Reaction, CritChance | Hit chance, evasion, critical hits. |
+| Wiring | AttackSpeed, Efficiency, AbilityRate | Punch speed, energy regen and cost, ability cooldowns. |
+| Shell | Armor, Resistance | Reduces punch damage, and ability damage and effects. |
 
-- Misses add some upsets near even fights, but a rating gap of about 10% still decides most matches. To make close fights more of a coin flip, raise `MissChance` or `DamageVariance` in `CombatConfig.Match`.
-- `SuggestLevel` suggests level 4 for this robot, which matches the results.
-- PvE ratings: level 1 is 160, level 10 is 793, level 30 is 12,838, level 50 is 154,937. Growth is exponential, so the late levels depend on how strong Person 4's economy makes components.
+Reductions and evasion have diminishing returns and caps, so no single stat wins on its own. The tests check that a balanced Rare robot can out-rate a lopsided Epic one.
 
-## Example
+## Fighting styles
 
-```lua
-local StatCalculator = require(ServerScriptService.Combat.StatCalculator)
-local MatchSimulator = require(ServerScriptService.Combat.MatchSimulator)
+| Style | Plays like |
+|---|---|
+| Aggressor | Fast punches and combo follow-ups; takes a little more damage. |
+| Heavyweight | Slow, very hard punches that stagger more. |
+| Technical | Accurate and evasive, crits more, counters after dodging. |
+| Defensive | Blocks for reduced damage and counters after blocking; hits a bit softer. |
+| Berserker | Gets stronger and faster as its health drops. |
 
-local stats, reason = StatCalculator.Calculate({ Head = headDef, Torso = torsoDef, Arms = armsDef, Legs = legsDef })
-if not stats then
-	warn("Robot can't fight:", reason) -- e.g. "MissingSlot:Legs"
-end
+## Abilities
 
-local seed = Random.new():NextInteger(1, 2^31 - 1) -- always picked on the server
-local result = MatchSimulator.Simulate(statsA, statsB, seed)
--- result.Winner = "A" | "B" | "Draw", result.EndReason, result.Duration, result.Events, result.FinalHealth
-```
+Each robot equips up to two. All of them have energy costs, cooldowns (scaled by Wiring) and server-side effects. Their colours, sounds and HUD entries come from `CombatConfig.Abilities`.
+
+Overdrive (faster punches), Titan Punch (huge staggering blow), EMP Burst (disables enemy abilities and drains their energy), Reinforced Guard (halves damage taken), Adrenaline Surge (once per battle, at low health: heal and power up), Counterstrike (strike back after a dodge or block), Inferno Drive (spends all energy for a burning hit), Critical Protocol (more and bigger crits).
+
+## PvE
+
+There are 30 levels in 6 tiers: Training Bots, Street Fighters, Arena Challengers, Elite Machines, Boss Robots and Champion Robots. Each opponent is built from the same five-part model as players, with its own style, abilities and colour. Levels 5, 10, 15, 20 and the whole Boss tier are bosses. Bosses get more health, a 60-second limit, a bigger rig and entrance, and mechanics such as Enrage, Second Wind and Armored Phase. A level unlocks after the previous one is cleared. Rewards are **declared** in the config and passed to the rewards hook. Combat grants nothing itself.
+
+## PvP
+
+- **Casual and Ranked queues.** Matching uses robot power (casual) or rating (ranked), and the allowed gap widens the longer players wait.
+- **Ranked** normalises both robots' stats toward a common power, so skill (style, abilities, build balance) matters more than gear. Elo uses faster K for new players, with divisions Bronze to Champion.
+- **Beginner protection.** New players are never matched against robots much stronger than theirs, however long they wait.
+- **Challenges.** Best of 1 or 3, optionally **private** (hidden from spectators), and they expire after 30 seconds.
+- **Spectating.** Live public battles can be listed and joined mid-fight, up to 30 spectators each.
+- **Disconnects.** Leaving a PvP battle forfeits it, even when you were winning, and the loss is recorded. Leaving PvE cancels with no progress.
+
+## Animations (Blender)
+
+The robots are animated in Blender and exported as keyframe data, so no animation assets need uploading.
+
+- `tools/blender/combat_rig.py` builds the robot rig (11 jointed parts plus armour and glow pieces, each showing a component category) and keys 14 animations: Idle, Walk, Jab, Cross, Heavy, Titan, Dodge, Block, Hit, Stagger, KO, Victory, Defeat and Charge.
+- `tools/blender/export_combat_animations.py` converts Blender's axes (Z up) to Roblox's (Y up) and writes `RobotAnimations.luau`.
+- To change an animation: run the rig script in Blender, edit the poses, run the exporter (set `IRONCLASH_REPO` to the repo folder), and commit the regenerated module. `Combat_Visuals_Test` checks the exported data.
+
+The presenter reads ahead in the battle log, so each punch winds up before its impact frame lands.
 
 ## Tests
 
-Unit tests are in `tests/Combat/` (93 cases). `RobotService_Test` uses fake PlayerData and Inventory services shaped like the contract. They use the built-in harness format from the `rbx-unit-test` Roblox skill: each file returns `function(t)` using `t.test` and `t.expect`.
+`tests/Cases/Combat/*` has 87 tests using `tests/CombatTestKit.luau` (fake Core services, a controllable clock and seeds). They cover:
 
-`tests/` is not in `default.project.json`, so Rojo doesn't sync it. To run the tests, either:
-- copy the case modules into `ServerStorage.UnitTest.Cases` in your dev place and run them with the harness, or
-- ask Person 1 to map `tests/` to `ServerStorage.UnitTest.Cases` in `default.project.json` (proposed; not done, since that file is Person 1's).
+- every category's stat, the caps, and invalid input;
+- determinism, fairness, every style, every ability and every mechanic;
+- time-outs and draws, world modifiers, and speed;
+- the PvE ladder, tiers, boss durations and difficulty curve;
+- rating, divisions and beginner protection;
+- robot names, styles, abilities and data repair;
+- PvE locks and progress, queues, ranked, challenges, best of three, spectating, disconnects, a failing rewards hook, and 200 players matched at once;
+- playback;
+- the Blender rig data.
 
-Run them in a **Play** session (server side). In Edit mode, Studio keeps serving the first version of a module it loaded, so after Rojo syncs a change, Edit-mode requires can return stale code.
+They use the same `expect` API as Person 1's `tests/RunUnitTest.luau`, and run in Studio Play (Server) once `tests` is mapped to `ServerStorage.UnitTest` (core-systems).
 
-Last run: 2026-12-18, 93 passed, 0 failed, all six files in one Studio Play session (server), with the code synced by Rojo. MatchPlayback was also loaded and played on the client side of a playtest. The real `TextService` filter was checked too: "Iron Crusher" came back unchanged.
+Last run: **87/87 passed**. A boss fight simulates in about 0.4 ms, and 500 fights take under a second. The client presentation was checked in Studio with a real boss battle sent over a RemoteEvent: entrance, fight, abilities, KO, victory and result card.
 
-## Not built yet
+## Known limitations
 
-- Wiring `RobotService` to Person 1's real `PlayerDataService` and `InventoryService`, and the `Combat_*` remote handlers (Person 1 owns the remotes module).
-- Wiring `MatchService`: a server Script that creates it with the real `RobotService`, plus handlers for the start-fight remotes. `OnMatchFinished` is where Person 4's rewards plug in.
-- Which PvE levels a player has unlocked (a progression rule), and how players agree to a PvP fight (challenge or queue).
-- Abilities, animations, effects, spectating and the combat UI. `MatchPlayback` is ready for the animation and UI side.
-
-## Contract additions
-
-These were added to `SHARED_CONTRACTS.md` section 8 in PR #4 (commit c19760b) and await review:
-
-- The fighting style ids (`Balanced`, `Brawler`, `Speedster`, `Tank`) for `Robot.FightingStyle`.
-- A `Combat_SetFightingStyle(robotId, styleId)` remote, which section 8.7 doesn't list yet.
-- `RobotService.RefilterNames(player)`, to be called on join.
-- `Combat_StartPveMatch(level)` and a PvP start remote, returning `MatchInfo`; and the `MatchOutcome` that `OnMatchFinished` gives Person 4.
-- `MatchResult.StartHealth` (added so health bars know each robot's full health), and `ReplicatedStorage.Shared.Combat` as Combat's shared folder.
+- `CoreConfigFixture` copies Core's component and rarity numbers until core-systems is merged. After the merge it reads the real `Config.Components` and `Config.Rarities`, and the fixture can be deleted.
+- The combat remotes must be copied into `Remotes.Definitions`. Until then combat is idle.
+- Sound ids are empty, so everything is silent until Person 3 fills `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.
+- Robots are placeholder block models in each component's rarity colours. Person 3's final part models can replace the boxes in `RobotRig`; joints and animations stay the same.
+- Training-tier fights average about 13 s between evenly matched robots, slightly above the 10–12 s target. Stronger players finish faster.
+- The HUD and challenge prompt are functional but basic. Person 3 owns the final UI style and can restyle them freely.
+- Not tested yet: the whole thing running against the real Core services. Combat's server code has only run against the test kit's fakes, because core-systems isn't merged on this branch.

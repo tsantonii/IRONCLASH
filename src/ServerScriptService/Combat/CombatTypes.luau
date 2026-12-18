@@ -1,48 +1,51 @@
 --!strict
 -- CombatTypes
--- Owner: Person 2 (Combat)
--- Shared Luau types for combat modules, matching SHARED_CONTRACTS.md section 8.
--- This module holds types only; requiring it returns an empty table.
-
-export type SlotName = "Head" | "Torso" | "Arms" | "Legs"
-export type Rarity = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary" | "Mythic"
-export type StatName = "Health" | "Power" | "Defense" | "Speed"
-
-export type RobotStats = {
-	Health: number,
-	Power: number,
-	Defense: number,
-	Speed: number,
-}
-
--- One entry of the component definitions table in ReplicatedStorage.Config (section 8.5).
-export type ComponentDefinition = {
-	Id: string,
-	DisplayName: string,
-	Slot: SlotName,
-	Rarity: Rarity,
-	Stats: { [string]: number },
-	ModelRef: string?,
-}
+-- Owner: Person 2 (Combat). Shared Luau types for combat modules. Types only; requiring it returns {}.
 
 export type Side = "A" | "B"
 
--- One punch in a simulated match, in time order. Used later for animations and spectating.
-export type MatchEvent = {
-	Time: number, -- simulated seconds since the match started
-	Attacker: Side,
-	Missed: boolean, -- true = the punch missed and Damage is 0
-	Damage: number,
-	TargetHealth: number, -- target's health after this punch (never below 0)
+-- The "Robots" area of player data (written only by RobotService through PlayerDataService.Update).
+export type RobotEntry = {
+	Name: string,
+	Style: string,
+	Abilities: { string },
+}
+export type RobotsArea = {
+	Version: number,
+	Robots: { [string]: RobotEntry }, -- keyed by loadout index as a string ("1", "2", ...)
+	Pve: { Cleared: number }, -- highest PvE level beaten
+	Pvp: { Rating: number, Peak: number, Games: number, Wins: number, Losses: number, Draws: number },
 }
 
-export type MatchResult = {
+-- One entry of a battle's event log. Health and Energy are both fighters' values after the event.
+export type BattleEvent = {
+	T: number,
+	Type: "Attack" | "Ability" | "Burn" | "Mechanic" | "KO",
+	Actor: Side,
+	Target: Side?,
+	Kind: string?, -- Attack: Normal, Combo, Counter, Titan, Inferno
+	Result: string?, -- Attack: Hit, Miss, Dodge, Block
+	Damage: number?,
+	Crit: boolean?,
+	Stagger: boolean?,
+	Heavy: boolean?,
+	Ability: string?,
+	Mechanic: string?,
+	Phase: string?,
+	Health: { A: number, B: number },
+	Energy: { A: number, B: number },
+}
+
+export type BattleResult = {
 	Winner: Side | "Draw",
 	EndReason: "KO" | "Decision" | "Draw",
 	Duration: number,
-	Events: { MatchEvent },
-	StartHealth: { A: number, B: number }, -- each robot's full health, for health bars
+	Seed: number,
+	Events: { BattleEvent },
+	StartHealth: { A: number, B: number },
 	FinalHealth: { A: number, B: number },
+	MaxEnergy: { A: number, B: number },
+	Totals: { A: { [string]: number }, B: { [string]: number } },
 }
 
 return {}
