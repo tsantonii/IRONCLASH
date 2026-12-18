@@ -47,7 +47,7 @@ type PlayerData = {
 	Inventory: {
 		Components: { [string]: ComponentInstance },  -- keyed by ComponentInstance.Uid
 	},
-	Robots: { [string]: any },     -- TBD by Person 2 (robot assembly)
+	Robots: RobotsData,            -- Person 2, see section 8 (proposal)
 	Progression: { [string]: any },-- TBD by Person 4 (machines, upgrades, collection)
 	Stats: {
 		TotalClicks: number,
@@ -123,6 +123,124 @@ Currency mutation goes through **CurrencyService (Person 4)**, which stores valu
 ## 7. Starting gameplay for a player *(Proposed)*
 
 Start a player's gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.PlayerPresence.Connected`, not on `PlayerAdded`. Mobile players may be watching a pre-roll ad until then.
+
+## 8. Robots, slots, rarities and combat stats *(Proposed by Person 2, needs review)*
+
+**Reviewers:** Person 1 (data, inventory), Person 3 (models, inspection UI), Person 4 (rarity in economy, trading, tournaments).
+Nothing here is implemented yet. All numbers below are placeholders that will live in `ReplicatedStorage.Config`, not in code.
+
+### 8.1 Design rules
+
+1. **A robot is a set of references, not a copy.** Components stay in `Inventory.Components` (Person 1). A robot only stores component `Uid`s. There is one source of truth for ownership, so equipping can't duplicate anything.
+2. **An equipped component can't leave the inventory.** Trading, selling, scrapping or `InventoryService.RemoveComponent` must refuse a component that is equipped. See 8.6.
+3. **Stats are always calculated on the server** from component definitions in Config. They are never stored in player data and never accepted from the client.
+4. **A robot can fight only when every slot is filled.**
+
+### 8.2 Slots
+
+| Slot | Role in a boxing match |
+|---|---|
+| `Head` | Defense (resisting hits) |
+| `Torso` | Health |
+| `Arms` | Power (damage per punch) |
+| `Legs` | Speed (how often it attacks) |
+
+Any component can carry any stat, but each slot's components lean toward the stat above. Exactly one component per slot.
+
+### 8.3 Rarities
+
+`Common`, `Uncommon`, `Rare`, `Epic`, `Legendary`, `Mythic`, from lowest to highest.
+Each rarity has a stat multiplier in Config (placeholder: 1.0, 1.15, 1.35, 1.6, 2.0, 2.5). Person 4 owns drop odds and prices per rarity. Person 3 owns rarity colours and effects.
+
+### 8.4 Stats
+
+| Stat | Meaning | Placeholder robot base |
+|---|---|---|
+| `Health` | Hit points at the start of a match | 100 |
+| `Power` | Damage per landed punch, before Defense | 10 |
+| `Defense` | Reduces incoming damage, with diminishing returns (formula in Combat Config) | 0 |
+| `Speed` | Attacks per 10 seconds | 5 |
+
+Only these four for the first version. New stats (crit chance, stamina...) need a contract change.
+
+### 8.5 Data shapes
+
+Component definition (one entry per `DefinitionId` in `ReplicatedStorage.Config`, shared with Person 1's inventory and Person 3's models):
+
+```lua
+type SlotName = "Head" | "Torso" | "Arms" | "Legs"
+type Rarity = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary" | "Mythic"
+type StatName = "Health" | "Power" | "Defense" | "Speed"
+
+type ComponentDefinition = {
+	Id: string,                          -- same as ComponentInstance.DefinitionId
+	DisplayName: string,
+	Slot: SlotName,
+	Rarity: Rarity,
+	Stats: { [StatName]: number },       -- base values, before the rarity multiplier
+	ModelRef: string?,                   -- Person 3: name of the model in ReplicatedStorage (TBD)
+}
+```
+
+The `Robots` sub-table of player data (written only by Combat through `PlayerDataService.Update(player, "Robots", fn)`):
+
+```lua
+type Robot = {
+	Id: string,                          -- generated on the server (HttpService:GenerateGUID(false))
+	Name: string,                        -- player-chosen, filtered with TextService before saving
+	Parts: { [SlotName]: string? },      -- component Uids; nil = empty slot
+	FightingStyle: string,               -- id from Combat Config; list of styles TBD (default "Balanced")
+	CreatedAt: number,                   -- os.time()
+}
+
+type RobotsData = {
+	List: { [string]: Robot },           -- keyed by Robot.Id
+	ActiveRobotId: string?,              -- the robot used for matches
+	MaxRobots: number,                   -- starts at 3 (Config); Person 4 may raise it via upgrades
+}
+```
+
+Calculated (never saved):
+
+```lua
+type RobotStats = { Health: number, Power: number, Defense: number, Speed: number }
+-- stat = robot base + sum over parts of (definition.Stats[stat] * rarity multiplier)
+```
+
+### 8.6 RobotService interface *(server-only, Person 2)*
+
+```lua
+RobotService.GetRobots(player: Player): RobotsData?
+RobotService.GetStats(player: Player, robotId: string): RobotStats?   -- nil if robot missing or incomplete
+RobotService.GetPowerRating(player: Player, robotId: string): number? -- one number for leaderboards/matchmaking
+RobotService.IsComponentEquipped(player: Player, uid: string): boolean
+```
+
+**Needs agreement with Person 1 and Person 4:** `InventoryService.RemoveComponent` and trading must call `RobotService.IsComponentEquipped` and refuse if it returns true. The other option is an `EquippedIn: string?` field on `ComponentInstance`, which would change Person 1's type. Person 2 prefers the function because it keeps ownership data in one place.
+
+### 8.7 Remotes *(Proposed)*
+
+Client → server. The client sends intent only. Every handler checks types, that the robot and component belong to the caller, that the component's `Slot` matches, and a per-player rate limit.
+
+| Remote | Arguments | Server does |
+|---|---|---|
+| `Combat_CreateRobot` | `name: string` | Creates an empty robot if under `MaxRobots` |
+| `Combat_RenameRobot` | `robotId: string, name: string` | Filters and saves the name |
+| `Combat_DeleteRobot` | `robotId: string` | Deletes the robot; its components stay in the inventory |
+| `Combat_EquipPart` | `robotId: string, componentUid: string` | Puts the component in its slot; any component already there goes back to the inventory (stays owned, just unequipped) |
+| `Combat_UnequipPart` | `robotId: string, slot: string` | Empties the slot |
+| `Combat_SetActiveRobot` | `robotId: string` | Sets `ActiveRobotId` |
+
+Server → client: `Combat_RobotsUpdated(robots: RobotsData, stats: { [robotId]: RobotStats })`. Sent on join and after every change, so the UI (Person 3) never has to calculate stats itself.
+
+Matchmaking and battle remotes (`Combat_RequestMatch` etc.) come in a later proposal.
+
+### 8.8 Open questions for reviewers
+
+- Person 1: does the "equipped check" in 8.6 work for you, or do you prefer the `EquippedIn` field?
+- Person 3: is `ModelRef` (a model name in ReplicatedStorage) a good way to link a definition to its model?
+- Person 4: can Robux-bought currency buy components of every rarity? (That affects the paid random items rules in section 6.)
+- Everyone: are four slots and four stats enough for launch?
 
 ---
 
