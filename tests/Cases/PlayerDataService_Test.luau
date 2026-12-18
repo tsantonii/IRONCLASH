@@ -334,4 +334,106 @@ return function(t)
 		expect.equal(saved.Session, nil)
 		expect.equal(player.kicked, nil)
 	end)
+
+	-- OnReleasing: a handler can still Update while the player leaves, and that change is saved.
+	t.test("OnReleasing runs before the final save and its update is saved", function()
+		local store = makeStore()
+		local service = makeService(store)
+		local player = makePlayer()
+		service:_load(player)
+		local sawLoaded = nil
+		service:OnReleasing(function(p)
+			sawLoaded = service:IsLoaded(p)
+			service:Update(p, "Stats", function(s) s.TotalClicks = 42; return s end)
+		end)
+		service:_release(player)
+		expect.equal(sawLoaded, true)
+		local saved = store.data["User_" .. player.UserId]
+		expect.equal(saved.Data.Stats.TotalClicks, 42)
+		expect.equal(saved.Session, nil)
+	end)
+
+	-- Leaving and server shutdown both call _release; handlers must run only once.
+	t.test("OnReleasing runs once when release is called twice", function()
+		local store = makeStore()
+		local service = makeService(store)
+		local player = makePlayer()
+		service:_load(player)
+		local calls = 0
+		service:OnReleasing(function() calls += 1 end)
+		service:_release(player)
+		service:_release(player)
+		expect.equal(calls, 1)
+	end)
+
+	-- A broken handler is logged and the player's data is still saved.
+	t.test("an erroring OnReleasing handler doesn't block the save", function()
+		local store = makeStore()
+		local service, _, logs = makeService(store)
+		local player = makePlayer()
+		service:_load(player)
+		local secondRan = false
+		service:OnReleasing(function() error("boom") end)
+		service:OnReleasing(function() secondRan = true end)
+		service:Update(player, "Currencies", function(c) c.Scrap = 5; return c end)
+		service:_release(player)
+		expect.truthy(secondRan)
+		expect.equal(store.data["User_" .. player.UserId].Data.Currencies.Scrap, 5)
+		expect.equal(store.data["User_" .. player.UserId].Session, nil)
+		local found = false
+		for _, line in logs do
+			if string.find(line, "OnReleasing handler failed", 1, true) then found = true end
+		end
+		expect.truthy(found)
+	end)
+
+	-- A handler that never finishes is abandoned after the time limit; the save still happens.
+	t.test("a stuck OnReleasing handler times out and the save goes ahead", function()
+		local store = makeStore()
+		local service, _, logs = makeService(store)
+		local player = makePlayer()
+		service:_load(player)
+		service:OnReleasing(function() coroutine.yield() end) -- never resumed
+		service:_release(player)
+		expect.equal(store.data["User_" .. player.UserId].Session, nil)
+		local found = false
+		for _, line in logs do
+			if string.find(line, "timed out", 1, true) then found = true end
+		end
+		expect.truthy(found)
+	end)
+
+	-- After release, Update is refused again (the hook window is closed).
+	t.test("Update after release is refused", function()
+		local store = makeStore()
+		local service = makeService(store)
+		local player = makePlayer()
+		service:_load(player)
+		service:_release(player)
+		expect.throws(function()
+			service:Update(player, "Currencies", function(c) return c end)
+		end)
+	end)
+
+	-- Disconnected handlers don't run; a player who left mid-load never triggers handlers.
+	t.test("disconnected and mid-load releases skip OnReleasing", function()
+		local store = makeStore()
+		local service = makeService(store)
+		local calls = 0
+		local connection = service:OnReleasing(function() calls += 1 end)
+		connection:Disconnect()
+		local player = makePlayer()
+		service:_load(player)
+		service:_release(player)
+		expect.equal(calls, 0)
+
+		service:OnReleasing(function() calls += 1 end)
+		store.delay = 0.1
+		local late = makePlayer()
+		task.spawn(function() service:_load(late) end)
+		service:_release(late)
+		task.wait(0.3)
+		expect.equal(calls, 0)
+		expect.equal(store.data["User_" .. late.UserId].Session, nil)
+	end)
 end

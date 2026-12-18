@@ -29,6 +29,13 @@
 	  PlayerDataService.OnLoaded(fn(player)) / OnChanged(fn(player, area)): Connection
 	      Fired after a player's data loads / after every successful Update.
 
+	  PlayerDataService.OnReleasing(fn(player)): Connection
+	      Runs when a loaded player is leaving (or the server is shutting down), BEFORE their final save,
+	      while Update still works. Use it to record anything that must not be lost on leave
+	      (e.g. combat records a forfeit). Handlers run one after another; each gets up to
+	      RELEASE_HOOK_TIMEOUT seconds, and an error or timeout is logged and never blocks the save.
+	      Runs at most once per session. Keep handlers quick and don't start new work for the player.
+
 	Safety:
 	  * Keys are "User_<UserId>" and every write passes {UserId}, for right-to-be-forgotten deletion.
 	  * A session lock stops two servers from owning the same player's data at once.
@@ -87,10 +94,56 @@ local function new(deps: Deps)
 		_waiters = {} :: { [PlayerLike]: { thread } },
 		_left = {} :: { [PlayerLike]: boolean },
 		_started = false,
+		_releasingHooks = {} :: { { fn: (PlayerLike) -> () } },
 		Loaded = Signal.new(), -- (player)
 		Changed = Signal.new(), -- (player, area)
 	}, Service)
 	return self
+end
+
+-- Seconds each OnReleasing handler may take before the final save goes ahead without it.
+Service.RELEASE_HOOK_TIMEOUT = 5
+
+-- Registers fn(player), run before a leaving player's final save. Returns a connection with Disconnect.
+function Service.OnReleasing(self: any, fn: (PlayerLike) -> ())
+	assert(type(fn) == "function", "OnReleasing expects a function")
+	local hook = { fn = fn }
+	table.insert(self._releasingHooks, hook)
+	local connection = { Connected = true } :: any
+	function connection.Disconnect(conn: any)
+		if not conn.Connected then
+			return
+		end
+		conn.Connected = false
+		local index = table.find(self._releasingHooks, hook)
+		if index then
+			table.remove(self._releasingHooks, index)
+		end
+	end
+	return connection
+end
+
+-- Runs every OnReleasing handler for this player, one at a time, each with a time limit.
+function Service._runReleasingHooks(self: any, player: PlayerLike)
+	local deps: Deps = self._deps
+	for _, hook in table.clone(self._releasingHooks) do
+		local done = false
+		task.spawn(function()
+			local ok, err = pcall(hook.fn, player)
+			if not ok then
+				deps.log(`[PlayerDataService] {keyFor(player)}: OnReleasing handler failed: {tostring(err)}`)
+			end
+			done = true
+		end)
+		local waited = 0
+		while not done and waited < Service.RELEASE_HOOK_TIMEOUT do
+			deps.wait(0.05)
+			waited += 0.05
+		end
+		if not done then
+			deps.log(`[PlayerDataService] {keyFor(player)}: OnReleasing handler timed out; saving without it`)
+		end
+	end
 end
 
 function Service._wake(self: any, player: PlayerLike)
@@ -261,9 +314,9 @@ end
 
 -- Final save and lock release. Normally called from PlayerRemoving.
 function Service._release(self: any, player: PlayerLike)
-	self._left[player] = true
 	local profile = self._profiles[player]
 	if profile == nil then
+		self._left[player] = true
 		-- Still loading: _load sees _left and releases when it finishes.
 		if self._status[player] ~= "loading" then
 			self._status[player] = nil
@@ -279,6 +332,12 @@ function Service._release(self: any, player: PlayerLike)
 		return
 	end
 	profile.releasing = true
+	-- Let other systems write last-moment results (e.g. a combat forfeit) while Update still works.
+	-- Skipped if the player left during loading: they never got to do anything.
+	if not self._left[player] then
+		self:_runReleasingHooks(player)
+	end
+	self._left[player] = true
 	self:_save(profile, true)
 	if self._profiles[player] == profile then
 		self._profiles[player] = nil
@@ -508,6 +567,10 @@ end
 
 function PlayerDataService.OnChanged(fn: (Player, string) -> ())
 	return getShared().Changed:Connect(fn)
+end
+
+function PlayerDataService.OnReleasing(fn: (Player) -> ())
+	return getShared():OnReleasing(fn)
 end
 
 -- CORE-INTERNAL: the shared service instance, used by CoreRoot to wire other services.
