@@ -1,0 +1,166 @@
+--!strict
+--[[
+	CoreClient
+	Owner: Person 1 (Core). Used by Person 3's UI (and any client code). CLIENT-ONLY.
+
+	Talks to Core remotes so UI code never builds payloads itself.
+
+	  CoreClient.Start()                       call once from a LocalScript; fetches the profile
+	  CoreClient.Ready: Signal(profile)        fired when the first profile arrives
+	  CoreClient.GetProfile() -> table?        cached client view, kept up to date by the server
+
+	  Clicking:
+	  CoreClient.Click() -> boolean
+	      true = sent. Fires CoreClient.Clicked IMMEDIATELY (use it for instant feedback:
+	      sound, button squash, particles). The real reward arrives later on ClickConfirmed.
+	      false = too soon (local throttle at the server interval, so normal fast clicking
+	      never wastes requests the server would reject).
+	  CoreClient.Clicked: Signal()
+	  CoreClient.ClickConfirmed: Signal(result)  result = { Seq, Scrap, Crit, Combo, ComboMultiplier, Overcharged, Charge, Balance }
+
+	  Requests (each yields and returns the server reply table { ok, err?, ... }):
+	  CoreClient.OpenMachine(poolId)  CoreClient.GetOdds(poolId)
+	  CoreClient.Equip(loadoutIndex, uid)  CoreClient.Unequip(loadoutIndex, category)
+	  CoreClient.SetActiveLoadout(index)  CoreClient.CreateLoadout()
+	  CoreClient.SetLocked(uid, locked)  CoreClient.SetSetting(id, value)
+
+	  Updates:
+	  CoreClient.DataChanged: Signal(area, snapshot)
+	  CoreClient.InventoryChanged: Signal({ Added, Removed })
+	  CoreClient.ModifiersChanged: Signal(active)
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Signal = require(script.Parent.Signal)
+local Net = require(ReplicatedStorage.Remotes.Net)
+local ClickConfig = require(ReplicatedStorage.Config.Click)
+
+local CoreClient = {}
+
+CoreClient.Ready = Signal.new()
+CoreClient.Clicked = Signal.new()
+CoreClient.ClickConfirmed = Signal.new()
+CoreClient.DataChanged = Signal.new()
+CoreClient.InventoryChanged = Signal.new()
+CoreClient.ModifiersChanged = Signal.new()
+
+local profile: any = nil
+local started = false
+local seq = 0
+local lastClickAt = -math.huge
+
+local function invoke(name: string, ...: any): any
+	local ok, reply = pcall(function(...)
+		return (Net.client(name) :: any):InvokeServer(...)
+	end, ...)
+	if not ok or type(reply) ~= "table" then
+		return { ok = false, err = "network" }
+	end
+	return reply
+end
+
+local function interval(): number
+	local fromServer = profile and profile.Click and profile.Click.Interval
+	return if type(fromServer) == "number" then fromServer else ClickConfig.MinInterval
+end
+
+function CoreClient.GetProfile(): any
+	return profile
+end
+
+function CoreClient.Click(): boolean
+	local now = os.clock()
+	if now - lastClickAt < interval() then
+		return false
+	end
+	lastClickAt = now
+	seq += 1
+	CoreClient.Clicked:Fire()
+	;(Net.client("Core_Click") :: any):FireServer(seq)
+	return true
+end
+
+function CoreClient.OpenMachine(poolId: string)
+	return invoke("Core_OpenMachine", poolId)
+end
+function CoreClient.GetOdds(poolId: string)
+	return invoke("Core_GetOdds", poolId)
+end
+function CoreClient.Equip(loadoutIndex: number, uid: string)
+	return invoke("Core_EquipComponent", loadoutIndex, uid)
+end
+function CoreClient.Unequip(loadoutIndex: number, category: string)
+	return invoke("Core_UnequipSlot", loadoutIndex, category)
+end
+function CoreClient.SetActiveLoadout(index: number)
+	return invoke("Core_SetActiveLoadout", index)
+end
+function CoreClient.CreateLoadout()
+	return invoke("Core_CreateLoadout")
+end
+function CoreClient.SetLocked(uid: string, locked: boolean)
+	return invoke("Core_SetComponentLocked", uid, locked)
+end
+function CoreClient.SetSetting(id: string, value: any)
+	return invoke("Core_UpdateSetting", id, value)
+end
+
+function CoreClient.Start()
+	assert(RunService:IsClient(), "CoreClient is client-only")
+	if started then
+		return
+	end
+	started = true
+
+	;(Net.client("Core_ClickResult") :: any).OnClientEvent:Connect(function(result)
+		if profile and type(result) == "table" and type(result.Balance) == "number" then
+			local currencies = table.clone(profile.Currencies)
+			currencies.Scrap = result.Balance
+			profile.Currencies = currencies
+		end
+		CoreClient.ClickConfirmed:Fire(result)
+	end)
+	;(Net.client("Core_DataChanged") :: any).OnClientEvent:Connect(function(area, snapshot)
+		if profile then
+			profile[area] = snapshot
+		end
+		CoreClient.DataChanged:Fire(area, snapshot)
+	end)
+	;(Net.client("Core_InventoryChanged") :: any).OnClientEvent:Connect(function(delta)
+		if profile and type(delta) == "table" then
+			local components = table.clone(profile.Components)
+			for _, uid in delta.Removed or {} do
+				components[uid] = nil
+			end
+			for _, component in delta.Added or {} do
+				components[component.Uid] = component
+			end
+			profile.Components = components
+		end
+		CoreClient.InventoryChanged:Fire(delta)
+	end)
+	;(Net.client("Core_ModifiersChanged") :: any).OnClientEvent:Connect(function(active)
+		if profile then
+			profile.EventModifiers = active
+		end
+		CoreClient.ModifiersChanged:Fire(active)
+	end)
+
+	task.spawn(function()
+		-- Data may still be loading on the server: retry gently.
+		for _ = 1, 20 do
+			local reply = invoke("Core_GetProfile")
+			if reply.ok then
+				profile = reply.Profile
+				CoreClient.Ready:Fire(profile)
+				return
+			end
+			task.wait(5)
+		end
+		warn("[CoreClient] could not load profile")
+	end)
+end
+
+return CoreClient

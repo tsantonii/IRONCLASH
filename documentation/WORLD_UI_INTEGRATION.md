@@ -1,7 +1,7 @@
 # World, UI and events: how it fits together
 
 Owner: Person 3 (World, UI and Events), branch `world-and-ui`.
-Contract: `SHARED_CONTRACTS.md` §9 (proposed).
+Contract: `SHARED_CONTRACTS.md` §13 (proposed; to be reconciled with §8 EventModifierService).
 
 This explains what Person 3's code does, what it needs from the other owners, and how to connect your backend to it.
 

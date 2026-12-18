@@ -1,0 +1,155 @@
+--!strict
+--[[
+	ComponentValidator
+	Owner: Person 1 (Core)
+
+	Checks that a ComponentInstance is possible under the current Config:
+	right shape, known definition/category/rarity/mutation/variant, and every
+	stat inside the range the generator could actually have rolled.
+
+	Used by the server on load (impossible components are quarantined, not deleted)
+	and before equipping. Safe to use on the client for display checks.
+
+	ComponentValidator.validate(component) -> (ok: boolean, reason: string?)
+	ComponentValidator.statBounds(definitionId, rarity, mutation, stat) -> (min, max)
+]]
+
+local Config = script.Parent.Parent.Config
+local Components = require(Config.Components)
+local Rarities = require(Config.Rarities)
+local Mutations = require(Config.Mutations)
+
+local ComponentValidator = {}
+
+-- Every field a ComponentInstance may have. Unknown fields are rejected.
+ComponentValidator.FIELDS = {
+	Uid = true,
+	DefinitionId = true,
+	Category = true,
+	Rarity = true,
+	Stats = true,
+	Quality = true,
+	Mutation = true,
+	Variant = true,
+	Visual = true,
+	AcquiredAt = true,
+	Source = true,
+	SourceId = true,
+	PaidRandom = true,
+	Locked = true,
+	Serial = true,
+	EditionCap = true,
+}
+
+local ROUNDING_SLACK = 0.5 * 10 ^ -Components.STAT_DECIMALS + 1e-9
+
+local function isFinite(n: any): boolean
+	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+end
+
+local function isInteger(n: any): boolean
+	return isFinite(n) and n == math.floor(n)
+end
+
+-- Inclusive bounds a stat can take after rounding.
+function ComponentValidator.statBounds(definitionId: string, rarity: string, mutation: string, stat: string): (number, number)
+	local definition = Components.Definitions[definitionId]
+	local range = definition.BaseStats[stat]
+	local mult = Rarities.Tiers[rarity].StatMultiplier * Mutations.multiplierFor(mutation, stat)
+	local a, b = range[1] * mult, range[2] * mult
+	return math.min(a, b) - ROUNDING_SLACK, math.max(a, b) + ROUNDING_SLACK
+end
+
+function ComponentValidator.validate(c: any): (boolean, string?)
+	if type(c) ~= "table" then
+		return false, "not a table"
+	end
+	for key in c do
+		if type(key) ~= "string" or not ComponentValidator.FIELDS[key] then
+			return false, `unknown field {tostring(key)}`
+		end
+	end
+	if type(c.Uid) ~= "string" or #c.Uid == 0 or #c.Uid > 64 then
+		return false, "bad Uid"
+	end
+	local definition = Components.Definitions[c.DefinitionId]
+	if type(c.DefinitionId) ~= "string" or definition == nil then
+		return false, "unknown DefinitionId"
+	end
+	if c.Category ~= definition.Category then
+		return false, "Category does not match definition"
+	end
+	if not Rarities.isValid(c.Rarity) then
+		return false, "unknown Rarity"
+	end
+	local order = Rarities.Tiers[c.Rarity].Order
+	if order < Rarities.Tiers[definition.MinRarity].Order or order > Rarities.Tiers[definition.MaxRarity].Order then
+		return false, "Rarity not possible for this definition"
+	end
+	if not Mutations.isValid(c.Mutation) then
+		return false, "unknown Mutation"
+	end
+	local variantOk = false
+	for _, variant in definition.Variants do
+		if variant.Id == c.Variant then
+			variantOk = true
+			break
+		end
+	end
+	if not variantOk then
+		return false, "unknown Variant"
+	end
+	if not isFinite(c.Quality) or c.Quality < 0 or c.Quality > 1 then
+		return false, "bad Quality"
+	end
+	if type(c.Stats) ~= "table" then
+		return false, "Stats missing"
+	end
+	local expected = Components.CategoryStats[definition.Category]
+	local count = 0
+	for stat, value in c.Stats do
+		count += 1
+		if type(stat) ~= "string" or table.find(expected, stat) == nil then
+			return false, `unexpected stat {tostring(stat)}`
+		end
+		if not isFinite(value) then
+			return false, `stat {stat} is not a finite number`
+		end
+		local lo, hi = ComponentValidator.statBounds(c.DefinitionId, c.Rarity, c.Mutation, stat)
+		if value < lo or value > hi then
+			return false, `stat {stat}={value} outside [{lo}, {hi}]`
+		end
+	end
+	if count ~= #expected then
+		return false, "missing stats"
+	end
+	if type(c.Visual) ~= "table" or not isInteger(c.Visual.Seed) then
+		return false, "bad Visual"
+	end
+	if not isFinite(c.AcquiredAt) or c.AcquiredAt < 0 then
+		return false, "bad AcquiredAt"
+	end
+	if type(c.Source) ~= "string" or #c.Source == 0 or #c.Source > 32 then
+		return false, "bad Source"
+	end
+	if c.SourceId ~= nil and (type(c.SourceId) ~= "string" or #c.SourceId > 64) then
+		return false, "bad SourceId"
+	end
+	if type(c.PaidRandom) ~= "boolean" or type(c.Locked) ~= "boolean" then
+		return false, "bad flags"
+	end
+	if c.Serial ~= nil then
+		if not isInteger(c.Serial) or c.Serial < 1 then
+			return false, "bad Serial"
+		end
+		if definition.EditionCap and c.Serial > definition.EditionCap then
+			return false, "Serial above EditionCap"
+		end
+	end
+	if c.EditionCap ~= nil and c.EditionCap ~= definition.EditionCap then
+		return false, "EditionCap does not match definition"
+	end
+	return true
+end
+
+return ComponentValidator

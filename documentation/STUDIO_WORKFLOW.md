@@ -50,6 +50,27 @@ Anything else you put in those services by hand in Studio is left alone. `src/Wo
 - **Never connect Rojo to the shared/live place.** Use your own development place (File → New, or a copy of the shared place).
 - The shared place is updated from `main` only, by Person 1, after merges.
 
+## Unit tests
+
+Tests live in `tests/` and sync to `ServerStorage.UnitTest` (they never reach players).
+
+1. Press **Play** in Studio.
+2. In the command bar, switch the dropdown to **Server** and run:
+   ```lua
+   require(game.ServerStorage.UnitTest.RunUnitTest)()
+   ```
+3. Read the Output window: every line should be `[PASS]`, ending with `[SUMMARY] ... 0 failed`.
+
+Pass a name to run one file, e.g. `require(game.ServerStorage.UnitTest.RunUnitTest)("PlayerData")`.
+New test files go in `tests/Cases/` as `<ModuleName>_Test.luau` and return `function(t) ... end`.
+Helpers that aren't tests (like `tests/TestKit.luau`, which builds an isolated Core with fake players) go directly in `tests/`, not in `Cases/`.
+
+## Testing saves in Studio
+
+By default Studio can't reach DataStores, so PlayerDataService keeps data in memory and prints a warning.
+To test real saving in **your own dev place**: Game Settings → Security → **Enable Studio Access to API Services**.
+Studio saves go to the separate `PlayerData_Studio` store, never the live `PlayerData` store.
+
 ## Getting `main` into the shared place (Person 1)
 
 1. Pull `main`.
