@@ -35,6 +35,7 @@ local Definitions = {
 		Rate = { Capacity = 20, PerSecond = 15 }, -- flood guard; the real limit is ClickService's interval
 	},
 	-- (result: ClickResult) sent after each ACCEPTED click. Rejected clicks get no reply.
+	-- Accessibility auto-clicks (made by the server) arrive here too, with Seq = 0 and Auto = true.
 	Core_ClickResult = { Kind = "Event", From = "Server" },
 
 	---------------------------------------------------------------- Core: machines and odds

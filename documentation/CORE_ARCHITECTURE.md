@@ -55,6 +55,19 @@ ServerScriptService/Core
 
 A plain "reject if less than 0.12 s since the last accepted click" rejects real players: network jitter can deliver two clicks sent 0.12 s apart only 0.09 s apart. Core instead keeps a schedule: each accepted click books the next slot one interval after the previous slot, and a click may arrive up to `JitterTolerance` (0.03 s) before its slot. Early packets are fine, but every accept still advances the schedule by a full interval, so the long-run maximum is exactly 1 / interval. The live Studio check: 3.3 s of client clicking → 25 sent, 25 accepted; 100 raw remote calls in one frame → 1 accepted.
 
+## Accessibility auto-click
+
+For players who can't click repeatedly. The `AutoClick` setting turns it on, and a server loop (`ClickService.AutoTick`, every `AutoClick.IntervalSeconds`) clicks for them. Design choices:
+
+- **The server clicks, not the client.** Nothing new to forge: the only client input is a validated boolean setting, through the existing `Core_UpdateSetting`.
+- **One shared schedule.** An auto-click takes a slot exactly like a manual click, so manual + auto together can never beat `1 / interval`. In a unit test, 10 s of manual spam plus auto-click accepted 84 clicks, the same maximum as manual alone; the spammer's clicks took every slot, so auto-click added nothing.
+- **Fair, not stronger.** Same reward math as manual clicking (combo and crits included), at most at a quarter of the manual rate (0.5 s vs 0.12 s). `RewardMultiplier` (0 to 1) can lower it.
+- **No false suspicion.** A manual click that lands on a slot the player's own auto-click just took is rejected without a SuspicionLog entry.
+- **Not an AFK farm.** Each session ends after 30 minutes and sets the setting back to `false`; one tap turns it on again. Players who aren't `Connected` (still loading, pre-roll ad) aren't clicked for.
+- **Separate stats.** `Stats.AutoClicks` / `ScrapFromAutoClicks`, currency reason `AutoClick`, so analytics and leaderboards can tell auto from manual.
+
+Live Studio check through real remotes: auto-click on for 4 s → 8 auto-clicks (exactly 2/s), 0 after turning it off, 0 counted as manual clicks.
+
 ## Offline earnings
 
 Every save stamps `Stats.LastSeen`; every load stamps `Stats.LastJoin`. On load, `GrantOffline` pays for `LastJoin − LastSeen` (at least 60 s, at most 8 h) at half the permanent auto-scavenge rate. Design choices:
@@ -70,12 +83,11 @@ Every save stamps `Stats.LastSeen`; every load stamps `Stats.LastJoin`. On load,
 
 ## Tests
 
-`tests/Cases/*_Test.luau`, run in Studio Play (server): `require(game.ServerStorage.UnitTest.RunUnitTest)()`. 198 tests, all passing on 2026-12-17. `tests/TestKit.luau` builds an isolated Core for tests.
+`tests/Cases/*_Test.luau`, run in Studio Play (server): `require(game.ServerStorage.UnitTest.RunUnitTest)()`. 213 tests, all passing on 2026-12-17. `tests/TestKit.luau` builds an isolated Core for tests.
 
 ## Incomplete features
 
 - Cross-server global events (MessagingService) and announcements.
-- Accessibility auto-click / server automation entry point (designed, not built).
 - In-game admin panel (the server-side `AdminService` exists; a panel needs a remote with a server-side allowlist).
 - Advanced duplicate protection beyond pity.
 - Real component definitions, balance numbers, rarity colours and models (placeholders now).

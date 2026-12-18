@@ -47,6 +47,16 @@ Click.Overcharge = {
 	DrainPerIdleSecond = 20,
 }
 
+-- Accessibility auto-click: for players who can't click repeatedly. Turned on with the
+-- AutoClick setting; the SERVER then clicks for them at IntervalSeconds. It shares the manual
+-- click schedule, so manual + auto clicks together can never exceed 1 / MinInterval.
+Click.AutoClick = {
+	Enabled = true,
+	IntervalSeconds = 0.5, -- 2 clicks/s; must be >= SecurityCeiling (slower than manual max)
+	RewardMultiplier = 1, -- reward per auto click relative to a manual click (0..1)
+	MaxSessionSeconds = 30 * 60, -- switches itself off after this long; one tap turns it back on
+}
+
 -- Suspicious behaviour logging (never bans).
 Click.Suspicion = {
 	RejectsPerMinuteToLog = 300, -- ~5 rejected clicks per second sustained for a minute

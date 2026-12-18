@@ -71,6 +71,8 @@ function Schema.default(now: number): { [string]: any }
 			MachinesOpened = 0,
 			ComponentsObtained = 0,
 			ScrapFromOffline = 0,
+			AutoClicks = 0, -- accessibility auto-clicks (never counted in TotalClicks)
+			ScrapFromAutoClicks = 0,
 			FirstJoin = now,
 			LastJoin = now, -- set on every load
 			LastSeen = now, -- set on every save; offline earnings use LastJoin - LastSeen

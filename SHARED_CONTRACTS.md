@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v0.4.** Sections marked **Implemented** are built and covered by tests in `tests/` (198 passing in Studio). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v0.5.** Sections marked **Implemented** are built and covered by tests in `tests/` (213 passing in Studio). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -58,6 +58,7 @@ type PlayerData = {
 	Settings: { [SettingId]: any },                     -- see Config.Settings
 	Stats: {
 		TotalClicks, CritClicks, ScrapFromClicks, ScrapFromAuto, ScrapFromOffline, MachinesOpened, ComponentsObtained: number,
+		AutoClicks, ScrapFromAutoClicks: number,   -- accessibility auto-clicks (not in TotalClicks)
 		FirstJoin, LastJoin: number,   -- LastJoin is set on every load
 		LastSeen: number,              -- set on every save (offline earnings)
 		OfflinePaidAt: number,         -- LastJoin of the session whose offline earnings were paid
@@ -155,7 +156,7 @@ Combat meaning of each stat is Person 2's call (section 12).
 | Remote | Kind | Client sends | Server replies / sends |
 |---|---|---|---|
 | `Core_Click` | Event C→S | `seq: integer` (strictly increasing; duplicate guard only) | `Core_ClickResult` on accepted clicks only |
-| `Core_ClickResult` | Event S→C | | `{ Seq, Scrap, Crit, Combo, ComboMultiplier, Overcharged, Charge, Balance }` |
+| `Core_ClickResult` | Event S→C | | `{ Seq, Auto, Scrap, Crit, Combo, ComboMultiplier, Overcharged, Charge, Balance }` (auto-clicks: `Seq = 0`, `Auto = true`) |
 | `Core_OpenMachine` | Function | `poolId` | `{ ok, Component?, IsNewDiscovery?, PityTriggered?, err? }` |
 | `Core_GetOdds` | Function | `poolId` | `{ ok, Odds? }` (section 6) |
 | `Core_GetProfile` | Function | | `{ ok, Profile }` client view (section 9) |
@@ -181,7 +182,8 @@ Robots, Progression, Tournaments and Entitlements are **not** replicated by Core
 - Reward (server only): `(BaseScrap + ClickPower) × Multiplier × combo × overcharge × crit`, fractions carried to the next click. Multiplier = `1 + ClickMultiplier upgrades + ClickScrap boosts + ClickScrap event adds`, × event/source multipliers (all via `ModifierService`).
 - Auto-scavenging is a separate server timer (`AutoScavengeService`), tagged `AutoScavenge`, never counted as clicks.
 - **Offline earnings** are paid once when a player's data loads: `floor(permanent per-tick rate × min(LastJoin − LastSeen, 8 h) / TickSeconds × 0.5)`, only if they were away at least 60 s (`Config.Click.AutoScavenge.Offline`). The permanent rate leaves out timed boosts and events. Currency reason `OfflineScavenge`. UI: show "while you were away" when `Stats.LastOffline.At == Stats.LastJoin`.
-- Future accessibility auto-click or server automation must use a separate entry point with its own source tag and rate, never `Core_Click`.
+- **Accessibility auto-click** (`Config.Click.AutoClick`): the player turns on the `AutoClick` setting (`CoreClient.SetAutoClick(true)`, through `Core_UpdateSetting`; no extra remote). The **server** then clicks for them every 0.5 s with the same reward math (× `RewardMultiplier`, default 1), currency reason `AutoClick`, counted in `Stats.AutoClicks` and never in `TotalClicks`. It shares the manual schedule, so manual + auto together never exceed `1 / interval`, and a manual click that loses its slot to an auto-click is not logged as suspicious. Each session switches itself off after 30 minutes (`Settings.AutoClick` goes back to `false`, which the UI sees), and one tap turns it on again. `ConfigValidator` refuses an auto-click interval faster than `SecurityCeiling`.
+- Any other server automation must add its own entry point like auto-click, with its own source tag; never call `HandleClick` or fire `Core_Click`.
 
 ```lua
 ClickService.GetEffectiveInterval(): number
@@ -291,12 +293,13 @@ CoreClient.Start()                      -- once, from a LocalScript
 CoreClient.Ready: Signal(profile)       CoreClient.GetProfile(): ProfileView?
 CoreClient.Click(): boolean             -- fires CoreClient.Clicked immediately for feedback
 CoreClient.Clicked: Signal()            CoreClient.ClickConfirmed: Signal(ClickResult)
+CoreClient.SetAutoClick(enabled)        -- accessibility auto-click (see section 5)
 CoreClient.OpenMachine(poolId) / GetOdds(poolId) / Equip(i, uid) / Unequip(i, category)
 CoreClient.SetActiveLoadout(i) / CreateLoadout() / SetLocked(uid, locked) / SetSetting(id, value)
 CoreClient.DataChanged: Signal(area, snapshot)   CoreClient.InventoryChanged: Signal(delta)   CoreClient.ModifiersChanged: Signal(active)
 ```
 
-`ProfileView` = `{ Currencies, Components, QuarantinedCount, Loadouts, Collection, Boosts, Settings, Stats, Upgrades, Rng, MaxLoadouts, Capacity, Luck, EventModifiers, Click = { Interval, JitterTolerance } }`.
+`ProfileView` = `{ Currencies, Components, QuarantinedCount, Loadouts, Collection, Boosts, Settings, Stats, Upgrades, Rng, MaxLoadouts, Capacity, Luck, EventModifiers, Click = { Interval, JitterTolerance, AutoClick = { IntervalSeconds, MaxSessionSeconds }? } }`.
 
 ## 10. Starting gameplay for a player
 
@@ -305,7 +308,6 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 ## 11. Known gaps *(not built yet)*
 
 - Cross-server events (MessagingService) and global announcements.
-- Accessibility auto-click / server automation entry point (design in section 5).
 - An in-game admin panel (the server API in section 7.1 exists; a panel needs an allowlisted remote).
 - Duplicate protection beyond pity (e.g. "no duplicate until set complete").
 - Converting v1 components out of quarantine (no v1 components were ever granted in production).
@@ -331,3 +333,4 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 | 0.2 | 2026-12-17 | PlayerDataService implemented: storage format, Studio store, kick-on-unsafe-load, WaitForData/Update details. |
 | 0.3 | 2026-12-17 | Core implemented: schema v2 (migration from v1), five categories, ten rarities, ComponentInstance v2, currencies incl. EventTokens, CurrencyService moved to Core as the validated ledger (Person 4 calls it), RNG/luck/pity/odds, machines, inventory, loadouts, clicking, boosts, event modifiers, RemoteGuard, Core remotes, CoreClient. Supersedes Person 2's slot/rarity/stat proposal (section 12.1). |
 | 0.4 | 2026-12-17 | Offline auto-scavenge earnings (Stats.LastSeen/OfflinePaidAt/LastOffline/ScrapFromOffline). AdminService support tools and the Audit area. GrantSpecific returns `bad_mutation`. `GetAutoScavengePerTick(player, permanentOnly?)`. |
+| 0.5 | 2026-12-17 | Accessibility auto-click: `AutoClick` setting, `Config.Click.AutoClick`, `ClickResult.Auto`, `Stats.AutoClicks` / `ScrapFromAutoClicks`, `CoreClient.SetAutoClick`, `ProfileView.Click.AutoClick`. |

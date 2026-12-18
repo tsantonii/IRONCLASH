@@ -112,6 +112,7 @@ function CoreRoot.build(deps: BuildDeps)
 		modifiers = s.modifiers,
 		log = deps.log,
 	})
+	s.settings = SettingsService.new({ data = deps.data })
 	s.clicks = ClickService.new({
 		data = deps.data,
 		currency = s.currency,
@@ -120,6 +121,7 @@ function CoreRoot.build(deps: BuildDeps)
 		clock = deps.clock,
 		rng = deps.rng,
 		isConnected = deps.isConnected,
+		settings = s.settings,
 		config = clickConfig,
 	})
 	s.auto = AutoScavengeService.new({
@@ -130,7 +132,6 @@ function CoreRoot.build(deps: BuildDeps)
 		log = deps.log,
 		config = clickConfig,
 	})
-	s.settings = SettingsService.new({ data = deps.data })
 	s.admin = AdminService.new({
 		data = deps.data,
 		inventory = s.inventory,
@@ -237,13 +238,27 @@ function CoreRoot.start()
 		s.policy:Forget(player)
 	end)
 
-	local interval = require(Config.Click).AutoScavenge.TickSeconds
+	local clickConfig = require(Config.Click)
+	local interval = clickConfig.AutoScavenge.TickSeconds
 	task.spawn(function()
 		while true do
 			task.wait(interval)
 			s.auto:Tick(Players:GetPlayers())
 		end
 	end)
+
+	-- Accessibility auto-click: the server clicks for players who turned it on.
+	if clickConfig.AutoClick and clickConfig.AutoClick.Enabled then
+		local function sendResult(player, result)
+			s.remoteGuard:Fire(player, "Core_ClickResult", result)
+		end
+		task.spawn(function()
+			while true do
+				task.wait(clickConfig.AutoClick.IntervalSeconds)
+				s.clicks:AutoTick(Players:GetPlayers(), sendResult)
+			end
+		end)
+	end
 end
 
 return CoreRoot
