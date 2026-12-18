@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: DRAFT v0.1, proposed by Person 1. Nothing here is implemented yet.**
+**Status: DRAFT v0.2.** Section 2 (player data) and `PlayerDataService` in section 3 are **implemented and tested**. Everything else is still a proposal.
 Every section marked *Proposed* needs a thumbs-up from the developers it affects before code is written against it.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
@@ -24,7 +24,7 @@ This file is the single source of truth for anything one developer's code relies
 | Combat services | `ServerScriptService.Combat` | Person 2 |
 | Economy/progression services | `ServerScriptService.Progression` | Person 4 |
 
-## 2. Player data *(Proposed)*
+## 2. Player data *(Implemented: `ServerScriptService.Core.PlayerDataService`)*
 
 ### Storage rules
 - One DataStore entry per player, key `User_<UserId>` (e.g. `User_12345`). Never names or random IDs.
@@ -33,6 +33,11 @@ This file is the single source of truth for anything one developer's code relies
 - Only `PlayerDataService` (Person 1) reads or writes the DataStore. Everyone else goes through its interface.
 - Data is versioned (`Version` field) and migrated on load when the schema changes.
 - Session locking prevents two servers from writing the same player at once (protects against duplication).
+- Stored value is `{ Data = PlayerData, Session = { Id, Time }? }`. `Session` is the lock; it is cleared when the player leaves.
+  A lock not refreshed for 5 minutes (e.g. crashed server) is treated as abandoned.
+- DataStore name: `PlayerData` in live servers, `PlayerData_Studio` in Studio, so Studio testing never touches real saves.
+- If data can't be loaded safely (still locked after ~30s, DataStore down, or saved by a newer schema version) the player is kicked with a "please rejoin" message instead of being given blank data.
+- In Studio without "Enable Studio Access to API Services", data lives in memory only and nothing is saved (a warning is printed).
 
 ### Schema v1 (top level)
 
@@ -73,15 +78,32 @@ type ComponentInstance = {
 Component **definitions** (name, slot, rarity, stats, model reference) live in `ReplicatedStorage.Config`.
 Slots, rarities and stat names are TBD with Person 2 (stats) and Person 3 (visuals).
 
-## 3. Core service interfaces *(Proposed, server-only)*
+## 3. Core service interfaces *(server-only)*
 
 These are the functions other areas may call. Signatures may change until v1.0.
 
 ```lua
--- PlayerDataService (Person 1)
-PlayerDataService.WaitForData(player: Player): PlayerData?        -- nil if the player left
-PlayerDataService.Update(player: Player, area: string, fn: (any) -> any)
--- 'area' is the sub-table name ("Robots", "Progression", ...). Only the owning area updates it.
+-- PlayerDataService (Person 1) -- IMPLEMENTED
+local PlayerDataService = require(game.ServerScriptService.Core.PlayerDataService)
+
+PlayerDataService.WaitForData(player: Player): PlayerData?
+-- Yields until loaded. Returns a READ-ONLY snapshot (frozen copy); nil if the player left or loading failed.
+-- Snapshots don't update: call WaitForData again for fresh values.
+
+PlayerDataService.Update(player: Player, area: string, fn: (current) -> new)
+-- area: "Currencies" | "Inventory" | "Robots" | "Progression" | "Stats". Only the owning area updates it.
+-- fn gets a COPY of the area table and must return the new table. fn must not yield.
+-- Errors (and changes nothing) if: data not loaded, unknown area, fn errors/yields/returns a non-table,
+-- or the result contains something a DataStore can't hold (functions, Instances, Vector3, NaN, mixed keys...).
+-- Example:
+--   PlayerDataService.Update(player, "Stats", function(stats)
+--       stats.TotalClicks += 1
+--       return stats
+--   end)
+
+-- PlayerDataService.Start() is called once by Core/CoreBootstrap. Nobody else calls it.
+
+-- Still proposed (not implemented):
 
 -- InventoryService (Person 1)
 InventoryService.GrantComponent(player: Player, definitionId: string, source: string): ComponentInstance?
@@ -131,3 +153,4 @@ Start a player's gameplay (tutorials, timers, rewards) only after `player.Presen
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-17 | First draft by Person 1. |
+| 0.2 | 2026-12-17 | PlayerDataService implemented: storage format, Studio store, kick-on-unsafe-load, WaitForData/Update details. |

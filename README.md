@@ -47,7 +47,7 @@ src/                 Luau code, synced into Studio by Rojo (see default.project.
   StarterGui/          UI scripts and UI built in code
   Workspace/           Not synced by Rojo; world geometry is built in Studio
 assets/              Source art: blender/, robots/, components/, arenas/, effects/, audio/
-tests/               Unit tests for ModuleScripts
+tests/               Unit tests, synced to ServerStorage.UnitTest (see documentation/STUDIO_WORKFLOW.md)
 documentation/       Workflow and system docs
 tools/               Setup scripts
 ```
