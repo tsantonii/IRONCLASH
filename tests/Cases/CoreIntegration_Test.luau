@@ -111,7 +111,7 @@ return function(t)
 		kit.data._deps.store = store
 		kit.data:_load(player)
 		local data = kit.data:WaitForData(player)
-		expect.equal(data.Version, 2)
+		expect.equal(data.Version, Schema.CURRENT_VERSION)
 		expect.equal(data.Currencies.Scrap, 77)
 		expect.equal(data.Currencies.EventTokens, 0)
 		expect.equal(data.Stats.TotalClicks, 9)

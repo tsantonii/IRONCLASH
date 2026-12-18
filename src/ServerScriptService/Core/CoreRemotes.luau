@@ -93,6 +93,7 @@ function CoreRemotes.bind(s: any)
 			ok = true,
 			Component = opened.Component,
 			IsNewDiscovery = opened.IsNewDiscovery,
+			DiscoveryReward = opened.DiscoveryReward,
 			PityTriggered = opened.PityTriggered,
 		}
 	end)
@@ -128,6 +129,34 @@ function CoreRemotes.bind(s: any)
 	guard:Bind("Core_CreateLoadout", function(player)
 		local index, err = s.loadouts:CreateLoadout(player)
 		return { ok = index ~= nil, Index = index, err = err }
+	end)
+
+	guard:Bind("Core_DeleteLoadout", function(player, index)
+		return result(s.loadouts:DeleteLoadout(player, index))
+	end)
+
+	guard:Bind("Core_UpgradeComponent", function(player, uid)
+		local ok, value = s.inventory:UpgradeComponent(player, uid)
+		if not ok then
+			return result(false, value)
+		end
+		return { ok = true, Component = value }
+	end)
+
+	guard:Bind("Core_SalvageComponents", function(player, uids)
+		local ok, value = s.inventory:SalvageComponents(player, uids)
+		if not ok then
+			return result(false, value)
+		end
+		return { ok = true, Scrap = value.Scrap, Count = value.Count }
+	end)
+
+	guard:Bind("Core_SellComponents", function(player, uids)
+		local ok, value = s.inventory:SellComponents(player, uids)
+		if not ok then
+			return result(false, value)
+		end
+		return { ok = true, Credits = value.Credits, Count = value.Count }
 	end)
 
 	guard:Bind("Core_SetComponentLocked", function(player, uid, locked)

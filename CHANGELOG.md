@@ -4,6 +4,15 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-18 · `core-systems` · Part condition, upgrades, salvage/sell, discovery rewards, deleting presets:
+  - Every rolled part gets a condition from 1% to 100% that scales its stats (×0.88 to ×1.10). Most parts land mid-range. Finishes (mutations) roll as before.
+  - Parts can be upgraded with Credits, up to level 10 (+3% stats per level); rarer parts cost more.
+  - Parts can be salvaged for Scrap or sold for Credits, in batches of up to 50. Value scales with rarity, condition, roll quality and finish; selling refunds half the upgrade spend. Locked and equipped parts are protected.
+  - Collection achievements: the first part of a line at a new rarity pays Credits once, more for rarer finds.
+  - Robot presets (loadouts) can be deleted; combat re-keys robot names through `LoadoutService.OnLoadoutDeleted`.
+  - Schema v3: existing parts migrate with their stats unchanged. ConfigValidator now refuses part values that would let players make money by buying and recycling parts.
+  - SHARED_CONTRACTS v0.7. 264 tests passing in Studio. Teammate task list for the rest of the feature list: `documentation/TEAM_TASKS_2026-12-18.md`.
+
 - 2026-12-18 · `core-systems` · `PlayerDataService.OnReleasing(fn)`:
   - Handlers run before a leaving player's final save, while `Update` still works, so leave-time results (combat forfeits) are never lost to `PlayerRemoving` ordering.
   - Each handler runs once, has a 5 s limit, and can't block the save if it errors.

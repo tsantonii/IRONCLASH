@@ -13,7 +13,8 @@
 
 	Server API:
 	  MachineService.OpenMachine(player, poolId) -> (result?, err?)
-	      result = { Component, IsNewDiscovery: boolean, PityTriggered: boolean }
+	      result = { Component, IsNewDiscovery: boolean, DiscoveryReward: number, PityTriggered: boolean }
+	      DiscoveryReward: Credits already paid for the player's first find of this part at this rarity.
 	      err = "bad_pool" | "disabled" | "not_loaded" | "machine_locked" | "restricted"
 	            | "full" | "insufficient" | "sold_out" | "unavailable"
 	  MachineService.SetUnlockCheck(fn(player, poolId) -> boolean)   (Person 4; must not yield)
@@ -126,7 +127,7 @@ function Class.OpenMachine(self: any, player: any, poolId: string): (any?, strin
 	if not spent then
 		return nil, spendErr
 	end
-	local inserted, insertResult = deps.inventory:_insert(player, component)
+	local inserted, insertResult, discoveryReward = deps.inventory:_insert(player, component)
 	if not inserted then
 		deps.currency:Add(player, cost.Currency, cost.Amount, "Refund:Machine:" .. poolId)
 		return nil, insertResult
@@ -140,7 +141,12 @@ function Class.OpenMachine(self: any, player: any, poolId: string): (any?, strin
 		stats.MachinesOpened = (stats.MachinesOpened or 0) + 1
 		return stats
 	end)
-	return { Component = frozen(component), IsNewDiscovery = insertResult, PityTriggered = pityTriggered }, nil
+	return {
+		Component = frozen(component),
+		IsNewDiscovery = insertResult,
+		DiscoveryReward = discoveryReward, -- Credits for a first find at this rarity (0 if not new)
+		PityTriggered = pityTriggered,
+	}, nil
 end
 
 --------------------------------------------------------------------------------

@@ -20,8 +20,10 @@
 
 local Components = require(script.Parent.Parent.Config.Components)
 local Inventory = require(script.Parent.Parent.Config.Inventory)
+local PartEconomy = require(script.Parent.Parent.Config.PartEconomy)
 
 local UID = { Type = "string", MaxLength = 64 }
+local UID_LIST = { Type = "list", Of = UID, MaxItems = PartEconomy.Value.MaxBatch }
 local LOADOUT_INDEX = { Type = "integer", Min = 1, Max = Inventory.MaxLoadouts }
 local POOL_ID = { Type = "string", MaxLength = 40 }
 
@@ -39,7 +41,7 @@ local Definitions = {
 	Core_ClickResult = { Kind = "Event", From = "Server" },
 
 	---------------------------------------------------------------- Core: machines and odds
-	-- (poolId) -> { ok = true, Component, IsNewDiscovery } | { ok = false, err }
+	-- (poolId) -> { ok = true, Component, IsNewDiscovery, DiscoveryReward } | { ok = false, err }
 	Core_OpenMachine = {
 		Kind = "Function",
 		From = "Client",
@@ -71,6 +73,14 @@ local Definitions = {
 	Core_SetActiveLoadout = { Kind = "Function", From = "Client", Args = { LOADOUT_INDEX }, Rate = { Capacity = 5, PerSecond = 2 } },
 	-- () -> { ok, Index?, err? }
 	Core_CreateLoadout = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 } },
+	-- (loadoutIndex) -> { ok, err? }   err "last_loadout" if it's the only preset
+	Core_DeleteLoadout = { Kind = "Function", From = "Client", Args = { LOADOUT_INDEX }, Rate = { Capacity = 3, PerSecond = 0.5 } },
+	-- (componentUid) -> { ok, Component?, err? }   +1 upgrade level for Credits
+	Core_UpgradeComponent = { Kind = "Function", From = "Client", Args = { UID }, Rate = { Capacity = 10, PerSecond = 4 } },
+	-- ({ componentUid }) -> { ok, Scrap?, Count?, err? }   destroys the parts for Scrap
+	Core_SalvageComponents = { Kind = "Function", From = "Client", Args = { UID_LIST }, Rate = { Capacity = 4, PerSecond = 1 } },
+	-- ({ componentUid }) -> { ok, Credits?, Count?, err? }   destroys the parts for Credits
+	Core_SellComponents = { Kind = "Function", From = "Client", Args = { UID_LIST }, Rate = { Capacity = 4, PerSecond = 1 } },
 	-- (componentUid, locked) -> { ok, err? }   locked components can't be removed/traded
 	Core_SetComponentLocked = {
 		Kind = "Function",

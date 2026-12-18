@@ -11,13 +11,19 @@
 	and before equipping. Safe to use on the client for display checks.
 
 	ComponentValidator.validate(component) -> (ok: boolean, reason: string?)
-	ComponentValidator.statBounds(definitionId, rarity, mutation, stat) -> (min, max)
+	ComponentValidator.statBounds(definitionId, rarity, mutation, stat, condition?) -> (min, max)
+	    Bounds of a ROLLED stat (before upgrades). condition defaults to the neutral one.
+
+	Stats: RolledStats[stat] is the roll (range x rarity x mutation x condition), and
+	Stats[stat] must equal PartMath.upgradedStat(RolledStats[stat], Level).
 ]]
 
 local Config = script.Parent.Parent.Config
 local Components = require(Config.Components)
 local Rarities = require(Config.Rarities)
 local Mutations = require(Config.Mutations)
+local PartEconomy = require(Config.PartEconomy)
+local PartMath = require(script.Parent.PartMath)
 
 local ComponentValidator = {}
 
@@ -28,6 +34,9 @@ ComponentValidator.FIELDS = {
 	Category = true,
 	Rarity = true,
 	Stats = true,
+	RolledStats = true,
+	Condition = true,
+	Level = true,
 	Quality = true,
 	Mutation = true,
 	Variant = true,
@@ -52,10 +61,18 @@ local function isInteger(n: any): boolean
 end
 
 -- Inclusive bounds a stat can take after rounding.
-function ComponentValidator.statBounds(definitionId: string, rarity: string, mutation: string, stat: string): (number, number)
+function ComponentValidator.statBounds(
+	definitionId: string,
+	rarity: string,
+	mutation: string,
+	stat: string,
+	condition: number?
+): (number, number)
 	local definition = Components.Definitions[definitionId]
 	local range = definition.BaseStats[stat]
-	local mult = Rarities.Tiers[rarity].StatMultiplier * Mutations.multiplierFor(mutation, stat)
+	local mult = Rarities.Tiers[rarity].StatMultiplier
+		* Mutations.multiplierFor(mutation, stat)
+		* PartMath.conditionMultiplier(condition or PartEconomy.Condition.Neutral)
 	local a, b = range[1] * mult, range[2] * mult
 	return math.min(a, b) - ROUNDING_SLACK, math.max(a, b) + ROUNDING_SLACK
 end
@@ -102,26 +119,45 @@ function ComponentValidator.validate(c: any): (boolean, string?)
 	if not isFinite(c.Quality) or c.Quality < 0 or c.Quality > 1 then
 		return false, "bad Quality"
 	end
-	if type(c.Stats) ~= "table" then
+	local cond = PartEconomy.Condition
+	if not isInteger(c.Condition) or c.Condition < cond.Min or c.Condition > cond.Max then
+		return false, "bad Condition"
+	end
+	if not isInteger(c.Level) or c.Level < 0 or c.Level > PartEconomy.Upgrade.MaxLevel then
+		return false, "bad Level"
+	end
+	if type(c.Stats) ~= "table" or type(c.RolledStats) ~= "table" then
 		return false, "Stats missing"
 	end
 	local expected = Components.CategoryStats[definition.Category]
 	local count = 0
-	for stat, value in c.Stats do
+	for stat, rolled in c.RolledStats do
 		count += 1
 		if type(stat) ~= "string" or table.find(expected, stat) == nil then
 			return false, `unexpected stat {tostring(stat)}`
 		end
+		if not isFinite(rolled) then
+			return false, `stat {stat} is not a finite number`
+		end
+		local lo, hi = ComponentValidator.statBounds(c.DefinitionId, c.Rarity, c.Mutation, stat, c.Condition)
+		if rolled < lo or rolled > hi then
+			return false, `stat {stat}={rolled} outside [{lo}, {hi}]`
+		end
+		local value = c.Stats[stat]
 		if not isFinite(value) then
 			return false, `stat {stat} is not a finite number`
 		end
-		local lo, hi = ComponentValidator.statBounds(c.DefinitionId, c.Rarity, c.Mutation, stat)
-		if value < lo or value > hi then
-			return false, `stat {stat}={value} outside [{lo}, {hi}]`
+		if math.abs(value - PartMath.upgradedStat(rolled, c.Level)) > ROUNDING_SLACK then
+			return false, `stat {stat}={value} does not match its roll and level`
 		end
 	end
 	if count ~= #expected then
 		return false, "missing stats"
+	end
+	for stat in c.Stats do
+		if c.RolledStats[stat] == nil then
+			return false, `unexpected stat {tostring(stat)}`
+		end
 	end
 	if type(c.Visual) ~= "table" or not isInteger(c.Visual.Seed) then
 		return false, "bad Visual"
