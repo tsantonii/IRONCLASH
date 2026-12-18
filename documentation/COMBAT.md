@@ -24,6 +24,7 @@ Fights are **automatic**. The server simulates the whole battle from both robots
 | `Opponents` | `ServerScriptService.Combat` | Builds PvE fighters from `CombatOpponents` using the same component formula as player parts. |
 | `Rating` | `ServerScriptService.Combat` | Elo, divisions and matchmaking compatibility, including beginner protection. |
 | `RobotService` | `ServerScriptService.Combat` | The `Robots` data area: names (filtered), styles, abilities, PvE progress, PvP record. Builds the fighter for the active loadout. |
+| `Leaderboard` | `ServerScriptService.Combat` | Ranked top 50 across servers (OrderedDataStore, cached), and world boards on parts tagged `RankedLeaderboard`. |
 | `SavedRobots` | `ServerScriptService.Combat` | Copies of players' robots in a shared MemoryStore, found for queued players with nobody to fight. |
 | `BattleService` | `ServerScriptService.Combat` | PvE, casual and ranked queues, challenges, private matches, best of three, spectating, disconnects, finishing. |
 | `CombatDefinitions` | `ReplicatedStorage.Remotes` | Combat's remote declarations, merged into Core's `Remotes.Definitions`. |
@@ -80,6 +81,7 @@ There are 30 levels in 6 tiers: Training Bots, Street Fighters, Arena Challenger
 - **Beginner protection.** New players are never matched against robots much stronger than theirs, however long they wait.
 - **Challenges.** Best of 1 or 3, optionally **private** (hidden from spectators), and they expire after 30 seconds.
 - **Saved robots.** If nobody suitable is in the queue after 15 seconds, you fight a saved copy of another player's robot, chosen with the same fairness rules (rating window, power ratio, beginner protection). A copy is saved when someone joins the PvP queue, at most once a minute. Copies are shared by every server through a MemoryStore sorted map, and expire after 7 days. You never get your own robot, and the robot you fought last time is picked only if nothing else fits. Only the live player gets a result: in ranked, the copy's owner keeps their rating. If MemoryStore is down, this server's own copies are used for 5 minutes. The HUD marks the robot "(saved)", and the result card names its owner.
+- **Ranked leaderboard.** The top 50 players by rating across every server. Ratings are written to an OrderedDataStore (`CombatRanked_v1`) when a ranked game ends, and when a player who has played ranked joins. Writes are batched once a minute, and the top list is read back and cached every minute, so `Combat_GetLeaderboard` never touches DataStores. Studio test players are never written. Any part tagged `RankedLeaderboard` shows the top 10 on a board (choose the face with the `LeaderboardFace` attribute; Front by default).
 - **Spectating.** Live public battles can be listed and joined mid-fight, up to 30 spectators each.
 - **Disconnects.** Leaving a PvP battle forfeits it, even when you were winning, and the loss is recorded. Leaving PvE cancels with no progress.
 

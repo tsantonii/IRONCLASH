@@ -103,6 +103,7 @@ function CombatTestKit.new(opts: any?)
 	self.battles = BattleService.new({
 		Robots = self.robots,
 		SavedRobots = self.saved,
+		OnRatingChanged = opts.onRating,
 		Now = function()
 			return kit.clock
 		end,

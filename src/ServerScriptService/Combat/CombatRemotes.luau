@@ -19,7 +19,7 @@ local function reply(value: any, err: string?): any
 	return { ok = true, Value = value }
 end
 
--- Binds every client -> server handler. bind = RemoteGuard.Bind; services = { Robots, Battles, Players }.
+-- Binds every client -> server handler. bind = RemoteGuard.Bind; services = { Robots, Battles, Players, Send?, Leaderboard? }.
 function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 	local robots, battles, Players = services.Robots, services.Battles, services.Players
 	local function pushProfile(player: Player)
@@ -76,6 +76,12 @@ function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 	bind("Combat_StopSpectating", function(player)
 		battles:StopSpectating(player)
 		return reply(true)
+	end)
+	bind("Combat_GetLeaderboard", function(_player)
+		if services.Leaderboard == nil then
+			return reply(nil, "Unavailable")
+		end
+		return reply(services.Leaderboard:Get())
 	end)
 end
 

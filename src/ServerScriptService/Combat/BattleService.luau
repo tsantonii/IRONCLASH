@@ -21,6 +21,7 @@
 --   OnBattleFinished optional (player, outcome) for Person 4's rewards; errors are contained
 --   GetWorld         optional () -> world modifiers (Person 3's WorldEventService.GetActiveModifiers)
 --   SavedRobots      optional SavedRobots: queued players with nobody to fight get a saved robot
+--   OnRatingChanged  optional (player, rating) after a ranked result (the leaderboard); errors are contained
 --   Now, NewSeed     optional, for tests
 --
 -- Saved robots: a Casual or Ranked battle against a copy of another player's robot has Players.A only
@@ -53,6 +54,7 @@ function BattleService.new(deps: any)
 	end
 	self._now = deps.Now or os.clock
 	self._saved = deps.SavedRobots
+	self._onRating = deps.OnRatingChanged
 	local rng = Random.new()
 	self._newSeed = deps.NewSeed or function()
 		return rng:NextInteger(1, 2 ^ 31 - 1)
@@ -558,6 +560,12 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 			end
 			-- Recorded for the player who left too, so leaving never dodges a loss.
 			self._robots:RecordPvp(player, s, after)
+			if after and self._onRating then
+				local ok, err = pcall(self._onRating, player, after)
+				if not ok then
+					warn("[BattleService] OnRatingChanged failed: " .. tostring(err))
+				end
+			end
 			self:_notify(player, {
 				BattleId = battle.Id, Mode = battle.Mode, Won = s == 1, Draw = s == 0.5,
 				Ranked = ranked, OpponentUserId = if battle.Players[other] then uid(battle.Players[other]) elseif battle.Saved then battle.Saved.UserId else nil,
