@@ -4,6 +4,14 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-18 · `core-systems` · `PlayerDataService.OnReleasing(fn)`:
+  - Handlers run before a leaving player's final save, while `Update` still works, so leave-time results (combat forfeits) are never lost to `PlayerRemoving` ordering.
+  - Each handler runs once, has a 5 s limit, and can't block the save if it errors.
+  - Combat integration review added (`documentation/reviews/`).
+  - SHARED_CONTRACTS v0.6. 245 tests passing in Studio, plus 326 on a combat test copy.
+
+- 2026-12-18 · `core-systems` · Real DataStore save test in the published place (separate `IRONCLASH_SaveTest` store, test keys deleted afterwards): 9/9 checks passed (save, load, lock, release, stale-lock takeover, lock loss, migration, newer-version refusal) and a 20-player burst with no throttling. Results are in CORE_ARCHITECTURE. Studio API access is now on for the experience.
+
 - 2026-12-18 · `world-fight-menu` · Fight menu and map polish:
   - Fight screen (Campaign, PvP, Watch, Setup) on Person 2's `CombatNet`; nav button and G key, Fights station and arena Fight Terminal. The HUD hides while a fight is on screen.
   - Map: robot no longer inside the centre pillar; stations evenly spaced with roofs and dressing; walkways, lamp posts and props; arena seats, crowd, outer wall and lit tunnel frames; factory backdrop. Tournaments station replaced by Fights.

@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v0.5.** Sections marked **Implemented** are built and covered by tests in `tests/` (213 passing in Studio). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v0.6.** Sections marked **Implemented** are built and covered by tests in `tests/` (245 passing in Studio on main + Core). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -124,7 +124,13 @@ PlayerDataService.IsLoaded(player): boolean
 PlayerDataService.Update(player, area, fn)               -- fn(copy) -> new table; must not yield; errors on bad result
 PlayerDataService.OnLoaded(fn(player)): Connection
 PlayerDataService.OnChanged(fn(player, area)): Connection
+PlayerDataService.OnReleasing(fn(player)): Connection   -- before a leaving player's final save; Update still works
 ```
+
+`OnReleasing` runs when a loaded player leaves or the server shuts down, **before** the final save, at most once per session. Use it to record anything that must not be lost on leave (e.g. a combat forfeit). Don't do it in your own `PlayerRemoving`: Roblox doesn't guarantee that it runs before Core's, and after Core's handler `Update` is refused.
+- Handlers run one at a time. Each gets up to 5 seconds (`RELEASE_HOOK_TIMEOUT`).
+- An error or timeout is logged and never blocks the save.
+- It isn't called for players whose data never loaded.
 
 ## 3. Identifiers
 
@@ -444,3 +450,4 @@ No remotes are needed: this is server-to-client display data only.
 | 0.4 | 2026-12-17 | Offline auto-scavenge earnings (Stats.LastSeen/OfflinePaidAt/LastOffline/ScrapFromOffline). AdminService support tools and the Audit area. GrantSpecific returns `bad_mutation`. `GetAutoScavengePerTick(player, permanentOnly?)`. |
 | 0.5 | 2026-12-17 | Accessibility auto-click: `AutoClick` setting, `Config.Click.AutoClick`, `ClickResult.Auto`, `Stats.AutoClicks` / `ScrapFromAutoClicks`, `CoreClient.SetAutoClick`, `ProfileView.Click.AutoClick`. |
 | 0.5 + combat | 2026-12-17 | Person 2 proposes section 14 (combat on loadouts, the `Robots` area, `Combat_*` remotes, hooks). Version number left for Person 1 to bump on merge. |
+| 0.6 | 2026-12-18 | `PlayerDataService.OnReleasing(fn)`: runs before a leaving player's final save, so leave-time results (combat forfeits) are never lost. |
