@@ -42,6 +42,12 @@ local C = {
 	Gold = Color3.fromRGB(255, 200, 40),
 	Green = Color3.fromRGB(60, 220, 120),
 	White = Color3.fromRGB(240, 244, 250),
+	Pink = Color3.fromRGB(255, 90, 200),
+	Cyan = Color3.fromRGB(0, 220, 220),
+	Warm = Color3.fromRGB(255, 225, 170),
+	Snow = Color3.fromRGB(240, 248, 255),
+	Pine = Color3.fromRGB(28, 104, 62),
+	Bark = Color3.fromRGB(92, 62, 40),
 }
 
 ----------------------------------------------------------------------
@@ -196,10 +202,63 @@ end
 ----------------------------------------------------------------------
 
 local HUB_RADIUS = 70
+local STATION_RADIUS = HUB_RADIUS - 16
+local POST_RADIUS = HUB_RADIUS - 4
+local GATE_ANGLE = 270 -- the bridge to the arena leaves the hub here (toward -Z)
+
+-- A point on the hub at `angle` degrees (0 = +X, 90 = +Z) and distance `r` from the centre.
+local function hubPoint(angle: number, r: number, y: number?): Vector3
+	local a = math.rad(angle)
+	return Vector3.new(math.cos(a) * r, y or 0, math.sin(a) * r)
+end
+
+-- Nine stations, evenly spaced, leaving the gate angle free for the bridge.
+type Station = { Name: string, Angle: number, Accent: Color3, Title: string, Sub: string, Screen: string?, Action: string }
+
+local STATIONS: { Station } = {
+	{ Name = "FightClub", Angle = 306, Accent = C.Red, Title = "Fights", Sub = "Campaign · PvP · Watch", Screen = "Fight", Action = "Fight" },
+	{ Name = "UpgradeStation", Angle = 342, Accent = C.Green, Title = "Upgrades", Sub = "Coming soon", Screen = nil, Action = "Upgrade" },
+	{ Name = "CollectionHall", Angle = 18, Accent = C.Gold, Title = "Collection", Sub = "Every part ever found", Screen = "Collection", Action = "View" },
+	{ Name = "EventBoard", Angle = 54, Accent = C.Purple, Title = "Events", Sub = "Weather · events · seasons", Screen = "Events", Action = "View" },
+	{ Name = "TradingPlaza", Angle = 90, Accent = C.Cyan, Title = "Trading", Sub = "Coming soon", Screen = nil, Action = "Trade" },
+	{ Name = "InspectionBay", Angle = 126, Accent = C.Pink, Title = "Showcase", Sub = "Show off your robot", Screen = nil, Action = "Inspect" },
+	{ Name = "AssemblyStation", Angle = 162, Accent = C.Blue, Title = "Assembly", Sub = "Build your robots", Screen = "Assembly", Action = "Build" },
+	{ Name = "ComponentStorage", Angle = 198, Accent = C.Steel500, Title = "Storage", Sub = "Your components", Screen = "Inventory", Action = "Open" },
+	{ Name = "CapsuleMachines", Angle = 234, Accent = C.Orange, Title = "Capsules", Sub = "Find new parts", Screen = "Machines", Action = "Use" },
+}
+
+-- Lamp posts sit half-way between stations; the two around the gate flank the bridge.
+local function postAngles(): { number }
+	local list = {}
+	for i = 0, 9 do
+		table.insert(list, (GATE_ANGLE + 18 + i * 36) % 360)
+	end
+	return list
+end
+
+-- Lamp-post head height (garlands hang from here).
+local POST_TOP = 13.2
+
+local function lampPost(parent: Instance, pos: Vector3, withLight: boolean)
+	local m = model(parent, "LampPost")
+	part(m, { Name = "Foot", Size = Vector3.new(1.8, 1, 1.8), CFrame = CFrame.new(pos + Vector3.new(0, 0.5, 0)), Color = C.Steel900 })
+	part(m, { Name = "Pole", Size = Vector3.new(0.7, 13, 0.7), CFrame = CFrame.new(pos + Vector3.new(0, 7, 0)), Color = C.Steel700 })
+	local head = part(m, { Name = "Head", Size = Vector3.new(2.2, 0.8, 2.2), CFrame = CFrame.new(pos + Vector3.new(0, 13.8, 0)), Color = C.Steel900 })
+	local glow = neon(m, Vector3.new(1.8, 0.2, 1.8), CFrame.new(pos + Vector3.new(0, 13.3, 0)), C.Warm, false)
+	glow.Name = "Lamp"
+	if withLight then
+		local l = Instance.new("PointLight")
+		l.Color = C.Warm
+		l.Range = 22
+		l.Brightness = 0.9
+		l.Shadows = false
+		l.Parent = head
+	end
+end
 
 local function buildGround(world: Instance)
 	local g = folder(world, "Ground")
-	part(g, { Name = "Floor", Size = Vector3.new(520, 2, 520), CFrame = CFrame.new(0, -1, -100), Color = C.Steel900, Material = Enum.Material.Concrete })
+	part(g, { Name = "Floor", Size = Vector3.new(580, 2, 580), CFrame = CFrame.new(0, -1, -100), Color = C.Steel900, Material = Enum.Material.Concrete })
 	-- Hub plaza (cylinder disc) with neon ring inlay.
 	part(g, {
 		Name = "HubPlaza",
@@ -212,6 +271,17 @@ local function buildGround(world: Instance)
 	for i = 0, 35 do
 		local a = math.rad(i * 10)
 		neon(g, Vector3.new(0.6, 0.2, 11.5), CFrame.new(math.cos(a) * (HUB_RADIUS - 3), 0.45, math.sin(a) * (HUB_RADIUS - 3)) * CFrame.Angles(0, -a, 0))
+	end
+	-- Walkways: spawn to the centre display, and the centre to the arena gate, with hazard edges.
+	for _, w in { { 19.5, 21 }, { -38.5, 59 } } do
+		part(g, { Name = "Walkway", Size = Vector3.new(8, 0.12, w[2]), CFrame = CFrame.new(0, 0.46, w[1]), Color = C.Steel700, Material = Enum.Material.Metal })
+		for _, side in { -1, 1 } do
+			part(g, { Name = "Hazard", Size = Vector3.new(0.4, 0.14, w[2]), CFrame = CFrame.new(4.2 * side, 0.47, w[1]), Color = C.Gold, Material = Enum.Material.SmoothPlastic, CastShadow = false })
+		end
+	end
+	-- Lamp posts around the plaza edge (every other one lit, to keep lights cheap).
+	for i, angle in postAngles() do
+		lampPost(g, hubPoint(angle, POST_RADIUS, 0.4), i % 2 == 1)
 	end
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "HubSpawn"
@@ -228,60 +298,90 @@ local function buildGround(world: Instance)
 	end
 end
 
--- Central collection display: tower with rotating-ring look and display robot.
+-- Workshop clutter between some stations: crates, barrels and a tool cart.
+local function buildProps(world: Instance)
+	local m = folder(world, "Props")
+	for i, angle in { 0, 108, 144, 216 } do
+		local base = CFrame.lookAt(hubPoint(angle, 60, 0.4), Vector3.new(0, 0.4, 0))
+		part(m, { Name = "Crate", Size = Vector3.new(3, 3, 3), CFrame = base * CFrame.new(-1.6, 1.5, 0) * CFrame.Angles(0, math.rad(8 * i), 0), Color = C.Steel700, Material = Enum.Material.DiamondPlate })
+		part(m, { Name = "Crate", Size = Vector3.new(2.2, 2.2, 2.2), CFrame = base * CFrame.new(-1.4, 4.1, 0.2) * CFrame.Angles(0, math.rad(-20), 0), Color = C.Steel500, Material = Enum.Material.Metal })
+		for j, x in { 1.6, 3.4 } do
+			part(m, {
+				Name = "Barrel",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(3, 1.8, 1.8),
+				CFrame = base * CFrame.new(x, 1.5, if j == 1 then -0.8 else 0.9) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = if (i + j) % 2 == 0 then C.Orange else C.Red,
+				Material = Enum.Material.Metal,
+			})
+		end
+	end
+end
+
+-- Central collection display: the champion robot on a pedestal under a canopy.
 local function buildCentre(world: Instance)
 	local m = model(world, "CollectionDisplay")
 	part(m, { Name = "Base", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2, 18, 18), CFrame = CFrame.new(0, 1, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel700 })
-	part(m, { Name = "Pillar", Shape = Enum.PartType.Cylinder, Size = Vector3.new(22, 5, 5), CFrame = CFrame.new(0, 13, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel800 })
-	for i, h in { 6, 13, 20 } do
+	neon(m, Vector3.new(0.3, 18.4, 18.4), CFrame.new(0, 1.2, 0) * CFrame.Angles(0, 0, math.rad(90)), C.Blue).Shape = Enum.PartType.Cylinder
+	part(m, { Name = "Pedestal", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2, 8, 8), CFrame = CFrame.new(0, 3, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel900 })
+	robot(m, CFrame.new(0, 4, 0) * CFrame.Angles(0, math.rad(180), 0), C.Gold, 1.3)
+	-- Halo rings around the robot.
+	for i, h in { 6.5, 10.5, 14.5 } do
 		local ring = part(m, {
 			Name = "Ring" .. i,
 			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.4, 12 - i * 2, 12 - i * 2),
+			Size = Vector3.new(0.3, 13 - i, 13 - i),
 			CFrame = CFrame.new(0, h, 0) * CFrame.Angles(0, 0, math.rad(90)),
 			Material = Enum.Material.Neon,
 			Color = C.Blue,
-			Transparency = 0.35,
+			Transparency = 0.45,
 			CanCollide = false,
 			CastShadow = false,
 		})
 		CollectionService:AddTag(ring, "WeatherAccent")
 	end
-	local top = part(m, { Name = "Top", Size = Vector3.new(8, 1, 8), CFrame = CFrame.new(0, 24.5, 0), Color = C.Steel700 })
-	light(top, "PointLight", C.Blue, 40, 2)
-	robot(m, CFrame.new(0, 2, 0) * CFrame.Angles(0, math.rad(180), 0), C.Gold, 1.3)
-	local board = sign(m, CFrame.new(0, 28, 0) * CFrame.Angles(0, math.rad(180), 0), 18, "IRONCLASH", C.Orange, "Collect · Build · Fight")
-	board.Name = "TitleSign"
+	-- Four posts carrying a canopy with the title sign.
+	for k = 0, 3 do
+		local a = math.rad(45 + k * 90)
+		local x, z = math.cos(a) * 7.6, math.sin(a) * 7.6
+		part(m, { Name = "Post", Size = Vector3.new(1, 19, 1), CFrame = CFrame.new(x, 11.5, z), Color = C.Steel900 })
+		neon(m, Vector3.new(0.25, 17, 0.25), CFrame.new(x, 11.5, z) * CFrame.Angles(0, -a, 0) * CFrame.new(-0.55, 0, 0), C.Blue)
+	end
+	local canopy = part(m, { Name = "Canopy", Size = Vector3.new(13, 1, 13), CFrame = CFrame.new(0, 21.5, 0), Color = C.Steel800 })
+	for _, side in { -1, 1 } do
+		neon(m, Vector3.new(13.2, 0.3, 0.3), CFrame.new(0, 21, 6.55 * side), C.Orange, false)
+		neon(m, Vector3.new(0.3, 0.3, 13.2), CFrame.new(6.55 * side, 21, 0), C.Orange, false)
+	end
+	local spot = Instance.new("SpotLight")
+	spot.Face = Enum.NormalId.Bottom
+	spot.Angle = 60
+	spot.Range = 24
+	spot.Brightness = 2
+	spot.Color = C.Warm
+	spot.Parent = canopy
+	-- Title sign on top, readable from the spawn and from the arena gate.
+	for _, yaw in { 180, 0 } do
+		local board = sign(m, CFrame.new(0, 24.5, 0) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.new(0, 0, -0.35), 16, "IRONCLASH", C.Orange, "Collect · Build · Fight")
+		board.Name = "TitleSign"
+	end
 end
-
-type Station = { Name: string, Angle: number, Accent: Color3, Title: string, Sub: string, Screen: string?, Action: string }
-
-local STATIONS: { Station } = {
-	{ Name = "AssemblyStation", Angle = 200, Accent = C.Blue, Title = "Assembly", Sub = "Build your robots", Screen = "Assembly", Action = "Build" },
-	{ Name = "ComponentStorage", Angle = 240, Accent = C.Steel500, Title = "Storage", Sub = "Your components", Screen = "Inventory", Action = "Open" },
-	{ Name = "CapsuleMachines", Angle = 280, Accent = C.Orange, Title = "Capsules", Sub = "Find new parts", Screen = "Machines", Action = "Use" },
-	{ Name = "UpgradeStation", Angle = 320, Accent = C.Green, Title = "Upgrades", Sub = "Coming soon", Screen = nil, Action = "Upgrade" },
-	{ Name = "CollectionHall", Angle = 20, Accent = C.Gold, Title = "Collection", Sub = "Every part ever found", Screen = "Collection", Action = "View" },
-	{ Name = "EventBoard", Angle = 60, Accent = C.Purple, Title = "Events", Sub = "Weather · events · seasons", Screen = "Events", Action = "View" },
-	{ Name = "TournamentBoard", Angle = 100, Accent = C.Red, Title = "Tournaments", Sub = "Coming soon", Screen = nil, Action = "View" },
-	{ Name = "TradingPlaza", Angle = 140, Accent = C.Green, Title = "Trading", Sub = "Coming soon", Screen = nil, Action = "Trade" },
-	{ Name = "InspectionBay", Angle = 170, Accent = C.Purple, Title = "Showcase", Sub = "Show off your robot", Screen = nil, Action = "Inspect" },
-}
 
 local function buildStation(world: Instance, st: Station)
 	local m = model(world, st.Name)
-	local a = math.rad(st.Angle)
-	local r = HUB_RADIUS - 16
-	local pos = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+	local pos = hubPoint(st.Angle, STATION_RADIUS)
 	-- Face the centre.
 	local cf = CFrame.lookAt(pos, Vector3.new(0, 0, 0))
 	part(m, { Name = "Platform", Size = Vector3.new(16, 1, 12), CFrame = cf * CFrame.new(0, 0.5, 0), Color = C.Steel700, Material = Enum.Material.DiamondPlate })
+	neon(m, Vector3.new(15.6, 0.15, 0.35), cf * CFrame.new(0, 1.05, -5.85), st.Accent) -- lit front edge
 	part(m, { Name = "BackWall", Size = Vector3.new(16, 12, 1), CFrame = cf * CFrame.new(0, 6.5, 6), Color = C.Steel800 })
+	-- Roof canopy over the back of the stand.
+	part(m, { Name = "Roof", Size = Vector3.new(17, 0.8, 5), CFrame = cf * CFrame.new(0, 12.9, 4.2), Color = C.Steel900 })
+	neon(m, Vector3.new(17, 0.3, 0.3), cf * CFrame.new(0, 12.5, 1.75), st.Accent)
 	for _, side in { -1, 1 } do
 		part(m, { Name = "Pillar", Size = Vector3.new(1.2, 13, 1.2), CFrame = cf * CFrame.new(7.6 * side, 6.5, 5.4), Color = C.Steel900 })
 		neon(m, Vector3.new(0.3, 11, 0.3), cf * CFrame.new(7.6 * side, 6.5, 4.75), st.Accent)
 	end
-	sign(m, cf * CFrame.new(0, 10, 5.4), 13, st.Title, st.Accent, st.Sub)
+	sign(m, cf * CFrame.new(0, 9.6, 5.4), 13, st.Title, st.Accent, st.Sub)
 
 	-- The interactive console in front of the wall.
 	local console = part(m, { Name = "Console", Size = Vector3.new(5, 3.5, 2.5), CFrame = cf * CFrame.new(0, 2.75, 1), Color = C.Steel900 })
@@ -293,6 +393,23 @@ local function buildStation(world: Instance, st: Station)
 	-- Station-specific dressing.
 	if st.Name == "AssemblyStation" or st.Name == "InspectionBay" then
 		robot(m, cf * CFrame.new(-4.5, 1, 3) * CFrame.Angles(0, math.rad(180), 0), st.Accent, 0.6)
+	elseif st.Name == "FightClub" then
+		-- A sparring robot and a heavy bag.
+		robot(m, cf * CFrame.new(-4.2, 1, 2.6) * CFrame.Angles(0, math.rad(130), 0), st.Accent, 0.6)
+		part(m, { Name = "BagStand", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 2.6, 2.6), CFrame = cf * CFrame.new(4.6, 1.3, 2.6) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel900 })
+		part(m, { Name = "PunchBag", Shape = Enum.PartType.Cylinder, Size = Vector3.new(4.5, 2.2, 2.2), CFrame = cf * CFrame.new(4.6, 3.85, 2.6) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Red, Material = Enum.Material.Fabric })
+	elseif st.Name == "UpgradeStation" then
+		part(m, { Name = "Workbench", Size = Vector3.new(4.5, 0.5, 2.4), CFrame = cf * CFrame.new(-5, 3.2, 3.4), Color = C.Steel500 })
+		part(m, { Name = "BenchLegs", Size = Vector3.new(4.1, 2.2, 2), CFrame = cf * CFrame.new(-5, 1.95, 3.4), Color = C.Steel900 })
+		neon(m, Vector3.new(1.2, 0.8, 1.2), cf * CFrame.new(-5, 3.85, 3.4), st.Accent)
+	elseif st.Name == "TradingPlaza" then
+		for i, x in { -4.8, 4.8 } do
+			part(m, { Name = "Plinth" .. i, Size = Vector3.new(2.4, 3, 2.4), CFrame = cf * CFrame.new(x, 2.5, 3.6), Color = C.Steel900 })
+			neon(m, Vector3.new(1.2, 1.2, 1.2), cf * CFrame.new(x, 4.8, 3.6) * CFrame.Angles(math.rad(45), math.rad(45), 0), st.Accent)
+		end
+	elseif st.Name == "EventBoard" then
+		part(m, { Name = "Mast", Size = Vector3.new(0.4, 8, 0.4), CFrame = cf * CFrame.new(5.6, 17.3, 4.2), Color = C.Steel500 })
+		neon(m, Vector3.new(0.8, 0.8, 0.8), cf * CFrame.new(5.6, 21.5, 4.2), C.Red, false).Shape = Enum.PartType.Ball
 	elseif st.Name == "CapsuleMachines" then
 		for i, x in { -5, 5 } do
 			local body = part(m, { Name = "Capsule" .. i, Shape = Enum.PartType.Cylinder, Size = Vector3.new(6, 3.4, 3.4), CFrame = cf * CFrame.new(x, 4, 2.5) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel700 })
@@ -322,6 +439,10 @@ local function buildBridge(world: Instance)
 	for _, side in { -1, 1 } do
 		part(m, { Name = "Rail", Size = Vector3.new(0.6, 3, length), CFrame = CFrame.new(9 * side, 2, startZ - length / 2), Color = C.Steel900 })
 		neon(m, Vector3.new(0.3, 0.3, length), CFrame.new(9 * side, 3.6, startZ - length / 2), C.Orange)
+		-- Lamp posts along the rails, staggered.
+		for i = 0, 1 do
+			lampPost(m, Vector3.new(10.4 * side, 0, startZ - 18 - i * 34 - (if side > 0 then 17 else 0)), i == 0)
+		end
 	end
 	-- Gate arch.
 	part(m, { Name = "GateL", Size = Vector3.new(2, 16, 2), CFrame = CFrame.new(-10, 8, startZ), Color = C.Steel900 })
@@ -342,6 +463,7 @@ local function buildArena(world: Instance)
 	-- The ring: raised platform, corner posts, ropes.
 	local ring = model(m, "Ring")
 	part(ring, { Name = "Platform", Size = Vector3.new(44, 4, 44), CFrame = centre * CFrame.new(0, 2.5, 0), Color = C.Steel700 })
+	part(ring, { Name = "Apron", Size = Vector3.new(46, 0.6, 46), CFrame = centre * CFrame.new(0, 0.9, 0), Color = C.Steel900 })
 	part(ring, { Name = "Canvas", Size = Vector3.new(40, 0.3, 40), CFrame = centre * CFrame.new(0, 4.6, 0), Color = Color3.fromRGB(28, 34, 52), Material = Enum.Material.Fabric })
 	neon(ring, Vector3.new(40, 0.35, 0.4), centre * CFrame.new(0, 4.7, 0), C.Orange, false) -- centre line
 	local corners = { { -20, -20, C.Blue }, { 20, -20, C.Red }, { 20, 20, C.Blue }, { -20, 20, C.Red } }
@@ -365,6 +487,9 @@ local function buildArena(world: Instance)
 	-- Spectator stands: 4 sides x 5 tiers, each side split by an 18-stud centre aisle
 	-- (the bridge entry and the two robot tunnels come through the aisles).
 	local stands = model(m, "Stands")
+	local crowd = model(m, "Crowd")
+	local rng = Random.new(42) -- fixed seed: the same crowd every build
+	local crowdColors = { C.Steel500, C.Steel700, C.Blue, C.Orange, C.Purple, C.Red, C.Green }
 	local AISLE, SIDE_WIDTH = 18, 70
 	local segment = (SIDE_WIDTH - AISLE) / 2
 	for side = 0, 3 do
@@ -373,14 +498,40 @@ local function buildArena(world: Instance)
 			local x = half * (AISLE / 2 + segment / 2)
 			for tier = 0, 4 do
 				local dist = 40 + tier * 5
+				local height = 2 + tier * 2.2
 				part(stands, {
 					Name = "Tier",
-					Size = Vector3.new(segment, 2 + tier * 2.2, 5),
-					CFrame = centre * rot * CFrame.new(x, 1 + tier * 1.1, dist),
+					Size = Vector3.new(segment, height, 5),
+					CFrame = centre * rot * CFrame.new(x, height / 2, dist),
 					Color = if tier % 2 == 0 then C.Steel700 else C.Steel800,
 				})
+				-- Seat lip along the front edge of each tier.
+				part(stands, { Name = "SeatLip", Size = Vector3.new(segment, 0.3, 0.8), CFrame = centre * rot * CFrame.new(x, height + 0.15, dist - 2.1), Color = C.Steel500, CanCollide = false })
+				-- A few robot spectators per tier.
+				for _ = 1, 2 do
+					local cx = x + rng:NextNumber(-segment / 2 + 1.5, segment / 2 - 1.5)
+					local col = crowdColors[rng:NextInteger(1, #crowdColors)]
+					local base = centre * rot * CFrame.new(cx, height, dist + 0.6)
+					part(crowd, { Name = "Fan", Size = Vector3.new(1.4, 1.8, 1), CFrame = base * CFrame.new(0, 0.9, 0), Color = col, CanCollide = false })
+					part(crowd, { Name = "FanHead", Size = Vector3.new(1, 0.9, 0.9), CFrame = base * CFrame.new(0, 2.25, 0), Color = C.Steel900, CanCollide = false })
+					neon(crowd, Vector3.new(0.8, 0.2, 0.1), base * CFrame.new(0, 2.3, -0.46), C.Cyan, false)
+				end
 			end
 			neon(stands, Vector3.new(segment, 0.4, 0.4), centre * rot * CFrame.new(x, 2.2, 37.4), if side % 2 == 0 then C.Blue else C.Purple)
+		end
+	end
+
+	-- Outer wall around the bowl, open at the four aisles.
+	local wall = model(m, "OuterWall")
+	local WALL_R = 77
+	for i = 0, 35 do
+		local deg = i * 10
+		local fromAisle = deg % 90
+		if fromAisle > 10 and fromAisle < 80 then
+			local a = math.rad(deg)
+			local cf = centre * CFrame.new(math.cos(a) * WALL_R, 6, math.sin(a) * WALL_R) * CFrame.Angles(0, -a + math.rad(90), 0)
+			part(wall, { Name = "Wall", Size = Vector3.new(13.6, 12, 2), CFrame = cf, Color = C.Steel800, Material = Enum.Material.Metal })
+			neon(wall, Vector3.new(13.6, 0.35, 2.1), cf * CFrame.new(0, 5.2, 0), if i % 2 == 0 then C.Blue else C.Purple)
 		end
 	end
 
@@ -438,89 +589,256 @@ local function buildArena(world: Instance)
 		part(tunnel, { Name = "Roof", Size = Vector3.new(14, 1.5, 14), CFrame = base * CFrame.new(0, 12, 0), Color = C.Steel900 })
 		part(tunnel, { Name = "WallA", Size = Vector3.new(14, 12, 1.5), CFrame = base * CFrame.new(0, 6, -7), Color = C.Steel800 })
 		part(tunnel, { Name = "WallB", Size = Vector3.new(14, 12, 1.5), CFrame = base * CFrame.new(0, 6, 7), Color = C.Steel800 })
-		local glow = neon(tunnel, Vector3.new(0.4, 10, 12), base * CFrame.new(-dir * 7, 6, 0), data[2], false)
+		-- Lit frame around the tunnel mouth (facing the ring).
+		local mouth = base * CFrame.new(-dir * 7.2, 0, 0)
+		for _, z in { -6.2, 6.2 } do
+			neon(tunnel, Vector3.new(0.4, 11, 0.5), mouth * CFrame.new(0, 5.5, z), data[2], false)
+		end
+		local glow = neon(tunnel, Vector3.new(0.4, 0.5, 12.9), mouth * CFrame.new(0, 11, 0), data[2], false)
 		light(glow, "PointLight", data[2], 20, 2)
 		local marker = part(tunnel, { Name = "EntranceMarker", Size = Vector3.new(4, 0.2, 4), CFrame = base * CFrame.new(0, 0.9, 0), Transparency = 1, CanCollide = false })
 		marker:SetAttribute("ArenaMarker", name)
 	end
 
-	-- Ramp from the bridge into the arena.
-	part(m, { Name = "EntryDeck", Size = Vector3.new(18, 1, 24), CFrame = CFrame.new(0, 0.2, -HUB_RADIUS - 70 - 10), Color = C.Steel700, Material = Enum.Material.DiamondPlate })
+	-- Ramp from the bridge into the arena, with a fight terminal beside it.
+	local deckZ = -HUB_RADIUS - 70 - 10
+	part(m, { Name = "EntryDeck", Size = Vector3.new(18, 1, 24), CFrame = CFrame.new(0, 0.2, deckZ), Color = C.Steel700, Material = Enum.Material.DiamondPlate })
+	local tpos = Vector3.new(12.5, 0, deckZ + 8)
+	local tcf = CFrame.lookAt(tpos, tpos + Vector3.new(-1, 0, 0))
+	local terminal = part(m, { Name = "FightTerminal", Size = Vector3.new(4.5, 4, 2.4), CFrame = tcf * CFrame.new(0, 2, 0), Color = C.Steel900 })
+	local tscreen = neon(m, Vector3.new(3.6, 1.6, 0.2), tcf * CFrame.new(0, 3.6, -1.1) * CFrame.Angles(math.rad(-25), 0, 0), C.Red)
+	tscreen.Transparency = 0.2
+	light(terminal, "PointLight", C.Red, 12, 1)
+	sign(m, tcf * CFrame.new(0, 7.5, 0.6), 6, "Fights", C.Red)
+	prompt(terminal, "Fight", "Fight Terminal", "Fight")
+end
+
+-- Factory skyline around the edge of the map, so the world doesn't end in empty floor.
+local BUILDINGS = {
+	{ -215, 110, 50, 60, 36 }, { 215, 110, 46, 75, 36 }, { -90, 140, 60, 45, 30 }, { 90, 140, 50, 55, 30 },
+	{ -235, -40, 50, 90, 36 }, { 235, -60, 60, 70, 36 }, { -235, -200, 70, 80, 40 }, { 235, -220, 60, 95, 40 },
+	{ -170, -335, 70, 60, 36 }, { 170, -335, 60, 85, 36 }, { 0, -350, 80, 50, 24 },
+}
+
+local function buildBackdrop(world: Instance)
+	local m = folder(world, "Backdrop")
+	for i, b in BUILDINGS do
+		local x, z, w, h, d = b[1], b[2], b[3], b[4], b[5]
+		local cf = CFrame.lookAt(Vector3.new(x, h / 2, z), Vector3.new(0, h / 2, -100))
+		part(m, { Name = "Factory", Size = Vector3.new(w, h, d), CFrame = cf, Color = if i % 2 == 0 then C.Steel800 else C.Steel900, Material = Enum.Material.Concrete, CastShadow = false })
+		part(m, { Name = "RoofUnit", Size = Vector3.new(w * 0.35, 5, d * 0.4), CFrame = cf * CFrame.new(-w * 0.2, h / 2 + 2.5, 0), Color = C.Steel700, CastShadow = false })
+		part(m, { Name = "Chimney", Shape = Enum.PartType.Cylinder, Size = Vector3.new(22, 5, 5), CFrame = cf * CFrame.new(w * 0.28, h / 2 + 11, d * 0.15) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel700, CastShadow = false })
+		neon(m, Vector3.new(1.2, 1.2, 1.2), cf * CFrame.new(w * 0.28, h / 2 + 22.6, d * 0.15), C.Red, false).Shape = Enum.PartType.Ball
+		-- Lit window bands on the side facing the arena and hub.
+		local floors = math.floor((h - 8) / 14)
+		for f = 1, floors do
+			local band = neon(m, Vector3.new(w * 0.8, 1.4, 0.3), cf * CFrame.new(0, -h / 2 + f * 14, -d / 2 - 0.2), if (i + f) % 3 == 0 then C.Blue else C.Warm, false)
+			band.Transparency = 0.35
+		end
+	end
 end
 
 ----------------------------------------------------------------------
 -- Seasonal decoration sets (stored in ServerStorage, swapped in by DecorationService)
 ----------------------------------------------------------------------
 
-local function buildWinterDecor(lib: Instance)
-	local m = model(lib, "Winter")
-	-- Frost tree at the centre-front.
-	for i = 0, 3 do
+-- A stylised pine tree: stacked tapering discs, baubles and a star. Height is about 22 * scale.
+local function pineTree(parent: Instance, pos: Vector3, scale: number)
+	local m = model(parent, "Tree")
+	local s = scale
+	part(m, { Name = "Trunk", Shape = Enum.PartType.Cylinder, Size = Vector3.new(4 * s, 2.2 * s, 2.2 * s), CFrame = CFrame.new(pos + Vector3.new(0, 2 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Bark, Material = Enum.Material.Wood })
+	local baubleColors = { C.Red, C.Gold, C.Blue, C.White }
+	local y = 3.5 * s
+	for tier = 0, 2 do
+		local bottom = (14 - tier * 3.6) * s
+		for slice = 0, 4 do
+			local d = bottom * (1 - slice * 0.19)
+			part(m, {
+				Name = "Needles",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(1.3 * s, d, d),
+				CFrame = CFrame.new(pos + Vector3.new(0, y + slice * 1.1 * s, 0)) * CFrame.Angles(0, math.rad(slice * 17), math.rad(90)),
+				Color = if slice == 4 then C.Snow else C.Pine,
+				Material = if slice == 4 then Enum.Material.Snow else Enum.Material.Grass,
+			})
+		end
+		for k = 0, 5 do
+			local a = math.rad(k * 60 + tier * 30)
+			local r = bottom * 0.5 - 0.3 * s
+			part(m, {
+				Name = "Bauble",
+				Shape = Enum.PartType.Ball,
+				Size = Vector3.new(1, 1, 1) * 0.9 * s,
+				CFrame = CFrame.new(pos + Vector3.new(math.cos(a) * r, y - 0.4 * s, math.sin(a) * r)),
+				Color = baubleColors[(k + tier) % #baubleColors + 1],
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				CastShadow = false,
+			})
+		end
+		y += 5.2 * s
+	end
+	-- Star: two crossed eight-point plates.
+	local top = pos + Vector3.new(0, y + 0.6 * s, 0)
+	for _, yaw in { 0, 90 } do
+		for _, roll in { 0, 45 } do
+			local star = neon(m, Vector3.new(2.2, 2.2, 0.3) * s, CFrame.new(top) * CFrame.Angles(0, math.rad(yaw), math.rad(roll)), C.Gold, false)
+			star.Name = "Star"
+		end
+	end
+	local glow = part(m, { Name = "StarGlow", Size = Vector3.new(0.5, 0.5, 0.5), CFrame = CFrame.new(top), Transparency = 1, CanCollide = false })
+	local l = Instance.new("PointLight") -- not tagged WeatherAccent: the star stays gold whatever the weather
+	l.Color = C.Gold
+	l.Range = 18 * s
+	l.Brightness = 1.2
+	l.Shadows = false
+	l.Parent = glow
+	return m
+end
+
+local function gift(parent: Instance, cf: CFrame, size: Vector3, color: Color3, ribbon: Color3)
+	part(parent, { Name = "Gift", Size = size, CFrame = cf, Color = color, Material = Enum.Material.SmoothPlastic })
+	part(parent, { Name = "Ribbon", Size = Vector3.new(size.X + 0.05, size.Y + 0.05, size.Z * 0.18), CFrame = cf, Color = ribbon, Material = Enum.Material.SmoothPlastic, CanCollide = false })
+	part(parent, { Name = "Ribbon", Size = Vector3.new(size.X * 0.18, size.Y + 0.05, size.Z + 0.05), CFrame = cf, Color = ribbon, Material = Enum.Material.SmoothPlastic, CanCollide = false })
+	part(parent, { Name = "Bow", Shape = Enum.PartType.Ball, Size = Vector3.new(0.7, 0.5, 0.7) * math.min(size.X, 2.4), CFrame = cf * CFrame.new(0, size.Y / 2 + 0.1, 0), Color = ribbon, Material = Enum.Material.SmoothPlastic, CanCollide = false })
+end
+
+-- A snowman in robot style: snow body, glowing visor eyes, a bucket hat.
+local function snowBot(parent: Instance, pos: Vector3, facing: Vector3)
+	local m = model(parent, "SnowBot")
+	local cf = CFrame.lookAt(pos, Vector3.new(facing.X, pos.Y, facing.Z))
+	for _, b in { { 5, 2.2 }, { 3.8, 5.8 }, { 2.8, 8.7 } } do
+		part(m, { Name = "Snow", Shape = Enum.PartType.Ball, Size = Vector3.new(b[1], b[1], b[1]), CFrame = cf * CFrame.new(0, b[2], 0), Color = C.Snow, Material = Enum.Material.Snow })
+	end
+	neon(m, Vector3.new(1.8, 0.35, 0.3), cf * CFrame.new(0, 9, -1.3), C.Cyan, false) -- visor
+	part(m, { Name = "Nose", Size = Vector3.new(0.4, 0.4, 1.4), CFrame = cf * CFrame.new(0, 8.4, -1.8), Color = C.Orange, Material = Enum.Material.SmoothPlastic })
+	part(m, { Name = "Hat", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.6, 2.2, 2.2), CFrame = cf * CFrame.new(0, 10.6, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel700 })
+	part(m, { Name = "Scarf", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.7, 3.6, 3.6), CFrame = cf * CFrame.new(0, 7.3, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Red, Material = Enum.Material.Fabric })
+	for _, side in { -1, 1 } do
+		part(m, { Name = "Arm", Size = Vector3.new(3, 0.3, 0.3), CFrame = cf * CFrame.new(2.6 * side, 6.6, 0) * CFrame.Angles(0, 0, math.rad(25 * side)), Color = C.Steel500 })
+	end
+end
+
+-- Red and white striped candy cane, about 6 studs tall, hook toward `hookDir`.
+local function candyCane(parent: Instance, pos: Vector3, hookDir: number)
+	local m = model(parent, "CandyCane")
+	for i = 0, 5 do
+		part(m, { Name = "Stripe", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1, 0.6, 0.6), CFrame = CFrame.new(pos + Vector3.new(0, 0.5 + i, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = if i % 2 == 0 then C.Red else C.White, Material = Enum.Material.SmoothPlastic })
+	end
+	for i, a in { 30, 90, 150 } do
+		local r = math.rad(a)
 		part(m, {
-			Name = "TreeTier",
+			Name = "Hook",
 			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(3, 12 - i * 2.6, 12 - i * 2.6),
-			CFrame = CFrame.new(0, 3 + i * 3, 30 + 12) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = Color3.fromRGB(150, 220, 255),
-			Material = Enum.Material.Ice,
-		})
-	end
-	part(m, { Name = "Star", Shape = Enum.PartType.Ball, Size = Vector3.new(2, 2, 2), CFrame = CFrame.new(0, 15, 42), Material = Enum.Material.Neon, Color = C.Gold, CanCollide = false })
-	-- Gift pile.
-	local giftColors = { C.Red, C.Green, C.Gold, C.Blue }
-	for i = 1, 8 do
-		local a = math.rad(i * 45)
-		part(m, {
-			Name = "Gift",
-			Size = Vector3.new(2, 1.6 + (i % 3) * 0.5, 2),
-			CFrame = CFrame.new(math.cos(a) * 7, 1.2, 42 + math.sin(a) * 7) * CFrame.Angles(0, a, 0),
-			Color = giftColors[(i % #giftColors) + 1],
+			Size = Vector3.new(0.9, 0.6, 0.6),
+			CFrame = CFrame.new(pos + Vector3.new(hookDir * (0.8 - math.cos(r) * 0.8), 6 + math.sin(r) * 0.8, 0)) * CFrame.Angles(0, 0, (math.rad(90) - r) * hookDir),
+			Color = if i % 2 == 0 then C.Red else C.White,
 			Material = Enum.Material.SmoothPlastic,
-		})
-	end
-	-- String lights around the hub edge.
-	for i = 0, 71 do
-		local a = math.rad(i * 5)
-		part(m, {
-			Name = "Bulb",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(0.7, 0.7, 0.7),
-			CFrame = CFrame.new(math.cos(a) * (HUB_RADIUS - 1), 5 + math.sin(i) * 0.4, math.sin(a) * (HUB_RADIUS - 1)),
-			Material = Enum.Material.Neon,
-			Color = ({ C.Red, C.Green, C.Gold })[(i % 3) + 1],
-			CanCollide = false,
-			CastShadow = false,
-		})
-	end
-	-- Snow drifts.
-	for i = 1, 14 do
-		local a = math.rad(i * 25.7)
-		part(m, {
-			Name = "Snow",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(8, 3, 8),
-			CFrame = CFrame.new(math.cos(a) * (HUB_RADIUS + 6), 0, math.sin(a) * (HUB_RADIUS + 6)),
-			Color = Color3.fromRGB(240, 248, 255),
-			Material = Enum.Material.Snow,
-			CanCollide = false,
 		})
 	end
 end
 
+local function buildWinterDecor(lib: Instance)
+	local m = model(lib, "Winter")
+
+	-- The festival tree beside the spawn, with gifts underneath, and a smaller one opposite.
+	local treePos = Vector3.new(-24, 0.4, 20)
+	pineTree(m, treePos, 1)
+	pineTree(m, Vector3.new(24, 0.4, 20), 0.6)
+	local giftColors = { C.Red, C.Green, C.Gold, C.Blue, C.Purple }
+	local ribbons = { C.Gold, C.Red, C.White, C.Gold, C.Gold }
+	local rng = Random.new(25)
+	for i = 1, 9 do
+		local a = math.rad(i * 40 + 10)
+		local r = 6.5 + (i % 2) * 1.6
+		local size = Vector3.new(rng:NextNumber(1.6, 2.6), rng:NextNumber(1.2, 2.2), rng:NextNumber(1.6, 2.6))
+		local cf = CFrame.new(treePos + Vector3.new(math.cos(a) * r, size.Y / 2, math.sin(a) * r)) * CFrame.Angles(0, a, 0)
+		gift(m, cf, size, giftColors[(i % #giftColors) + 1], ribbons[(i % #ribbons) + 1])
+	end
+
+	-- Two snow robots greeting players at the spawn.
+	snowBot(m, Vector3.new(-15, 0.4, 28), Vector3.new(0, 0, 34))
+	snowBot(m, Vector3.new(15, 0.4, 28), Vector3.new(0, 0, 34))
+
+	-- Candy canes lining the walkway to the arena gate.
+	for i = 0, 3 do
+		local z = -16 - i * 13
+		candyCane(m, Vector3.new(-6, 0.4, z), -1)
+		candyCane(m, Vector3.new(6, 0.4, z), 1)
+	end
+
+	-- Garlands of lights strung between the lamp posts (none across the gate).
+	local bulbColors = { C.Red, C.Green, C.Gold, C.Blue }
+	local angles = postAngles()
+	for i = 1, #angles - 1 do
+		local a = hubPoint(angles[i], POST_RADIUS, 0.4 + POST_TOP)
+		local b = hubPoint(angles[i + 1], POST_RADIUS, 0.4 + POST_TOP)
+		for k = 1, 9 do
+			local t = k / 10
+			local p = a:Lerp(b, t) - Vector3.new(0, math.sin(t * math.pi) * 3, 0)
+			part(m, { Name = "Bulb", Shape = Enum.PartType.Ball, Size = Vector3.new(0.65, 0.65, 0.65), CFrame = CFrame.new(p), Material = Enum.Material.Neon, Color = bulbColors[(i + k) % #bulbColors + 1], CanCollide = false, CastShadow = false })
+		end
+	end
+	-- Lights spiralling up the centre display's posts.
+	for k = 0, 3 do
+		local a = math.rad(45 + k * 90)
+		local x, z = math.cos(a) * 7.6, math.sin(a) * 7.6
+		for j = 0, 7 do
+			local s = math.rad(j * 90)
+			part(m, {
+				Name = "Bulb",
+				Shape = Enum.PartType.Ball,
+				Size = Vector3.new(0.5, 0.5, 0.5),
+				CFrame = CFrame.new(x + math.cos(s) * 0.7, 4 + j * 2.1, z + math.sin(s) * 0.7),
+				Material = Enum.Material.Neon,
+				Color = bulbColors[(j + k) % #bulbColors + 1],
+				CanCollide = false,
+				CastShadow = false,
+			})
+		end
+	end
+
+	-- Snow on the roofs: every station, the lamp posts, the centre canopy and the arena gate.
+	for _, st in STATIONS do
+		local cf = CFrame.lookAt(hubPoint(st.Angle, STATION_RADIUS), Vector3.new(0, 0, 0))
+		part(m, { Name = "SnowCap", Size = Vector3.new(17.2, 0.7, 5.2), CFrame = cf * CFrame.new(0, 13.6, 4.2), Color = C.Snow, Material = Enum.Material.Snow })
+		-- A little drift at each platform corner.
+		for _, side in { -1, 1 } do
+			part(m, { Name = "Drift", Shape = Enum.PartType.Ball, Size = Vector3.new(4, 2, 4), CFrame = cf * CFrame.new(8.4 * side, 0.6, 5), Color = C.Snow, Material = Enum.Material.Snow, CanCollide = false })
+		end
+	end
+	for _, angle in angles do
+		local p = hubPoint(angle, POST_RADIUS, 0.4)
+		part(m, { Name = "SnowCap", Size = Vector3.new(2.4, 0.4, 2.4), CFrame = CFrame.new(p + Vector3.new(0, 14.4, 0)), Color = C.Snow, Material = Enum.Material.Snow })
+		part(m, { Name = "Drift", Shape = Enum.PartType.Ball, Size = Vector3.new(4.5, 1.8, 4.5), CFrame = CFrame.new(p + Vector3.new(0, 0.1, 0)), Color = C.Snow, Material = Enum.Material.Snow, CanCollide = false })
+	end
+	part(m, { Name = "SnowCap", Size = Vector3.new(13.4, 0.7, 13.4), CFrame = CFrame.new(0, 22.3, 0), Color = C.Snow, Material = Enum.Material.Snow })
+	part(m, { Name = "SnowCap", Size = Vector3.new(22.4, 0.7, 2.4), CFrame = CFrame.new(0, 18.8, -HUB_RADIUS + 2), Color = C.Snow, Material = Enum.Material.Snow })
+	-- Garland over the arena gate.
+	for k = 1, 11 do
+		local t = k / 12
+		local p = Vector3.new(-10 + 20 * t, 14.6 - math.sin(t * math.pi) * 2.2, -HUB_RADIUS + 3.9)
+		part(m, { Name = "Bulb", Shape = Enum.PartType.Ball, Size = Vector3.new(0.7, 0.7, 0.7), CFrame = CFrame.new(p), Material = Enum.Material.Neon, Color = bulbColors[k % #bulbColors + 1], CanCollide = false, CastShadow = false })
+	end
+	-- A Christmas tree at the arena entrance.
+	pineTree(m, Vector3.new(-15, 0.8, -HUB_RADIUS - 70 - 4), 0.55)
+end
+
 local function buildHalloweenDecor(lib: Instance)
 	local m = model(lib, "Halloween")
-	for i = 1, 12 do
-		local a = math.rad(i * 30)
-		local pos = Vector3.new(math.cos(a) * (HUB_RADIUS - 6), 1.4, math.sin(a) * (HUB_RADIUS - 6))
+	-- A carved pumpkin at the foot of every lamp post.
+	for i, angle in postAngles() do
+		local pos = hubPoint(angle, POST_RADIUS - 2.6, 1.8)
 		part(m, { Name = "Pumpkin", Shape = Enum.PartType.Ball, Size = Vector3.new(3, 2.6, 3), CFrame = CFrame.new(pos), Color = C.Orange, Material = Enum.Material.SmoothPlastic })
 		local glow = part(m, { Name = "Glow", Shape = Enum.PartType.Ball, Size = Vector3.new(1, 1, 1), CFrame = CFrame.new(pos + Vector3.new(0, 0.3, 0)), Material = Enum.Material.Neon, Color = Color3.fromRGB(255, 180, 60), CanCollide = false })
 		if i % 3 == 0 then
 			light(glow, "PointLight", C.Orange, 10, 1)
 		end
 	end
-	for i = 1, 6 do
-		local a = math.rad(i * 60 + 15)
-		part(m, { Name = "Tombstone", Size = Vector3.new(3, 4, 0.8), CFrame = CFrame.new(math.cos(a) * (HUB_RADIUS + 8), 2, math.sin(a) * (HUB_RADIUS + 8)) * CFrame.Angles(0, -a, math.rad(5)), Color = C.Steel500, Material = Enum.Material.Slate })
+	-- Tombstones between the stations.
+	for i, angle in { 36, 72, 180, 324 } do
+		local pos = hubPoint(angle, 61, 2.4)
+		part(m, { Name = "Tombstone", Size = Vector3.new(3, 4, 0.8), CFrame = CFrame.lookAt(pos, Vector3.new(0, 2.4, 0)) * CFrame.Angles(0, 0, math.rad(if i % 2 == 0 then 5 else -6)), Color = C.Steel500, Material = Enum.Material.Slate })
 	end
 end
 
@@ -553,7 +871,7 @@ function WorldBuilder.Build(options: Options?)
 	world.Name = "IRONCLASH_World"
 	world.Parent = workspace
 
-	local steps = { buildGround, buildCentre, buildBridge, buildArena }
+	local steps = { buildGround, buildProps, buildCentre, buildBridge, buildArena, buildBackdrop }
 	for _, step in steps do
 		local holder = Instance.new("Folder")
 		step(holder)

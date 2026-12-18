@@ -22,6 +22,7 @@ local WeatherPresenter = require(UI.Parent:WaitForChild("World"):WaitForChild("W
 ScreenManager.Init()
 ScreenManager.Register("Inventory", require(UI.Screens.Inventory))
 ScreenManager.Register("Assembly", require(UI.Screens.Assembly))
+ScreenManager.Register("Fight", require(UI.Screens.Fight))
 ScreenManager.Register("Machines", require(UI.Screens.Machines))
 ScreenManager.Register("Collection", require(UI.Screens.Collection))
 ScreenManager.Register("Events", require(UI.Screens.Events))
@@ -48,6 +49,7 @@ GameData.Changed:Connect(function(what)
 	if what == "Inventory" or what == "Robots" or what == "Ready" then
 		ScreenManager.RefreshIfOpen("Inventory")
 		ScreenManager.RefreshIfOpen("Assembly")
+		ScreenManager.RefreshIfOpen("Fight") -- power and completeness follow the equipped parts
 	end
 	if what == "Collection" or what == "Ready" then
 		ScreenManager.RefreshIfOpen("Collection")
