@@ -194,6 +194,36 @@ function ConfigValidator.check(configs: any?): { string }
 	if not isFinite(K.JitterTolerance) or K.JitterTolerance < 0 or K.JitterTolerance >= K.SecurityFloor then
 		fail("Click: JitterTolerance must be >= 0 and below SecurityFloor")
 	end
+	local AC = K.AutoClick
+	if AC ~= nil then
+		if type(AC.Enabled) ~= "boolean" then
+			fail("Click.AutoClick: Enabled must be true or false")
+		end
+		if not isFinite(AC.IntervalSeconds) or AC.IntervalSeconds < K.SecurityCeiling then
+			fail("Click.AutoClick: IntervalSeconds must be >= SecurityCeiling (auto-click must be slower than manual)")
+		end
+		if not isFinite(AC.RewardMultiplier) or AC.RewardMultiplier < 0 or AC.RewardMultiplier > 1 then
+			fail("Click.AutoClick: RewardMultiplier must be between 0 and 1")
+		end
+		if not isFinite(AC.MaxSessionSeconds) or AC.MaxSessionSeconds < 60 then
+			fail("Click.AutoClick: MaxSessionSeconds must be >= 60")
+		end
+	end
+	local A = K.AutoScavenge
+	if type(A) ~= "table" or not isFinite(A.TickSeconds) or A.TickSeconds < 1 then
+		fail("Click.AutoScavenge: TickSeconds must be >= 1")
+	elseif A.Offline ~= nil then
+		local O = A.Offline
+		if type(O.Enabled) ~= "boolean" then
+			fail("Click.AutoScavenge.Offline: Enabled must be true or false")
+		end
+		if not isFinite(O.RateMultiplier) or O.RateMultiplier < 0 or O.RateMultiplier > 1 then
+			fail("Click.AutoScavenge.Offline: RateMultiplier must be between 0 and 1")
+		end
+		if not isFinite(O.MinSeconds) or O.MinSeconds < 0 or not isFinite(O.MaxSeconds) or O.MaxSeconds < O.MinSeconds then
+			fail("Click.AutoScavenge.Offline: need 0 <= MinSeconds <= MaxSeconds")
+		end
+	end
 
 	return problems
 end

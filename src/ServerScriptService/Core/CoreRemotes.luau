@@ -63,6 +63,13 @@ function CoreRemotes.profileView(s: any, player: any): any?
 		Click = {
 			Interval = s.clicks:GetEffectiveInterval(),
 			JitterTolerance = ClickConfig.JitterTolerance,
+			-- Accessibility auto-click (turn on with the AutoClick setting); nil if disabled in config.
+			AutoClick = if ClickConfig.AutoClick and ClickConfig.AutoClick.Enabled
+				then {
+					IntervalSeconds = ClickConfig.AutoClick.IntervalSeconds,
+					MaxSessionSeconds = ClickConfig.AutoClick.MaxSessionSeconds,
+				}
+				else nil,
 		},
 	}
 end

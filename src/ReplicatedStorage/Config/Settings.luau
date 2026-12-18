@@ -13,4 +13,7 @@ return {
 	MusicVolume = { Type = "number", Min = 0, Max = 1, Default = 0.5 },
 	ReducedMotion = { Type = "boolean", Default = false },
 	ShowClickNumbers = { Type = "boolean", Default = true },
+	-- Accessibility: the server clicks for the player (Config.Click.AutoClick). Saved, but each
+	-- session switches off after AutoClick.MaxSessionSeconds and must be turned on again.
+	AutoClick = { Type = "boolean", Default = false },
 }

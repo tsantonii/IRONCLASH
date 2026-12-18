@@ -11,7 +11,8 @@
 	      luck = clamp((1 + additive) * multipliers, 1, Config.Luck.MaxLuck)
 	  ModifierService.GetClick(player) -> { BaseScrap, Multiplier, CritChance, CritMultiplier }
 	  ModifierService.GetMutationChanceMultiplier(player) -> number
-	  ModifierService.GetAutoScavengePerTick(player) -> number (scrap per tick, before rounding)
+	  ModifierService.GetAutoScavengePerTick(player, permanentOnly?) -> number (scrap per tick, before rounding)
+	      permanentOnly = true leaves out timed boosts and event modifiers.
 	  ModifierService.RegisterSource(name, fn(player, kind) -> (add: number?, mult: number?))
 	      For game passes and other permanent bonuses (Person 4). fn must not yield.
 	      Results are clamped to Config.Inventory.ModifierLimits; errors are ignored and logged.
@@ -142,14 +143,20 @@ function Class.GetMutationChanceMultiplier(self: any, player: any): number
 	return if isFinite(m) and m > 0 then m else 1
 end
 
-function Class.GetAutoScavengePerTick(self: any, player: any): number
+-- permanentOnly: leave out timed boosts and event modifiers (used for offline earnings,
+-- so a boost or event active at join time can't multiply hours of absence).
+function Class.GetAutoScavengePerTick(self: any, player: any, permanentOnly: boolean?): number
 	local level = CoreUpgrades.level(self:_upgrades(player), "AutoScavenge")
 	if level == 0 then
 		return 0
 	end
-	local eventAdd, eventMult = self._deps.events:Aggregate("AutoScavenge")
+	local eventAdd, eventMult, boostAdd = 0, 1, 0
+	if permanentOnly ~= true then
+		eventAdd, eventMult = self._deps.events:Aggregate("AutoScavenge")
+		boostAdd = self._deps.boosts:Aggregate(player, "AutoScavenge")
+	end
 	local sourceAdd, sourceMult = self:_sourceTotals(player, "AutoScavenge")
-	local mult = (1 + self._deps.boosts:Aggregate(player, "AutoScavenge") + eventAdd + sourceAdd) * eventMult * sourceMult
+	local mult = (1 + boostAdd + eventAdd + sourceAdd) * eventMult * sourceMult
 	local perTick = level * CoreUpgrades.AutoScavenge.ScrapPerTickPerLevel * mult
 	return if isFinite(perTick) and perTick > 0 then perTick else 0
 end
@@ -171,8 +178,8 @@ end
 function ModifierService.GetMutationChanceMultiplier(player: Player)
 	return shared():GetMutationChanceMultiplier(player)
 end
-function ModifierService.GetAutoScavengePerTick(player: Player)
-	return shared():GetAutoScavengePerTick(player)
+function ModifierService.GetAutoScavengePerTick(player: Player, permanentOnly: boolean?)
+	return shared():GetAutoScavengePerTick(player, permanentOnly)
 end
 function ModifierService.RegisterSource(name: string, fn: (Player, string) -> (number?, number?))
 	shared():RegisterSource(name, fn)
