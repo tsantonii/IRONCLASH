@@ -117,6 +117,24 @@ Notes:
 - **Opening is blocked until the odds have loaded,** so a player always sees the odds before buying.
 - Core error codes are turned into player text in `GameData.ErrorText`.
 
+### Fight screen
+
+`UI/Screens/Fight.luau` (nav button **Fight**, key **G**, the Fights station and the arena's Fight Terminal) is the menu for Person 2's combat. It only calls `Shared.Combat.CombatNet` (contract §12) and draws what the server sends back; the server decides every fight, unlock and rating.
+
+| Tab | What it does | CombatNet calls |
+|---|---|---|
+| Campaign | The 30 opponents from `Config.CombatOpponents`, grouped by tier. Cleared levels show Rematch, the next one is highlighted, later ones are locked | `StartPve(level)` |
+| PvP | Division and rating, casual and ranked queues with a search timer, and challenges to other players in the server (single or best of three) | `JoinQueue`, `LeaveQueue`, `Challenge` |
+| Watch | Public fights on the server | `ListBattles`, `Spectate`, `StopSpectating` |
+| Setup | Robot name, fighting style and up to two abilities for the active robot | `RenameRobot`, `SetStyle`, `SetAbilities` |
+
+- The top card shows the active robot's power, or a warning if it is missing parts, with a button to the Robots screen.
+- Combat error codes are turned into player text in the screen's `errorText`.
+- If the combat modules aren't in the place, the screen says fights aren't available instead of erroring.
+- Reward amounts are not shown: Person 4 pays them.
+- The HUD (currencies, event bar, nav, FORGE) hides itself while Person 2's `CombatHUD` is on screen, for both fighting and watching.
+- Challenge invitations still use Person 2's own prompt in `CombatClient`.
+
 ### Rarity reveal rule
 
 `Reveal.Play(item)` shows **exactly** the item the server returned. The suspense step is the same neutral capsule shake for every outcome. There are no fake-outs and no "almost won" animations, so what is shown always matches the roll.
@@ -139,9 +157,12 @@ The Machines screen shows the odds `GetMachines()` returns. Its footnote promise
 ## World stations
 
 `tools/WorldBuilder.luau` builds `Workspace.IRONCLASH_World`:
-- **Workshop hub:** central collection display and 9 stations (Assembly, Storage, Capsules, Upgrades, Collection, Events, Tournaments, Trading, Showcase).
-- **Bridge** to the Arena.
-- **Arena:** ring, stands, 4 big screens, light rig, red and blue robot entrances.
+- **Workshop hub:** the champion robot on a pedestal under a lit canopy, walkways to the spawn and the arena gate, lamp posts, workshop crates and barrels, and 9 evenly spaced stations: Fights, Upgrades, Collection, Events, Trading, Showcase, Assembly, Storage, Capsules. Each station has a roof, lit edges and a bit of dressing.
+- **Bridge** to the Arena, with lamp posts.
+- **Arena:** ring with canvas, stands with seats and a robot crowd, an outer wall, 4 big screens, light rig, red and blue robot entrances, and a Fight Terminal at the entrance that opens the Fight screen.
+- **Backdrop:** factory buildings with lit windows around the edge of the map.
+- **Winter set** (Frostforge Festival): a festival tree with gifts and a smaller tree by the spawn, a tree at the arena entrance, two snow robots, candy canes along the walkway, light garlands between the lamp posts and over the arena gate, lights on the centre display, and snow on roofs and lamps.
+- **Halloween set:** pumpkins at the lamp posts and tombstones between stations.
 
 Station consoles have a ProximityPrompt. The prompt's `OpensScreen` attribute names the UI screen it opens; if there's no attribute, it shows "Coming soon".
 
@@ -170,7 +191,7 @@ Do this **after** PR #3 is merged into `main`, so the stations' screens and worl
 ## Not built yet (waiting on backends)
 
 These screens need data or remotes that no one has defined yet:
-- upgrades, tournaments, leaderboards, match results, PvP matchmaking
+- upgrades, tournaments, leaderboards
 - trading, the seasonal shop, social inspection of other players' robots
 
 The stations for them are already in the hub and say "Coming soon". Build each screen once its backend contract is in `SHARED_CONTRACTS.md`.

@@ -4,6 +4,12 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-18 · `world-fight-menu` · Fight menu and map polish:
+  - Fight screen (Campaign, PvP, Watch, Setup) on Person 2's `CombatNet`; nav button and G key, Fights station and arena Fight Terminal. The HUD hides while a fight is on screen.
+  - Map: robot no longer inside the centre pillar; stations evenly spaced with roofs and dressing; walkways, lamp posts and props; arena seats, crowd, outer wall and lit tunnel frames; factory backdrop. Tournaments station replaced by Fights.
+  - Winter set: real pine trees with ornaments and stars, gifts, snow robots, candy canes, light garlands, snow on roofs. Halloween items moved to the new layout.
+  - Tested in a private copy of main + combat: 326/326 unit tests, and a level-1 fight started from the menu, won and saved.
+
 - 2026-12-17 · `world-and-ui` · World, UI and live events:
   - WorldEventService: weather, global events and seasons; boosts go through Core's EventModifierService; `WorldState` attributes; unit tests.
   - Client UI: HUD, inventory, assembly, collection, machines with exact odds and tiered rarity reveal, events screen, settings, announcer. Runs on Person 1's CoreClient: real inventory, five-slot robots (loadouts), collection, machines with server odds.
