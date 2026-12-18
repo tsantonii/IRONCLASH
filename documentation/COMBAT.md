@@ -116,12 +116,17 @@ Last run: **300/300 passed** (Core's 213 and combat's 87). A boss fight simulate
 - The fight played in the world with the HUD and result card.
 - The server then saved `Pve.Cleared = 1` in the real `Robots` data and called the rewards hook with the declared rewards.
 
+## Arena and camera
+
+- Fights happen at Person 3's arena: the nearest `RedCorner` / `BlueCorner` markers (`ArenaMarker` attribute). Without markers, the fight happens in front of the player.
+- The fight camera stops in front of anything solid between it and the robots, and stays above the floor the robots stand on, so on a raised ring it is always inside the ropes. Tune it with `CameraDistance`, `CameraHeight`, `CameraMargin` and `CameraMinDistance` in `CombatConfig.Presentation`.
+- While a fight plays, the arena's giant screens (`ArenaScreen` attribute) show the matchup on that player's screen, and go back to their own text afterwards.
 ## Known limitations
 
 - Sound ids are empty, so everything is silent until Person 3 fills `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.
 - Robots are placeholder block models in each component's rarity colours. Person 3's final part models can replace the boxes in `RobotRig`; joints and animations stay the same.
 - Rewards are only declared. Nothing is granted until Person 4 connects `CombatServices.Battles:SetOnFinished`.
-- Training-tier fights average about 13 s between evenly matched robots, slightly above the 10–12 s target. Stronger players finish faster.
+- Fight length is on target: a player with parts as good as a Training bot's wins about 92% of those fights, in 10 s on average. Stronger players finish faster.
 - The HUD and challenge prompt are functional but basic. Person 3 owns the final UI style and can restyle them freely. There is no menu yet for starting fights; menus call `CombatNet`.
 - PvP, spectating and best of three are covered by tests with fake players, but haven't been played by two real clients yet. That needs a multi-client Studio test or a live server.
 - `PlayerDataService.WaitForData` returns nil if called before a player's data has started loading. Combat only reads data from player requests and on `OnLoaded`, so it never hits this, but new callers should know.

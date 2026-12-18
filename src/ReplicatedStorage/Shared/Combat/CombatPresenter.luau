@@ -167,6 +167,7 @@ function CombatPresenter.new(packet: any, options: any?)
 	end
 	self:_placeAt("A", self._startPos.A)
 	self:_placeAt("B", self._startPos.B)
+	self._cameraIgnore = ignore -- effects (with both robots) and player characters
 
 	-- The attack wind-ups we'll need to start early, in battle time.
 	self._windups = {}
@@ -214,6 +215,7 @@ function CombatPresenter.new(packet: any, options: any?)
 		self._camera.FieldOfView = 55
 	end
 	self._focus = nil -- side the camera leans toward (KO)
+	self:_showOnScreens()
 
 	if self.Playback:GetTime() <= 0 then
 		self:_intro()
@@ -224,6 +226,24 @@ function CombatPresenter.new(packet: any, options: any?)
 		self:_update(dt)
 	end))
 	return self
+end
+
+-- Person 3's arena screens (parts with attribute ArenaScreen) show this fight's matchup while it plays,
+-- on this client only. Destroy puts their text back unless something else changed it meanwhile.
+function CombatPresenter:_showOnScreens()
+	self._screens = {}
+	local a, b = self.Packet.Fighters.A, self.Packet.Fighters.B
+	local text = string.upper(string.format("%s\nVS\n%s", tostring(a.Name), tostring(b.Name)))
+	for _, inst in workspace:GetDescendants() do
+		if inst:IsA("BasePart") and inst:GetAttribute("ArenaScreen") ~= nil and (inst.Position - self.Centre).Magnitude < 150 then
+			local labelInst = inst:FindFirstChildWhichIsA("SurfaceGui")
+			local textLabel = labelInst and labelInst:FindFirstChildWhichIsA("TextLabel")
+			if textLabel then
+				table.insert(self._screens, { Label = textLabel, Old = textLabel.Text, New = text })
+				textLabel.Text = text
+			end
+		end
+	end
 end
 
 function CombatPresenter:_placeAt(side: string, position: Vector3)
@@ -388,11 +408,71 @@ function CombatPresenter:_updateCamera(dt: number)
 		target = target:Lerp(rig:GetChest(), 0.6)
 		distance *= 0.6
 	end
-	local desired = CFrame.lookAt(target + side * distance + Vector3.new(0, P.CameraHeight, 0), target)
+	local wanted = target + side * distance + Vector3.new(0, P.CameraHeight, 0)
+	local desired = CFrame.lookAt(self:_unblocked(target, wanted), target)
 	local current = self._cameraCFrame or desired
 	current = current:Lerp(desired, 1 - math.exp(-dt * 4))
 	self._cameraCFrame = current
 	camera.CFrame = current * CFrame.new(self.Effects:ShakeOffset(dt, P.MaxShake))
+end
+
+-- Where the camera can go: `wanted`, or just in front of the first solid thing between the fighters and
+-- it (ring ropes, walls, stands), so any arena works without hand-placed cameras. See-through parts
+-- (markers, glass) are skipped.
+-- It also keeps the camera above the floor the robots stand on, so on a raised ring it stays inside the
+-- ropes instead of looking through them from outside.
+local function solidHit(origin: Vector3, direction: Vector3, ignoreList: { Instance }): RaycastResult?
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = table.clone(ignoreList)
+	for _ = 1, 6 do
+		params.FilterDescendantsInstances = ignore
+		local hit = workspace:Raycast(origin, direction, params)
+		if hit == nil or hit.Instance.Transparency < 0.9 then
+			return hit
+		end
+		table.insert(ignore, hit.Instance)
+	end
+	return nil
+end
+
+function CombatPresenter:_unblocked(target: Vector3, wanted: Vector3): Vector3
+	local ignore = self._cameraIgnore or {}
+	local offset = wanted - target
+	local length = offset.Magnitude
+	if length < 0.01 then
+		return wanted
+	end
+	local dir = offset.Unit
+	local minReach = math.min(P.CameraMinDistance or 6, length)
+	local margin = P.CameraMargin or 1.5
+	local reach = length
+	local hit = solidHit(target, offset, ignore)
+	if hit then
+		reach = math.max(hit.Distance - margin, minReach)
+	end
+	-- Over the robots' floor? (Binary search for the furthest point that is.)
+	local floorY = self.Centre and self.Centre.Y
+	if floorY then
+		local function overFloor(d: number): boolean
+			local p = target + dir * d
+			local down = solidHit(p, Vector3.new(0, -(p.Y - floorY) - 4, 0), ignore)
+			return down ~= nil and math.abs(down.Position.Y - floorY) < 1
+		end
+		if not overFloor(reach) then
+			local lo, hi = minReach, reach
+			for _ = 1, 8 do
+				local mid = (lo + hi) / 2
+				if overFloor(mid) then
+					lo = mid
+				else
+					hi = mid
+				end
+			end
+			reach = math.max(lo - margin * 2, minReach)
+		end
+	end
+	return target + dir * reach
 end
 
 function CombatPresenter:_slowMotion(realSeconds: number)
@@ -730,6 +810,12 @@ function CombatPresenter:Destroy()
 	for _, side in { "A", "B" } do
 		self:_clearAuras(side)
 		self.Rigs[side]:Destroy()
+	end
+	-- Give the arena screens back.
+	for _, screen in self._screens or {} do
+		if screen.Label.Parent and screen.Label.Text == screen.New then
+			screen.Label.Text = screen.Old
+		end
 	end
 	self.Effects:Destroy()
 	self.HUD:Destroy()

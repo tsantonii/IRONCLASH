@@ -121,9 +121,12 @@ function CombatHUD.new(parent: Instance?)
 		self._panels[side] = { Name = name, Sub = sub, Health = health, HealthText = healthText, Energy = energy, Slots = slots }
 	end
 
-	local centre = frame(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 40), Size = UDim2.fromOffset(120, 64), BackgroundColor3 = Color3.fromRGB(15, 15, 20), BackgroundTransparency = 0.25 })
+	local centre = frame(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 40), Size = UDim2.fromOffset(120, 64), BackgroundColor3 = Color3.fromRGB(15, 15, 20), BackgroundTransparency = 0.05 })
 	corner(centre, 8)
 	self._timer = label(centre, { Size = UDim2.new(1, 0, 0, 38), Position = UDim2.fromOffset(0, 4), Font = Enum.Font.GothamBlack, Text = "0:00" })
+	local timerStroke = Instance.new("UIStroke") -- readable over bright arena signs
+	timerStroke.Thickness = 2
+	timerStroke.Parent = self._timer
 	self._pips = {}
 	for i = 1, 3 do
 		local pip = frame(centre, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, (i - 2) * 22, 0, 46), Size = UDim2.fromOffset(14, 10), BackgroundColor3 = Color3.fromRGB(70, 70, 80), Visible = false })
