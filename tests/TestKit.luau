@@ -104,6 +104,7 @@ function TestKit.new(opts)
 		definitions = opts.definitions or Definitions,
 		pools = opts.pools,
 		clickConfig = opts.clickConfig,
+		testerGrants = opts.testerGrants,
 	})
 	return self
 end

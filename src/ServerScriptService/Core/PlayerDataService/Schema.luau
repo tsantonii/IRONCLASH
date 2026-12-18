@@ -91,6 +91,7 @@ function Schema.default(now: number): { [string]: any }
 		Entitlements = {},
 		Audit = {
 			Admin = {}, -- list of { At, Action, Note, Ok, Detail }, newest last, capped by AdminService
+			TesterGrants = {}, -- [grant Key] = true once paid (AdminService.ApplyTesterGrants)
 		},
 	}
 end

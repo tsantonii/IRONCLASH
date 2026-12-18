@@ -4,6 +4,8 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-18 · `core-systems` · Tester grants: `Core/TesterGrants` (server-only) lists one-time currency gifts by UserId, paid when the tester's data loads, audited, and marked in `Audit.TesterGrants` so each is paid once per account. First entry: 5,000 Scrap for Person 1's test account. Remove entries before launch if unwanted.
+
 - 2026-12-18 · `core-systems` · Saved "tutorial done" flag: `Settings.TutorialDone` (default false), `CoreClient.SetTutorialDone()` and `CoreClient.IsTutorialDone()`, so the tutorial never repeats after a player finishes or skips it. No schema change. SHARED_CONTRACTS v0.8.
 
 - 2026-12-18 · `core-systems` · Part condition, upgrades, salvage/sell, discovery rewards, deleting presets:

@@ -52,6 +52,7 @@ export type BuildDeps = {
 	isPlayer: (any) -> boolean,
 	getRemote: (name: string) -> any,
 	definitions: { [string]: any },
+	testerGrants: { [number]: { any } }?, -- by UserId; Core.TesterGrants in the game
 	pools: { [string]: any }?,
 	clickConfig: any?,
 }
@@ -147,6 +148,10 @@ function CoreRoot.build(deps: BuildDeps)
 		s.loadouts:Repair(player)
 		s.inventory:ValidateAll(player)
 		s.auto:GrantOffline(player)
+		local grants = deps.testerGrants and deps.testerGrants[player.UserId]
+		if grants then
+			s.admin:ApplyTesterGrants(player, grants)
+		end
 	end)
 	return s
 end
@@ -207,6 +212,7 @@ function CoreRoot.get()
 			end,
 			getRemote = Net.server,
 			definitions = Net.Definitions,
+			testerGrants = require(script.Parent.TesterGrants),
 		})
 	end
 	return shared
