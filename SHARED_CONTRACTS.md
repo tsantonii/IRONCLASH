@@ -311,7 +311,7 @@ PartMath.upgradeCost(rarity, level): number?   -- nil at max level
 PartMath.upgradeSpent(rarity, level) / salvageValue(component) / sellValue(component) / discoveryReward(rarity)
 ```
 
-**No money loops.** `ConfigValidator` refuses to start Core if the average roll of a Scrap or Credits machine, at maximum luck and mutation chance, recycles for 60% or more of its cost in the same currency. It also refuses if a Scrap→Credits→Scrap round trip returns 50% or more. Shipped: Scrap Heap salvage ≈ 25%, Foundry sell ≈ 55%, round trip ≈ 20%. Changing a value that trips this fails loudly at startup.
+**No money loops.** `ConfigValidator` refuses to start Core if the average roll of a Scrap or Credits machine, at maximum luck and mutation chance, recycles for 60% or more of its cost in the same currency. It also refuses if a Scrap→Credits→Scrap round trip returns 50% or more. Shipped (measured): Scrap Heap salvage ≈ 24%, Foundry sell ≈ 55%, round trip ≈ 20%. Changing a value that trips this fails loudly at startup.
 
 Salvaging and selling skip nothing: a locked, equipped or unowned part in the batch fails the whole request with that error. The UI should leave those out and confirm before destroying Mythic-or-better or serialized parts.
 
