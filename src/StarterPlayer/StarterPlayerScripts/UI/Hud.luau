@@ -31,6 +31,7 @@ local nav: Frame
 local NAV = {
 	{ Screen = "Inventory", Text = "Inventory", Icon = "▦", Key = Enum.KeyCode.I },
 	{ Screen = "Assembly", Text = "Robots", Icon = "🤖", Key = Enum.KeyCode.R },
+	{ Screen = "Fight", Text = "Fight", Icon = "🥊", Key = Enum.KeyCode.G },
 	{ Screen = "Machines", Text = "Machines", Icon = "⚙", Key = Enum.KeyCode.M },
 	{ Screen = "Collection", Text = "Collection", Icon = "★", Key = Enum.KeyCode.C },
 	{ Screen = "Events", Text = "Events", Icon = "⚡", Key = Enum.KeyCode.E },
@@ -261,7 +262,7 @@ local function buildNav()
 
 	-- Keyboard shortcuts.
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed then
+		if processed or not gui.Enabled then
 			return
 		end
 		for _, entry in NAV do
@@ -299,6 +300,24 @@ function Hud.Init()
 		end
 	end)
 	WorldState.Changed:Connect(refreshStatus)
+
+	-- Step aside while a fight is on screen: Person 2's combat HUD ("CombatHUD") uses the same
+	-- corners, and the FORGE button would sit over the ring. Covers fighting and spectating.
+	local playerGui = gui.Parent :: Instance
+	local function syncCombat()
+		gui.Enabled = playerGui:FindFirstChild("CombatHUD") == nil
+	end
+	playerGui.ChildAdded:Connect(function(child)
+		if child.Name == "CombatHUD" then
+			syncCombat()
+		end
+	end)
+	playerGui.ChildRemoved:Connect(function(child)
+		if child.Name == "CombatHUD" then
+			syncCombat()
+		end
+	end)
+	syncCombat()
 
 	task.spawn(function()
 		while true do
