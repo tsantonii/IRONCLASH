@@ -1,0 +1,310 @@
+--!strict
+--[[
+	GameData (client adapter)
+	Owner: Person 3 (World, UI and Events)
+
+	The ONLY place UI reads player data from and sends requests through.
+	It wraps Person 1's CoreClient (SHARED_CONTRACTS.md section 9) and turns
+	Core's data into the shapes the screens draw. Nothing here decides an
+	outcome: every request is sent to the server, and the UI shows what the
+	server sends back.
+
+	Mapping to Core:
+	  slots        Config.Components.Categories (five)
+	  items        profile.Components (each copy has its own Rarity, Stats, Mutation, Variant)
+	  robots       profile.Loadouts.List (a robot = a saved loadout; names and fighting
+	               style are Person 2's, so robots are shown as "Robot 1", "Robot 2", ...)
+	  discovered   profile.Collection.Discovered
+	  machines     Config.LootPools (enabled pools); odds from CoreClient.GetOdds
+	  robot stats  not shown: combat (Person 2) computes them. The UI lists the
+	               equipped parts' own stats instead.
+
+	GameData.Start() must be called once (UIMain does it).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local CoreClient = require(ReplicatedStorage.Shared.CoreClient)
+local Components = require(ReplicatedStorage.Config.Components)
+local LootPools = require(ReplicatedStorage.Config.LootPools)
+local Currencies = require(ReplicatedStorage.Config.Currencies)
+
+local GameData = {}
+
+local changed = Instance.new("BindableEvent")
+-- what: "Currencies" | "Inventory" | "Robots" | "Collection" | "Ready"
+GameData.Changed = changed.Event
+-- Fired with Core's ClickResult { Scrap, Crit, Combo, Auto, ... } once the server has paid a click.
+GameData.ClickConfirmed = CoreClient.ClickConfirmed
+
+export type Definition = { Id: string, DisplayName: string, Slot: string, ModelRef: string? }
+export type Item = {
+	Uid: string,
+	DefinitionId: string,
+	DisplayName: string,
+	Slot: string,
+	Rarity: string,
+	Stats: { [string]: number },
+	Mutation: string, -- "None" or a Config.Mutations id
+	Variant: string, -- a definition variant id, e.g. "Standard"
+	Look: string?, -- the style the UI highlights: the mutation if any, else a non-standard variant
+	Serial: number?,
+	EditionCap: number?,
+	Locked: boolean,
+	AcquiredAt: number,
+}
+export type Robot = { Id: number, Name: string, Parts: { [string]: string }, Active: boolean }
+export type Machine = {
+	Id: string,
+	DisplayName: string,
+	Price: { Currency: string, Amount: number },
+	PaidRandom: boolean,
+}
+export type OddsRow = { DefinitionId: string, Rarity: string, Percent: number }
+export type Odds = { Luck: number, Items: { OddsRow }, Pity: { { Rarity: string, Threshold: number } }? }
+
+-- Player-facing text for Core's error codes (SHARED_CONTRACTS.md sections 6 and 7).
+local ERRORS = {
+	insufficient = "Not enough %s",
+	full = "Inventory full",
+	restricted = "Not available for your account",
+	machine_locked = "Locked",
+	disabled = "Closed right now",
+	sold_out = "Sold out",
+	not_loaded = "Still loading, try again",
+	network = "Couldn't reach the server",
+	max_loadouts = "No free robot slots",
+	not_owned = "You don't own that part",
+	invalid_component = "That part can't be used",
+}
+
+function GameData.ErrorText(err: string?, currency: string?): string
+	local template = err and ERRORS[err] or "Something went wrong"
+	local name = currency and Currencies[currency] and Currencies[currency].DisplayName or currency or ""
+	return (string.format(template, name))
+end
+
+----------------------------------------------------------------------
+-- Reads
+----------------------------------------------------------------------
+
+local DEFINITIONS: { [string]: Definition } = {}
+for id, d in Components.Definitions do
+	DEFINITIONS[id] = { Id = id, DisplayName = d.DisplayName, Slot = d.Category, ModelRef = d.ModelRef }
+end
+
+function GameData.IsReady(): boolean
+	return CoreClient.GetProfile() ~= nil
+end
+
+function GameData.GetSlots(): { string }
+	return Components.Categories
+end
+
+function GameData.GetDefinition(id: string): Definition?
+	return DEFINITIONS[id]
+end
+
+function GameData.GetDefinitions(): { [string]: Definition }
+	return DEFINITIONS
+end
+
+local function toItem(c: any): Item?
+	local def = DEFINITIONS[c.DefinitionId]
+	if not def then
+		return nil
+	end
+	local mutation = if type(c.Mutation) == "string" then c.Mutation else "None"
+	local variant = if type(c.Variant) == "string" then c.Variant else "Standard"
+	return {
+		Uid = c.Uid,
+		DefinitionId = c.DefinitionId,
+		DisplayName = def.DisplayName,
+		Slot = def.Slot,
+		Rarity = c.Rarity,
+		Stats = c.Stats or {},
+		Mutation = mutation,
+		Variant = variant,
+		Look = if mutation ~= "None" then mutation elseif variant ~= "Standard" then variant else nil,
+		Serial = c.Serial,
+		EditionCap = c.EditionCap,
+		Locked = c.Locked == true,
+		AcquiredAt = c.AcquiredAt or 0,
+	}
+end
+GameData.ToItem = toItem
+
+function GameData.GetInventory(): { [string]: Item }
+	local profile = CoreClient.GetProfile()
+	local items = {}
+	if profile then
+		for uid, c in profile.Components do
+			local item = toItem(c)
+			if item then
+				items[uid] = item
+			end
+		end
+	end
+	return items
+end
+
+function GameData.GetCapacity(): (number, number)
+	local profile = CoreClient.GetProfile()
+	if not profile then
+		return 0, 0
+	end
+	local n = 0
+	for _ in profile.Components do
+		n += 1
+	end
+	return n, profile.Capacity or 0
+end
+
+function GameData.GetRobots(): { Robot }
+	local profile = CoreClient.GetProfile()
+	local robots = {}
+	if profile and profile.Loadouts then
+		for i, loadout in profile.Loadouts.List do
+			table.insert(robots, {
+				Id = i,
+				Name = "Robot " .. i,
+				Parts = loadout.Slots or {},
+				Active = profile.Loadouts.Active == i,
+			})
+		end
+	end
+	return robots
+end
+
+function GameData.GetMaxRobots(): number
+	local profile = CoreClient.GetProfile()
+	return profile and profile.MaxLoadouts or 0
+end
+
+function GameData.GetCurrencies(): { [string]: number }
+	local profile = CoreClient.GetProfile()
+	return profile and profile.Currencies or { Scrap = 0, Credits = 0, Cores = 0 }
+end
+
+-- Definition ids the player has ever owned, with the best rarity found.
+function GameData.GetDiscovered(): { [string]: { Count: number, Rarities: { [string]: boolean } } }
+	local profile = CoreClient.GetProfile()
+	return profile and profile.Collection and profile.Collection.Discovered or {}
+end
+
+function GameData.IsEquipped(uid: string): boolean
+	for _, robot in GameData.GetRobots() do
+		for _, partUid in robot.Parts do
+			if partUid == uid then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local CURRENCY_ORDER = { Scrap = 1, Credits = 2, Cores = 3, EventTokens = 4 }
+
+function GameData.GetMachines(): { Machine }
+	local machines = {}
+	for id, pool in LootPools do
+		if type(pool) == "table" and pool.Enabled and pool.Cost then
+			table.insert(machines, {
+				Id = id,
+				DisplayName = pool.DisplayName,
+				Price = { Currency = pool.Cost.Currency, Amount = pool.Cost.Amount },
+				PaidRandom = pool.PaidRandom == true,
+			})
+		end
+	end
+	table.sort(machines, function(a, b)
+		local ca, cb = CURRENCY_ORDER[a.Price.Currency] or 99, CURRENCY_ORDER[b.Price.Currency] or 99
+		if ca ~= cb then
+			return ca < cb
+		end
+		return a.Price.Amount < b.Price.Amount
+	end)
+	return machines
+end
+
+-- Yields. The server's odds for this player right now (luck included); exactly what the next open uses.
+function GameData.GetOdds(machineId: string): Odds?
+	local reply = CoreClient.GetOdds(machineId)
+	if not reply.ok or type(reply.Odds) ~= "table" then
+		return nil
+	end
+	local rows = table.clone(reply.Odds.Items or {})
+	return { Luck = reply.Odds.Luck or 1, Items = rows, Pity = reply.Odds.Pity }
+end
+
+----------------------------------------------------------------------
+-- Requests (intent only; the server decides the outcome)
+----------------------------------------------------------------------
+
+function GameData.RequestClick(): boolean
+	return CoreClient.Click()
+end
+
+-- Yields. Returns ok, err.
+function GameData.RequestEquip(robotId: number, uid: string): (boolean, string?)
+	local reply = CoreClient.Equip(robotId, uid)
+	return reply.ok == true, reply.err
+end
+
+function GameData.RequestUnequip(robotId: number, slot: string): (boolean, string?)
+	local reply = CoreClient.Unequip(robotId, slot)
+	return reply.ok == true, reply.err
+end
+
+function GameData.RequestSetActiveRobot(robotId: number): (boolean, string?)
+	local reply = CoreClient.SetActiveLoadout(robotId)
+	return reply.ok == true, reply.err
+end
+
+function GameData.RequestNewRobot(): (boolean, string?)
+	local reply = CoreClient.CreateLoadout()
+	return reply.ok == true, reply.err
+end
+
+-- Yields until the server answers. On success returns the component the server ACTUALLY granted.
+function GameData.RequestOpenMachine(machineId: string): (boolean, Item?, string?, boolean?)
+	local reply = CoreClient.OpenMachine(machineId)
+	if not reply.ok then
+		return false, nil, reply.err, nil
+	end
+	return true, toItem(reply.Component), nil, reply.IsNewDiscovery == true
+end
+
+----------------------------------------------------------------------
+
+local started = false
+function GameData.Start()
+	if started then
+		return
+	end
+	started = true
+	CoreClient.Ready:Connect(function()
+		changed:Fire("Ready")
+		changed:Fire("Currencies")
+		changed:Fire("Inventory")
+		changed:Fire("Robots")
+	end)
+	CoreClient.ClickConfirmed:Connect(function()
+		changed:Fire("Currencies")
+	end)
+	CoreClient.InventoryChanged:Connect(function()
+		changed:Fire("Inventory")
+	end)
+	CoreClient.DataChanged:Connect(function(area)
+		if area == "Currencies" then
+			changed:Fire("Currencies")
+		elseif area == "Loadouts" then
+			changed:Fire("Robots")
+		elseif area == "Collection" then
+			changed:Fire("Collection")
+		end
+	end)
+	CoreClient.Start()
+end
+
+return GameData

@@ -1,0 +1,137 @@
+--!strict
+--[[
+	Config.World.GlobalEvents
+	Owner: Person 3 (World, UI and Events)
+
+	Random global events that start automatically on each server.
+	`Modifiers` only DECLARE the boost; the backend owners apply it
+	(SHARED_CONTRACTS.md 9). All numbers are placeholders for balancing.
+]]
+
+export type EventDef = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	Weight: number, -- relative chance when an event is rolled (0 = manual/scheduled only)
+	Duration: number, -- seconds
+	Cooldown: number, -- seconds after it ends before it can be picked again
+	-- Core event modifiers (SHARED_CONTRACTS.md section 8): Kind is one of Config.Inventory.ModifierKinds
+	-- (Luck, ClickScrap, MutationChance, AutoScavenge), Mode "Add" or "Multiply", Value within
+	-- Config.Inventory.ModifierLimits. WorldEventService pushes them into EventModifierService.
+	Modifiers: { { Kind: string, Mode: string, Value: number } },
+	Accent: Color3,
+	Icon: string, -- short glyph shown on the event chip
+}
+
+local GlobalEvents = {}
+
+GlobalEvents.CheckInterval = 60 -- seconds between rolls
+GlobalEvents.StartChance = 0.12 -- chance per roll that an event starts (when allowed)
+GlobalEvents.MinGap = 10 * 60 -- minimum seconds between event starts
+GlobalEvents.MaxConcurrent = 2
+GlobalEvents.HistorySize = 10
+
+GlobalEvents.List = {
+	{
+		Id = "LuckyHour",
+		DisplayName = "Lucky Hour",
+		Description = "2x luck on every discovery.",
+		Weight = 4,
+		Duration = 30 * 60,
+		Cooldown = 90 * 60,
+		Modifiers = { { Kind = "Luck", Mode = "Multiply", Value = 2 } },
+		Accent = Color3.fromRGB(60, 220, 120),
+		Icon = "🍀",
+	},
+	{
+		Id = "GoldenRush",
+		DisplayName = "Golden Rush",
+		Description = "Auto-scavenging finds 2x scrap.",
+		Weight = 3,
+		Duration = 15 * 60,
+		Cooldown = 60 * 60,
+		Modifiers = { { Kind = "AutoScavenge", Mode = "Multiply", Value = 2 } },
+		Accent = Color3.fromRGB(255, 200, 40),
+		Icon = "💰",
+	},
+	{
+		Id = "ScrapFrenzy",
+		DisplayName = "Scrap Frenzy",
+		Description = "2x scrap from clicking and auto-scavenging.",
+		Weight = 4,
+		Duration = 20 * 60,
+		Cooldown = 60 * 60,
+		Modifiers = { { Kind = "ClickScrap", Mode = "Multiply", Value = 2 }, { Kind = "AutoScavenge", Mode = "Multiply", Value = 2 } },
+		Accent = Color3.fromRGB(255, 128, 32),
+		Icon = "⚙",
+	},
+	{
+		Id = "LegendaryHour",
+		DisplayName = "Legendary Hour",
+		Description = "+1 luck: rare components are much more likely.",
+		Weight = 2,
+		Duration = 20 * 60,
+		Cooldown = 2 * 60 * 60,
+		Modifiers = { { Kind = "Luck", Mode = "Add", Value = 1 } },
+		Accent = Color3.fromRGB(255, 190, 30),
+		Icon = "★",
+	},
+	{
+		Id = "OverdriveStorm",
+		DisplayName = "Overdrive Storm",
+		Description = "1.5x click scrap and 1.5x mutation chance.",
+		Weight = 2,
+		Duration = 15 * 60,
+		Cooldown = 90 * 60,
+		Modifiers = { { Kind = "ClickScrap", Mode = "Multiply", Value = 1.5 }, { Kind = "MutationChance", Mode = "Multiply", Value = 1.5 } },
+		Accent = Color3.fromRGB(80, 200, 255),
+		Icon = "⚡",
+	},
+	{
+		Id = "NuclearSurge",
+		DisplayName = "Nuclear Surge",
+		Description = "Mutations are 3x more likely.",
+		Weight = 2,
+		Duration = 15 * 60,
+		Cooldown = 90 * 60,
+		Modifiers = { { Kind = "MutationChance", Mode = "Multiply", Value = 3 } },
+		Accent = Color3.fromRGB(140, 255, 60),
+		Icon = "☢️",
+	},
+	{
+		Id = "CelestialAlignment",
+		DisplayName = "Celestial Alignment",
+		Description = "A rare alignment: 3x luck on every discovery.",
+		Weight = 0.5,
+		Duration = 10 * 60,
+		Cooldown = 6 * 60 * 60,
+		Modifiers = { { Kind = "Luck", Mode = "Multiply", Value = 3 } },
+		Accent = Color3.fromRGB(140, 200, 255),
+		Icon = "🌌",
+	},
+	-- Critical Chaos is switched off: Core has no crit-chance event modifier yet, so it
+	-- would show players a boost that does nothing. Re-enable once Core (Person 1) or
+	-- combat (Person 2) offers one.
+	-- {
+	-- 	Id = "CriticalChaos",
+	-- 	DisplayName = "Critical Chaos",
+	-- 	Description = "Robots land critical hits more often.",
+	-- 	Weight = 2,
+	-- 	Duration = 15 * 60,
+	-- 	Cooldown = 90 * 60,
+	-- 	Modifiers = {},
+	-- 	Accent = Color3.fromRGB(235, 50, 60),
+	-- 	Icon = "💥",
+	-- },
+} :: { EventDef }
+
+function GlobalEvents.Get(id: string): EventDef?
+	for _, def in GlobalEvents.List do
+		if def.Id == id then
+			return def
+		end
+	end
+	return nil
+end
+
+return GlobalEvents
