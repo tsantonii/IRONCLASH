@@ -4,8 +4,9 @@
 	Owner: Person 1 (Core). Server-only. Not called directly by other areas:
 	use InventoryService.GrantSpecific / MachineService.OpenMachine.
 
-	Builds a new ComponentInstance (see SHARED_CONTRACTS.md section 2.2):
-	rolls quality and stats, mutation and variant, assigns a unique Uid.
+	Builds a new ComponentInstance (see SHARED_CONTRACTS.md section 2.3):
+	rolls quality and stats, condition (1..100), mutation and variant, assigns a unique Uid.
+	New parts start at upgrade Level 0, so Stats == RolledStats.
 	Every result is checked with Shared.ComponentValidator before it is returned,
 	so a Config mistake fails loudly instead of creating impossible items.
 
@@ -17,8 +18,11 @@
 	      Luck: number?,                      -- affects mutation chance only
 	      MutationChanceMultiplier: number?,  -- from ModifierService
 	      Mutation: string?,                  -- force a mutation (rewards); validated
+	      Condition: number?,                 -- force a condition 1..100 (rewards); validated
 	      Serial: number?,                    -- from SerialService
 	  }
+
+	Factory.rollCondition(rng) -> number   whole number 1..100, middle values most likely
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,8 +31,10 @@ local Components = require(Config.Components)
 local Rarities = require(Config.Rarities)
 local Mutations = require(Config.Mutations)
 local LuckConfig = require(Config.Luck)
+local PartEconomy = require(Config.PartEconomy)
 local Probability = require(ReplicatedStorage.Shared.Probability)
 local ComponentValidator = require(ReplicatedStorage.Shared.ComponentValidator)
+local PartMath = require(ReplicatedStorage.Shared.PartMath)
 
 local Factory = {}
 Factory.__index = Factory
@@ -39,14 +45,22 @@ export type Deps = {
 	now: () -> number,
 }
 
-local SCALE = 10 ^ Components.STAT_DECIMALS
-
-local function round(x: number): number
-	return math.floor(x * SCALE + 0.5) / SCALE
-end
+local round = PartMath.round
 
 function Factory.new(deps: Deps)
 	return setmetatable({ _deps = deps }, Factory)
+end
+
+-- Average of RollSamples uniform rolls, mapped to Min..Max: the ends are rare finds.
+function Factory.rollCondition(rng: Random): number
+	local C = PartEconomy.Condition
+	local samples = math.max(1, math.floor(C.RollSamples))
+	local sum = 0
+	for _ = 1, samples do
+		sum += rng:NextNumber()
+	end
+	local u = sum / samples
+	return math.clamp(C.Min + math.floor(u * (C.Max - C.Min + 1)), C.Min, C.Max)
 end
 
 -- Chance that a new component is mutated.
@@ -81,16 +95,28 @@ function Factory.Create(self: any, definitionId: string, rarity: string, opts: a
 
 	local mutation = self:_rollMutation(opts)
 	local rarityMult = Rarities.Tiers[rarity].StatMultiplier
+	local condition: number
+	if opts.Condition ~= nil then
+		local C = PartEconomy.Condition
+		assert(
+			type(opts.Condition) == "number" and opts.Condition == math.floor(opts.Condition) and opts.Condition >= C.Min and opts.Condition <= C.Max,
+			`ComponentFactory: bad condition {tostring(opts.Condition)}`
+		)
+		condition = opts.Condition
+	else
+		condition = Factory.rollCondition(rng)
+	end
+	local conditionMult = PartMath.conditionMultiplier(condition)
 
-	local stats = {}
+	local rolled = {}
 	local qualitySum, statCount = 0, 0
 	for _, stat in Components.CategoryStats[definition.Category] do
 		local range = definition.BaseStats[stat]
 		local q = rng:NextNumber()
 		qualitySum += q
 		statCount += 1
-		local raw = (range[1] + (range[2] - range[1]) * q) * rarityMult * Mutations.multiplierFor(mutation, stat)
-		stats[stat] = round(raw)
+		local raw = (range[1] + (range[2] - range[1]) * q) * rarityMult * Mutations.multiplierFor(mutation, stat) * conditionMult
+		rolled[stat] = round(raw)
 	end
 
 	local variantWeights, variantIds = {}, {}
@@ -105,7 +131,10 @@ function Factory.Create(self: any, definitionId: string, rarity: string, opts: a
 		DefinitionId = definitionId,
 		Category = definition.Category,
 		Rarity = rarity,
-		Stats = stats,
+		Stats = table.clone(rolled), -- level 0: no upgrade bonus yet
+		RolledStats = rolled,
+		Condition = condition,
+		Level = 0,
 		Quality = math.floor(qualitySum / statCount * 1000 + 0.5) / 1000,
 		Mutation = mutation,
 		Variant = variant,

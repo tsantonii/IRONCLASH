@@ -32,6 +32,14 @@
 	  CoreClient.Equip(loadoutIndex, uid)  CoreClient.Unequip(loadoutIndex, category)
 	  CoreClient.SetActiveLoadout(index)  CoreClient.CreateLoadout()
 	  CoreClient.SetLocked(uid, locked)  CoreClient.SetSetting(id, value)
+	  CoreClient.DeleteLoadout(index)                 -> { ok, err? }  ("last_loadout" for the only preset)
+	  CoreClient.UpgradeComponent(uid)                -> { ok, Component?, err? }
+	  CoreClient.SalvageComponents({ uid, ... })      -> { ok, Scrap?, Count?, err? }
+	  CoreClient.SellComponents({ uid, ... })         -> { ok, Credits?, Count?, err? }
+	      Up to Config.PartEconomy.Value.MaxBatch parts per call; locked or equipped parts
+	      make the whole request fail, so filter them out first.
+	  Prices and stat previews: require ReplicatedStorage.Shared.PartMath (upgradeCost,
+	  salvageValue, sellValue, conditionLabel, discoveryReward). They are the server's numbers.
 
 	  Updates:
 	  CoreClient.DataChanged: Signal(area, snapshot)
@@ -108,6 +116,18 @@ function CoreClient.SetActiveLoadout(index: number)
 end
 function CoreClient.CreateLoadout()
 	return invoke("Core_CreateLoadout")
+end
+function CoreClient.DeleteLoadout(index: number)
+	return invoke("Core_DeleteLoadout", index)
+end
+function CoreClient.UpgradeComponent(uid: string)
+	return invoke("Core_UpgradeComponent", uid)
+end
+function CoreClient.SalvageComponents(uids: { string })
+	return invoke("Core_SalvageComponents", uids)
+end
+function CoreClient.SellComponents(uids: { string })
+	return invoke("Core_SellComponents", uids)
 end
 function CoreClient.SetLocked(uid: string, locked: boolean)
 	return invoke("Core_SetComponentLocked", uid, locked)

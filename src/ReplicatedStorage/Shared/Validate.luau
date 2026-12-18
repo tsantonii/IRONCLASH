@@ -7,7 +7,9 @@
 	ReplicatedStorage.Remotes.Definitions. Pure logic, safe on client and server.
 
 	Arg spec fields:
-	  Type      "integer" | "number" | "string" | "boolean" | "enum" | "primitive"
+	  Type      "integer" | "number" | "string" | "boolean" | "enum" | "primitive" | "list"
+	  Of        (list) spec every item must pass
+	  MaxItems  (list) most items allowed (default 50). Lists must be plain arrays 1..n, not empty.
 	  Min, Max  numeric range (integer/number), inclusive
 	  MaxLength string byte length limit (default 64)
 	  Values    list of allowed strings (enum)
@@ -25,6 +27,8 @@ export type ArgSpec = {
 	MaxLength: number?,
 	Values: { string }?,
 	Optional: boolean?,
+	Of: any?,
+	MaxItems: number?,
 }
 
 local Validate = {}
@@ -90,6 +94,36 @@ function Validate.value(spec: ArgSpec, value: any): (boolean, string?)
 			return Validate.value({ Type = "string", MaxLength = spec.MaxLength }, value)
 		end
 		return false, "not a primitive"
+	elseif kind == "list" then
+		if type(value) ~= "table" or getmetatable(value) ~= nil then
+			return false, "not a list"
+		end
+		local count = 0
+		for key in value do
+			if type(key) ~= "number" then
+				return false, "not a list"
+			end
+			count += 1
+		end
+		if count == 0 then
+			return false, "empty list"
+		end
+		if count ~= #value then
+			return false, "not a list"
+		end
+		if count > (spec.MaxItems or 50) then
+			return false, "too many items"
+		end
+		if spec.Of == nil or spec.Of.Type == "list" then
+			return false, "bad list spec"
+		end
+		for i = 1, count do
+			local ok, reason = Validate.value(spec.Of, value[i])
+			if not ok then
+				return false, `item {i}: {reason}`
+			end
+		end
+		return true
 	end
 	return false, `unknown spec type {tostring(kind)}`
 end

@@ -43,6 +43,13 @@ end
   ```
   Keep your `PlayerRemoving` call too as a fallback; `_finish` ignores a battle that is already finished.
 - Text filtering waits on a web call: filter names **before** calling `Update`, never inside `fn`.
+- Presets can be deleted (v0.7). Your `Robots` area is keyed by loadout index, so re-key it when one goes:
+  ```lua
+  LoadoutService.OnLoadoutDeleted(function(player, deleted)
+  	-- one non-yielding Update on "Robots": drop key tostring(deleted), move every key k > deleted to k - 1
+  end)
+  ```
+- `Stats` already include condition and upgrades. `RolledStats`, `Condition` and `Level` are informational for you.
 
 ## Person 3 — World, UI, Assets, Events
 
@@ -62,6 +69,12 @@ local reply = CoreClient.GetOdds("Foundry") -- show reply.Odds.Rarities / Items 
 - Weather/events (server): `EventModifierService.Set("Weather", { Kind = "Luck", Mode = "Add", Value = 0.25, Source = "Weather:Thunderstorm" })`, and `Clear("Weather")` when it ends. Clients get `Core_ModifiersChanged`.
 - Visuals: `Rarity`, `Mutation`, `Variant`, `Visual.Seed` on each component; colour placeholders in `Config.Rarities`.
 - Accessibility auto-click toggle: show it only if `profile.Click.AutoClick` exists. `CoreClient.SetAutoClick(true/false)`. It switches itself off after `profile.Click.AutoClick.MaxSessionSeconds`, so keep the toggle in sync with `profile.Settings.AutoClick` (updated through `DataChanged("Settings")`). Auto-click results arrive on `ClickConfirmed` with `result.Auto == true`; show the same numbers as a manual click. Put the toggle where a player using a switch or keyboard can reach it easily.
+- Parts (v0.7): show `Condition` as a percentage with `PartMath.conditionLabel`, and `Level` with an Upgrade button priced by `PartMath.upgradeCost(rarity, level)` (nil = max level). Salvage/Sell take up to 50 uids; show the `PartMath.salvageValue` / `sellValue` total first, leave out locked and equipped parts (one bad uid fails the whole request), and confirm twice for Mythic-or-better or serialized parts. Delete presets with `CoreClient.DeleteLoadout(i)` (refused for the last one). When `OpenMachine` replies with `DiscoveryReward > 0`, show the achievement and the Credits.
+  ```lua
+  local PartMath = require(game:GetService("ReplicatedStorage").Shared.PartMath)
+  local cost = PartMath.upgradeCost(part.Rarity, part.Level)
+  if cost and confirm(`Upgrade for {cost} Credits?`) then CoreClient.UpgradeComponent(part.Uid) end
+  ```
 - "While you were away" popup: in `Ready`, if `profile.Stats.LastOffline` exists and `profile.Stats.LastOffline.At == profile.Stats.LastJoin`, show `LastOffline.Scrap` earned over `LastOffline.Seconds`. The scrap is already in the balance; don't add it again.
 
 ## Support staff
@@ -94,6 +107,7 @@ end) -- charges only if the upgrade applied
 - Machine unlocks: `MachineService.SetUnlockCheck(function(player, poolId) return ... end)`.
 - Machine prices: `Config.LootPools.*.Cost` (PR to Person 1; `ConfigValidator` runs on start).
 - Trading: before `InventoryService.TransferComponent(a, b, uid, "Trade", { AllowPaidRandom = ... })`, check `PaidRandomPolicy.IsPaidTradingAllowed` for both players.
-- Selling/scrapping: `InventoryService.RemoveComponent` (refuses locked/equipped) then `CurrencyService.Add`.
+- Selling/salvaging parts is built into Core (`InventoryService.SellComponents` / `SalvageComponents`, values in `Config.PartEconomy`, yours to tune). `ConfigValidator` refuses values that would let players profit from buying and recycling parts.
+- Daily rewards: store the last claim time in `Progression`, compare with `os.time()` on the server, then pay with `CurrencyService.Add` or `InventoryService.GrantSpecific(..., "Event")`.
 - Developer product receipts: record in your `Entitlements` area inside `ProcessReceipt`, return `PurchaseGranted` only after the grant succeeded.
 - Analytics: `CurrencyService.OnChanged` gives every change with its reason.

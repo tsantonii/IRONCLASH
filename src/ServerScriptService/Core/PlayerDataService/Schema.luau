@@ -14,7 +14,12 @@
 
 local Schema = {}
 
-Schema.CURRENT_VERSION = 2
+Schema.CURRENT_VERSION = 3
+
+-- Condition given to parts made before conditions existed (v2 saves). Must be the
+-- condition whose stat multiplier is exactly 1 (Config.PartEconomy.Condition.Neutral),
+-- so migrated stats don't change. ConfigValidator checks the two match.
+Schema.LEGACY_CONDITION = 55
 
 -- Top-level sub-tables that PlayerDataService.Update may replace, and who writes each one.
 -- Only the owner (through the named service) changes an area. See SHARED_CONTRACTS.md section 2.
@@ -107,6 +112,35 @@ Schema.Migrations[1] = function(data)
 	end
 	data.Inventory = { Components = {}, Quarantine = quarantine }
 	data.Version = 2
+	return data
+end
+
+-- v2 -> v3: parts gained Condition, upgrade Level and RolledStats (the roll before upgrades).
+-- Existing parts keep their exact stats: RolledStats = Stats, Level 0, the neutral condition.
+-- Anything that isn't a part-shaped table is left alone; InventoryService.ValidateAll
+-- quarantines it on load, as before.
+Schema.Migrations[2] = function(data)
+	local inventory = data.Inventory
+	if type(inventory) == "table" and type(inventory.Components) == "table" then
+		for _, component in inventory.Components do
+			if type(component) == "table" and type(component.Stats) == "table" then
+				if component.RolledStats == nil then
+					local rolled = {}
+					for stat, value in component.Stats do
+						rolled[stat] = value
+					end
+					component.RolledStats = rolled
+				end
+				if component.Condition == nil then
+					component.Condition = Schema.LEGACY_CONDITION
+				end
+				if component.Level == nil then
+					component.Level = 0
+				end
+			end
+		end
+	end
+	data.Version = 3
 	return data
 end
 

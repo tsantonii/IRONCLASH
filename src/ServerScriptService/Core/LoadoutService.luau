@@ -18,8 +18,16 @@
 	  LoadoutService.Unequip(player, index, category) -> (ok, err?)
 	  LoadoutService.SetActive(player, index) -> (ok, err?)
 	  LoadoutService.CreateLoadout(player) -> (index?, err?)
+	  LoadoutService.DeleteLoadout(player, index) -> (ok, err?)
+	      Removes a saved preset. Later presets move down one place (index 3 becomes 2).
+	      The last remaining preset can't be deleted. The active preset stays the same one
+	      if it survives; if it was deleted, the preset now at that place (or the last one) becomes active.
+	  LoadoutService.OnLoadoutDeleted(fn(player, deletedIndex)): Connection
+	      Fired after a delete. Anything keyed by loadout index (Combat's Robots area) must
+	      drop deletedIndex and move every key above it down by one. Must not yield.
 
-	Errors: "not_loaded", "bad_index", "not_owned", "invalid_component", "bad_category", "max_loadouts"
+	Errors: "not_loaded", "bad_index", "not_owned", "invalid_component", "bad_category", "max_loadouts",
+	        "last_loadout"
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +36,7 @@ local Components = require(Config.Components)
 local InventoryConfig = require(Config.Inventory)
 local CoreUpgrades = require(Config.CoreUpgrades)
 local ComponentValidator = require(ReplicatedStorage.Shared.ComponentValidator)
+local Signal = require(ReplicatedStorage.Shared.Signal)
 
 local Class = {}
 Class.__index = Class
@@ -42,7 +51,7 @@ local function isIndex(n: any): boolean
 end
 
 function Class.new(deps: Deps)
-	return setmetatable({ _deps = deps }, Class)
+	return setmetatable({ _deps = deps, Deleted = Signal.new() }, Class)
 end
 
 function Class._loadouts(self: any, player: any): any
@@ -185,6 +194,30 @@ function Class.CreateLoadout(self: any, player: any): (number?, string?)
 	return newIndex, nil
 end
 
+function Class.DeleteLoadout(self: any, player: any, index: number): (boolean, string?)
+	local loadouts = self:_loadouts(player)
+	if loadouts == nil then
+		return false, "not_loaded"
+	end
+	if not isIndex(index) or loadouts.List[index] == nil then
+		return false, "bad_index"
+	end
+	if #loadouts.List <= 1 then
+		return false, "last_loadout"
+	end
+	self._deps.data:Update(player, "Loadouts", function(l)
+		table.remove(l.List, index)
+		if l.Active > index then
+			l.Active -= 1 -- same preset, one place lower
+		elseif l.Active == index then
+			l.Active = math.min(index, #l.List)
+		end
+		return l
+	end)
+	self.Deleted:Fire(player, index)
+	return true, nil
+end
+
 -- Repairs a loaded Loadouts area: valid Active index, at least one loadout,
 -- slots only for known categories. Called once on load. Never touches the inventory.
 function Class.Repair(self: any, player: any)
@@ -266,6 +299,12 @@ function LoadoutService.SetActive(player: Player, index: number)
 end
 function LoadoutService.CreateLoadout(player: Player)
 	return shared():CreateLoadout(player)
+end
+function LoadoutService.DeleteLoadout(player: Player, index: number)
+	return shared():DeleteLoadout(player, index)
+end
+function LoadoutService.OnLoadoutDeleted(fn: (Player, number) -> ())
+	return shared().Deleted:Connect(fn)
 end
 
 return LoadoutService

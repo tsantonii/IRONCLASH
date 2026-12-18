@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v0.6.** Sections marked **Implemented** are built and covered by tests in `tests/` (245 passing in Studio on main + Core). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v0.7.** Sections marked **Implemented** are built and covered by tests in `tests/` (264 passing in Studio on main + Core). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -30,7 +30,7 @@ This file is the single source of truth for anything one developer's code relies
 
 Requiring Core services: `require(game.ServerScriptService.Core.<ServiceName>)`. They are usable as soon as they're required (built on first use); `CoreBootstrap` starts the player hooks, remotes and timers.
 
-## 2. Player data **(Implemented: `PlayerDataService`, schema v2)**
+## 2. Player data **(Implemented: `PlayerDataService`, schema v3)**
 
 ### 2.1 Storage rules
 - One DataStore entry per player, key `User_<UserId>`. Every write passes `{player.UserId}` (right-to-be-forgotten).
@@ -41,11 +41,13 @@ Requiring Core services: `require(game.ServerScriptService.Core.<ServiceName>)`.
 - Autosave every 60 s, save on leave and on shutdown (`BindToClose`). A failed save returns `false` and is logged; it is never reported as saved.
 - Migrations run on load (`Schema.Migrations[n]` turns version n into n+1); missing fields are then filled from defaults. Nothing is deleted: data that can't be converted goes to `Inventory.Quarantine`.
 
-### 2.2 Schema v2
+### 2.2 Schema v3
+
+v3 (contracts v0.7) added `Condition`, `Level` and `RolledStats` to every part (section 2.3). v2 saves migrate on load with stats unchanged: `RolledStats = Stats`, `Level = 0`, `Condition = 55` (the neutral condition, multiplier exactly 1). A server still running v2 code refuses v3 data and asks the player to rejoin, so shut down old servers when this ships.
 
 ```lua
 type PlayerData = {
-	Version: number,                 -- 2
+	Version: number,                 -- 3
 	Currencies: { Scrap: number, Credits: number, Cores: number, EventTokens: number },  -- whole numbers >= 0
 	Inventory: {
 		Components: { [Uid]: ComponentInstance },
@@ -98,7 +100,10 @@ type ComponentInstance = {
 	DefinitionId: string,        -- key in Config.Components.Definitions
 	Category: Category,          -- matches the definition
 	Rarity: Rarity,              -- within the definition's MinRarity..MaxRarity
-	Stats: { [StatId]: number }, -- exactly the category's stats, 2 decimals
+	Stats: { [StatId]: number }, -- exactly the category's stats, 2 decimals, AFTER upgrades. Combat reads these.
+	RolledStats: { [StatId]: number }, -- the roll before upgrades (includes condition); never changes
+	Condition: number,           -- whole number 1..100 (100 = best), rolled once; scales RolledStats
+	Level: number,               -- upgrade level 0..PartEconomy.Upgrade.MaxLevel (10)
 	Quality: number,             -- 0..1, average roll quality
 	Mutation: Mutation,          -- "None" or a mutation id
 	Variant: string,             -- a definition variant id (Person 3 maps to looks)
@@ -113,7 +118,12 @@ type ComponentInstance = {
 }
 ```
 
-Every instance must pass `Shared.ComponentValidator.validate` (no unknown fields, every stat inside what the generator could roll). Stats = `lerp(Min, Max, quality) × rarity StatMultiplier × mutation multiplier`.
+Every instance must pass `Shared.ComponentValidator.validate` (no unknown fields, every stat inside what the generator could roll):
+- `RolledStats = round(lerp(Min, Max, quality) × rarity StatMultiplier × mutation multiplier × conditionMultiplier(Condition))`
+- `Stats = round(RolledStats × (1 + Level × 0.03))`
+- `conditionMultiplier(c) = 1 + (c − 55) × 0.0022`: 1% = ×0.881, 55% = ×1.00, 100% = ×1.099.
+
+"Finish" in design notes means `Mutation`; it still rolls as before, independent of condition.
 
 ### 2.4 PlayerDataService interface (server)
 
@@ -163,13 +173,17 @@ Combat meaning of each stat is Person 2's call (section 12).
 |---|---|---|---|
 | `Core_Click` | Event C→S | `seq: integer` (strictly increasing; duplicate guard only) | `Core_ClickResult` on accepted clicks only |
 | `Core_ClickResult` | Event S→C | | `{ Seq, Auto, Scrap, Crit, Combo, ComboMultiplier, Overcharged, Charge, Balance }` (auto-clicks: `Seq = 0`, `Auto = true`) |
-| `Core_OpenMachine` | Function | `poolId` | `{ ok, Component?, IsNewDiscovery?, PityTriggered?, err? }` |
+| `Core_OpenMachine` | Function | `poolId` | `{ ok, Component?, IsNewDiscovery?, DiscoveryReward?, PityTriggered?, err? }` |
 | `Core_GetOdds` | Function | `poolId` | `{ ok, Odds? }` (section 6) |
 | `Core_GetProfile` | Function | | `{ ok, Profile }` client view (section 9) |
 | `Core_EquipComponent` | Function | `loadoutIndex, uid` | `{ ok, err? }` |
 | `Core_UnequipSlot` | Function | `loadoutIndex, category` | `{ ok, err? }` |
 | `Core_SetActiveLoadout` | Function | `loadoutIndex` | `{ ok, err? }` |
 | `Core_CreateLoadout` | Function | | `{ ok, Index?, err? }` |
+| `Core_DeleteLoadout` | Function | `loadoutIndex` | `{ ok, err? }` (`last_loadout` for the only preset) |
+| `Core_UpgradeComponent` | Function | `uid` | `{ ok, Component?, err? }` |
+| `Core_SalvageComponents` | Function | `{ uid }` (1–50) | `{ ok, Scrap?, Count?, err? }` |
+| `Core_SellComponents` | Function | `{ uid }` (1–50) | `{ ok, Credits?, Count?, err? }` |
 | `Core_SetComponentLocked` | Function | `uid, locked` | `{ ok, err? }` |
 | `Core_UpdateSetting` | Function | `settingId, value` | `{ ok, err? }` |
 | `Core_DataChanged` | Event S→C | | `(area, snapshot)` for Currencies, Loadouts, Collection, Boosts, Settings, Stats, Upgrades, Rng (once per frame per area) |
@@ -216,7 +230,7 @@ type Odds = {
 }
 RngService.GetOdds(player?, poolId): Odds?
 RngService.GetLuck(player): number
-MachineService.OpenMachine(player, poolId): (result?, err?)  -- result = { Component, IsNewDiscovery, PityTriggered }
+MachineService.OpenMachine(player, poolId): (result?, err?)  -- result = { Component, IsNewDiscovery, DiscoveryReward, PityTriggered }
 MachineService.SetUnlockCheck(fn(player, poolId) -> boolean)   -- Person 4; must not yield
 PaidRandomPolicy.IsRestricted(player): boolean                 -- yields first call; fail-closed
 PaidRandomPolicy.IsPaidTradingAllowed(player): boolean
@@ -238,19 +252,28 @@ CurrencyService.OnChanged(fn(player, currency, delta, newBalance, reason))
 
 -- InventoryService: the only writer of Inventory and Collection.
 InventoryService.GetComponents(player) / GetComponent(player, uid) / Owns(player, uid) / Count(player) / Capacity(player)
-InventoryService.GrantSpecific(player, definitionId, rarity, source, opts?): (ComponentInstance?, isNewOrErr)  -- rewards/events; may yield
-InventoryService.RemoveComponent(player, uid, reason): (ok, err?)      -- refuses locked/equipped
+InventoryService.GrantSpecific(player, definitionId, rarity, source, opts?): (ComponentInstance?, isNewOrErr, discoveryReward?)
+    -- rewards/events; may yield. opts = { SourceId?, Mutation?, Condition? (1..100) }
+InventoryService.RemoveComponent(player, uid, reason): (ok, err?)      -- refuses locked/equipped; pays nothing
 InventoryService.SetLocked(player, uid, locked): (ok, err?)
 InventoryService.TransferComponent(from, to, uid, reason, opts?): (ok, err?)  -- trading; opts.AllowPaidRandom
-InventoryService.OnChanged(fn(player, { Added, Removed }))
--- errors: not_loaded, not_owned, locked, equipped, full, bad_definition, bad_rarity, bad_mutation, sold_out, unavailable, paid_item, same_player
+InventoryService.UpgradeComponent(player, uid): (ok, ComponentInstance | err)   -- +1 Level for Credits (section 7.2)
+InventoryService.SalvageComponents(player, { uid }): (ok, { Scrap, Count } | err)    -- all or nothing, max 50
+InventoryService.SellComponents(player, { uid }): (ok, { Credits, Count } | err)     -- all or nothing, max 50
+InventoryService.OnChanged(fn(player, { Added, Removed }))   -- upgrades arrive as Added with the same Uid
+-- errors: not_loaded, not_owned, locked, equipped, full, bad_definition, bad_rarity, bad_mutation, bad_condition,
+--         sold_out, unavailable, paid_item, same_player, max_level, insufficient, invalid, bad_request
 
 -- LoadoutService: five slots, one per category, holding Uids (never copies).
 LoadoutService.GetLoadouts(player) / GetActiveLoadout(player) -> { [Category]: ComponentInstance }
 LoadoutService.IsComplete(player, index?) / IsEquipped(player, uid) / MaxLoadouts(player)
 LoadoutService.Equip(player, index, uid) / Unequip(player, index, category) / SetActive(player, index) / CreateLoadout(player)
--- errors: not_loaded, bad_index, not_owned, invalid_component, bad_category, max_loadouts
+LoadoutService.DeleteLoadout(player, index): (ok, err?)       -- later presets move down one place
+LoadoutService.OnLoadoutDeleted(fn(player, deletedIndex))     -- re-key anything stored by loadout index
+-- errors: not_loaded, bad_index, not_owned, invalid_component, bad_category, max_loadouts, last_loadout
 ```
+
+**Deleting a preset** removes it from the list, so presets after it move down one place (3 becomes 2). The active preset stays the same one; if it was the one deleted, the preset now in its place (or the last one) becomes active. The last preset can't be deleted. Anything keyed by loadout index must listen to `OnLoadoutDeleted`, drop `deletedIndex`, and move every higher key down by one. Combat's `Robots` area is keyed this way (section 12.1). Parts that were only in the deleted preset stop being equipped, so they can be sold or traded again.
 
 Saved loadouts: 3 + `LoadoutSlots` upgrades, hard max 8. Inventory: 500 + `InventorySpace` upgrades. On load, invalid components are quarantined and broken loadouts repaired.
 
@@ -268,6 +291,29 @@ AdminService.GetAudit(player): { entry }?
 ```
 
 Any future admin panel must check the caller on the server before calling these; do not expose them through a remote without an allowlist.
+
+### 7.2 Part economy **(Implemented: `Config.PartEconomy`, `Shared.PartMath`)**
+
+All numbers live in `Config.PartEconomy`; Person 4 may tune them by PR. `Shared.PartMath` holds the formulas, used by both server and UI, so the prices players see are the prices charged.
+
+| What | Rule (shipped numbers) |
+|---|---|
+| **Condition** | Rolled once per part, 1–100, average of 2 rolls, so most parts land mid-range and 1% / 100% are rare. Labels: Pristine 90+, Good 70+, Used 40+, Worn 15+, Battered below. |
+| **Upgrade** | +1 Level for Credits, max 10. Each level adds +3% to every stat (+30% at 10). Cost L→L+1 = `round(25 × rarity factor × 1.45^L)`. Rarity factors run from Common ×1 to Secret ×26. Example: Common 0→1 = 25, Legendary 0→1 = 113. |
+| **Salvage** | Destroys parts for **Scrap**: `base[rarity] × condition factor × quality factor × finish bonus`. Base: Common 20 … Secret 25,000. |
+| **Sell** | Destroys parts for **Credits**, same factors. Base: Common 4 … Secret 2,000. Also refunds 50% of the Credits spent upgrading the part. |
+| **Factors** | condition `0.6 + 0.008 × Condition` (×0.61 at 1%, ×1.40 at 100%); quality `0.9 + 0.2 × Quality`; finish (mutation) ×1.25. |
+| **Discovery** | The first part of a definition at a rarity the player hasn't had pays Credits once: Common 25 … Secret 15,000. Not for `Admin`/`Test` grants. Trades count. Paid inside the grant; `OpenMachine` returns `DiscoveryReward`; `Collection.Discovered[def].Rarities` is the achievement state. |
+
+```lua
+PartMath.conditionMultiplier(c) / conditionLabel(c) / levelMultiplier(level) / upgradedStat(rolled, level)
+PartMath.upgradeCost(rarity, level): number?   -- nil at max level
+PartMath.upgradeSpent(rarity, level) / salvageValue(component) / sellValue(component) / discoveryReward(rarity)
+```
+
+**No money loops.** `ConfigValidator` refuses to start Core if the average roll of a Scrap or Credits machine, at maximum luck and mutation chance, recycles for 60% or more of its cost in the same currency. It also refuses if a Scrap→Credits→Scrap round trip returns 50% or more. Shipped (measured): Scrap Heap salvage ≈ 24%, Foundry sell ≈ 55%, round trip ≈ 20%. Changing a value that trips this fails loudly at startup.
+
+Salvaging and selling skip nothing: a locked, equipped or unowned part in the batch fails the whole request with that error. The UI should leave those out and confirm before destroying Mythic-or-better or serialized parts.
 
 ## 8. Event modifiers, boosts and modifier sources **(Implemented)**
 
@@ -301,7 +347,8 @@ CoreClient.Click(): boolean             -- fires CoreClient.Clicked immediately 
 CoreClient.Clicked: Signal()            CoreClient.ClickConfirmed: Signal(ClickResult)
 CoreClient.SetAutoClick(enabled)        -- accessibility auto-click (see section 5)
 CoreClient.OpenMachine(poolId) / GetOdds(poolId) / Equip(i, uid) / Unequip(i, category)
-CoreClient.SetActiveLoadout(i) / CreateLoadout() / SetLocked(uid, locked) / SetSetting(id, value)
+CoreClient.SetActiveLoadout(i) / CreateLoadout() / DeleteLoadout(i) / SetLocked(uid, locked) / SetSetting(id, value)
+CoreClient.UpgradeComponent(uid) / SalvageComponents({ uid }) / SellComponents({ uid })   -- prices: Shared.PartMath
 CoreClient.DataChanged: Signal(area, snapshot)   CoreClient.InventoryChanged: Signal(delta)   CoreClient.ModifiersChanged: Signal(active)
 ```
 
@@ -321,7 +368,7 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
-- A robot = one saved loadout (`LoadoutService`) + Person 2's own `Robots` data (name, fighting style) keyed by loadout index. Combat reads parts with `LoadoutService.GetActiveLoadout` and checks `IsComplete`.
+- A robot = one saved loadout (`LoadoutService`) + Person 2's own `Robots` data (name, fighting style) keyed by loadout index. Combat reads parts with `LoadoutService.GetActiveLoadout` and checks `IsComplete`. Since v0.7 presets can be deleted: re-key `Robots` in `LoadoutService.OnLoadoutDeleted` (section 7).
 - Stat mapping is Person 2's: e.g. Health from Skeleton `Durability`, damage from Systems `Power`, speed from Wiring `AttackSpeed`, defence from Shell `Armor`. Combat computes and never stores stats.
 - Robot creation/rename remotes stay Person 2's (`Combat_*`); equip/unequip use Core's `Core_EquipComponent` / `Core_UnequipSlot`.
 
@@ -407,3 +454,4 @@ No remotes are needed: this is server-to-client display data only.
 | 0.4 | 2026-12-17 | Offline auto-scavenge earnings (Stats.LastSeen/OfflinePaidAt/LastOffline/ScrapFromOffline). AdminService support tools and the Audit area. GrantSpecific returns `bad_mutation`. `GetAutoScavengePerTick(player, permanentOnly?)`. |
 | 0.5 | 2026-12-17 | Accessibility auto-click: `AutoClick` setting, `Config.Click.AutoClick`, `ClickResult.Auto`, `Stats.AutoClicks` / `ScrapFromAutoClicks`, `CoreClient.SetAutoClick`, `ProfileView.Click.AutoClick`. |
 | 0.6 | 2026-12-18 | `PlayerDataService.OnReleasing(fn)`: runs before a leaving player's final save, so leave-time results (combat forfeits) are never lost. |
+| 0.7 | 2026-12-18 | Schema v3. Parts gain `Condition` (1–100), upgrade `Level` and `RolledStats`; v2 parts migrate unchanged. Part upgrades, salvage (Scrap), sell (Credits), discovery rewards and deleting loadout presets (section 7, 7.2). `Core_DeleteLoadout`, `Core_UpgradeComponent`, `Core_SalvageComponents`, `Core_SellComponents`. `LoadoutService.OnLoadoutDeleted` for combat's `Robots` keys. `Shared.PartMath`, `Config.PartEconomy`, list remote arguments. |

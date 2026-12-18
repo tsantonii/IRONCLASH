@@ -153,13 +153,15 @@ return function(t)
 		for _ = 1, 5 do
 			local pl = kit:join()
 			kit:give(pl, "Credits", 500)
+			local rewards = 0
 			for _ = 1, 10 do
 				local result = kit.s.machines:OpenMachine(pl, "Foundry")
 				expect.falsy(seen[result.Component.Uid])
 				seen[result.Component.Uid] = true
 				expect.truthy(Rarities.isValid(result.Component.Rarity))
+				rewards += result.DiscoveryReward -- first finds pay Credits (collection achievements)
 			end
-			expect.equal(kit.s.currency:Get(pl, "Credits"), 0)
+			expect.equal(kit.s.currency:Get(pl, "Credits"), rewards)
 			expect.equal(kit.s.inventory:Count(pl), 10)
 		end
 	end)

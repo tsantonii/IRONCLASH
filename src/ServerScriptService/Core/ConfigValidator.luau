@@ -29,7 +29,38 @@ function ConfigValidator.defaults()
 		LootPools = require(Config.LootPools),
 		Currencies = require(Config.Currencies),
 		Click = require(Config.Click),
+		PartEconomy = require(Config.PartEconomy),
+		Luck = require(Config.Luck),
 	}
+end
+
+-- Average value of one roll from `pool`, in Scrap (salvage) and Credits (sell), at the
+-- highest luck the pool allows and the highest mutation chance. Used to refuse configs
+-- where recycling parts pays back more than they cost.
+function ConfigValidator.rollValue(c: any, pool: any): (number, number)
+	local R, P, M = c.Rarities, c.PartEconomy, c.Mutations
+	local luck = if pool.LuckAllowed == false then 1 else c.Luck.MaxLuck
+	local weights = pool.RarityWeights or R.DefaultWeights
+	local total = 0
+	local adjusted = {}
+	for rarity, w in weights do
+		local tier = R.Tiers[rarity]
+		local scaling = if tier.LuckAffected == false then 0 else (tier.LuckScaling or 0)
+		adjusted[rarity] = if w > 0 then w * luck ^ scaling else 0
+		total += adjusted[rarity]
+	end
+	local V = P.Value
+	local cond = P.Condition
+	local factor = (V.ConditionBase + V.ConditionPerPercent * (cond.Min + cond.Max) / 2)
+		* (V.QualityBase + V.QualitySpan * 0.5)
+		* (1 + M.MaxChance * (V.MutationBonus - 1))
+	local scrap, credits = 0, 0
+	for rarity, w in adjusted do
+		local p = w / total
+		scrap += p * (V.Salvage[rarity] or 0) * factor
+		credits += p * (V.Sell[rarity] or 0) * factor
+	end
+	return scrap, credits
 end
 
 function ConfigValidator.check(configs: any?): { string }
@@ -178,6 +209,90 @@ function ConfigValidator.check(configs: any?): { string }
 			for _, rule in pool.Pity do
 				if R.Tiers[rule.Rarity] == nil or not isFinite(rule.Threshold) or rule.Threshold < 2 then
 					fail(`{where}: bad Pity rule`)
+				end
+			end
+		end
+	end
+
+	-- Part economy: condition, upgrades, salvage/sell values, discovery rewards
+	local P = c.PartEconomy
+	if P ~= nil then
+		local cond = P.Condition
+		if cond.Min ~= 1 or cond.Max ~= 100 then
+			fail("PartEconomy.Condition: Min must be 1 and Max 100")
+		end
+		if not isFinite(cond.PerPoint) or cond.PerPoint <= 0 or 1 + (cond.Min - cond.Neutral) * cond.PerPoint <= 0 then
+			fail("PartEconomy.Condition: PerPoint must be > 0 and keep every multiplier above 0")
+		end
+		local Schema = require(script.Parent.PlayerDataService.Schema)
+		if cond.Neutral ~= Schema.LEGACY_CONDITION then
+			fail(`PartEconomy.Condition.Neutral ({cond.Neutral}) must equal Schema.LEGACY_CONDITION ({Schema.LEGACY_CONDITION}), or migrated parts change stats`)
+		end
+		if not isFinite(cond.RollSamples) or cond.RollSamples < 1 then
+			fail("PartEconomy.Condition: RollSamples must be >= 1")
+		end
+		local lastMin = math.huge
+		for _, label in cond.Labels do
+			if type(label.Name) ~= "string" or not isFinite(label.Min) or label.Min >= lastMin then
+				fail("PartEconomy.Condition.Labels: need names, highest Min first")
+			end
+			lastMin = label.Min
+		end
+		if lastMin > cond.Min then
+			fail("PartEconomy.Condition.Labels: the last label must cover the lowest condition")
+		end
+		local U = P.Upgrade
+		if not isFinite(U.MaxLevel) or U.MaxLevel < 0 or U.MaxLevel ~= math.floor(U.MaxLevel) then
+			fail("PartEconomy.Upgrade: MaxLevel must be a whole number >= 0")
+		end
+		if not isFinite(U.StatBonusPerLevel) or U.StatBonusPerLevel < 0 then
+			fail("PartEconomy.Upgrade: StatBonusPerLevel must be >= 0")
+		end
+		if not isFinite(U.BaseCost) or U.BaseCost <= 0 or not isFinite(U.CostGrowth) or U.CostGrowth < 1 then
+			fail("PartEconomy.Upgrade: BaseCost must be > 0 and CostGrowth >= 1")
+		end
+		if c.Currencies.Info[U.Currency] == nil or c.Currencies.Info[P.Discovery.Currency] == nil then
+			fail("PartEconomy: unknown upgrade or discovery currency")
+		end
+		local V = P.Value
+		for _, rarity in R.Order do
+			for name, list in { ["Upgrade.RarityCost"] = U.RarityCost, ["Value.Salvage"] = V.Salvage, ["Value.Sell"] = V.Sell, ["Discovery.Reward"] = P.Discovery.Reward } do
+				local v = list[rarity]
+				if not isFinite(v) or v < 0 then
+					fail(`PartEconomy.{name}: missing or bad value for {rarity}`)
+				end
+			end
+		end
+		if not isFinite(V.UpgradeRefund) or V.UpgradeRefund < 0 or V.UpgradeRefund >= 1 then
+			fail("PartEconomy.Value: UpgradeRefund must be in [0, 1)")
+		end
+		if not isFinite(V.MaxBatch) or V.MaxBatch < 1 or V.MaxBatch > 200 then
+			fail("PartEconomy.Value: MaxBatch must be 1..200")
+		end
+		-- No money loops: buying parts and recycling them must always lose.
+		local rates = {}
+		for poolId, pool in c.LootPools do
+			local currency = type(pool.Cost) == "table" and pool.Cost.Currency
+			if (currency == "Scrap" or currency == "Credits") and isFinite(pool.Cost.Amount) and pool.Cost.Amount > 0 then
+				local ok, scrap, credits = pcall(ConfigValidator.rollValue, c, pool)
+				if ok then
+					local rate = { Scrap = scrap / pool.Cost.Amount, Credits = credits / pool.Cost.Amount, Currency = currency }
+					rates[poolId] = rate
+					if rate[currency] >= V.MaxReturnSameCurrency then
+						fail(
+							`PartEconomy: recycling {poolId} parts returns {math.floor(rate[currency] * 100)}% of their {currency} cost (limit {math.floor(V.MaxReturnSameCurrency * 100)}%)`
+						)
+					end
+				end
+			end
+		end
+		for a, ra in rates do
+			for b, rb in rates do
+				if ra.Currency == "Scrap" and rb.Currency == "Credits" then
+					local trip = ra.Credits * rb.Scrap
+					if trip >= V.MaxReturnRoundTrip then
+						fail(`PartEconomy: {a} -> sell -> {b} -> salvage returns {math.floor(trip * 100)}% (limit {math.floor(V.MaxReturnRoundTrip * 100)}%)`)
+					end
 				end
 			end
 		end

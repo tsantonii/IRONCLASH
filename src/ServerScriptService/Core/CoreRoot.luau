@@ -93,6 +93,7 @@ function CoreRoot.build(deps: BuildDeps)
 		data = deps.data,
 		factory = s.factory,
 		serials = s.serials,
+		currency = s.currency,
 		isEquipped = function(player, uid)
 			return s.loadouts:IsEquipped(player, uid)
 		end,

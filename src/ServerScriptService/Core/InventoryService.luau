@@ -12,11 +12,20 @@
 	  InventoryService.Owns(player, uid) -> boolean
 	  InventoryService.Count(player) -> number
 	  InventoryService.Capacity(player) -> number
-	  InventoryService.GrantSpecific(player, definitionId, rarity, source, opts?) -> (ComponentInstance?, isNewOrErr)
+	  InventoryService.GrantSpecific(player, definitionId, rarity, source, opts?) -> (ComponentInstance?, isNewOrErr, discoveryReward?)
 	      For rewards/events (Person 4, Person 3): a specific definition at a specific rarity.
-	      opts = { SourceId: string?, Mutation: string? }. YIELDS if the item is serialized.
+	      opts = { SourceId: string?, Mutation: string?, Condition: number? }. YIELDS if the item is serialized.
+	      discoveryReward = Credits paid because this was the player's first part of that
+	      definition at that rarity (0 if not new; see Config.PartEconomy.Discovery).
 	  InventoryService.RemoveComponent(player, uid, reason) -> (ok, err?)
-	      Refuses locked or equipped components. For selling/scrapping (Person 4).
+	      Refuses locked or equipped components. For anything that destroys a part without paying for it.
+	  InventoryService.UpgradeComponent(player, uid) -> (ok, ComponentInstance | err)
+	      Raises the part's Level by one for PartMath.upgradeCost Credits. Stats grow by
+	      Config.PartEconomy.Upgrade.StatBonusPerLevel per level. Locked and equipped parts can be upgraded.
+	  InventoryService.SalvageComponents(player, uids) -> (ok, { Scrap, Count } | err)
+	  InventoryService.SellComponents(player, uids) -> (ok, { Credits, Count } | err)
+	      Destroy up to PartEconomy.Value.MaxBatch parts for Scrap / Credits (PartMath values).
+	      All or nothing: if any part is locked, equipped or not owned, nothing happens.
 	  InventoryService.SetLocked(player, uid, locked) -> (ok, err?)
 	  InventoryService.TransferComponent(fromPlayer, toPlayer, uid, reason, opts?) -> (ok, err?)
 	      For trading (Person 4). Refuses locked/equipped items and, unless
@@ -25,7 +34,8 @@
 	  InventoryService.OnChanged(fn(player, { Added = {ComponentInstance}, Removed = {Uid} }))
 
 	Errors: "not_loaded", "not_owned", "locked", "equipped", "full", "bad_definition",
-	        "bad_rarity", "bad_mutation", "sold_out", "unavailable", "paid_item", "same_player"
+	        "bad_rarity", "bad_mutation", "bad_condition", "sold_out", "unavailable", "paid_item", "same_player",
+	        "max_level", "insufficient", "invalid", "bad_request"
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,8 +45,10 @@ local Rarities = require(Config.Rarities)
 local Mutations = require(Config.Mutations)
 local InventoryConfig = require(Config.Inventory)
 local CoreUpgrades = require(Config.CoreUpgrades)
+local PartEconomy = require(Config.PartEconomy)
 local Signal = require(ReplicatedStorage.Shared.Signal)
 local ComponentValidator = require(ReplicatedStorage.Shared.ComponentValidator)
+local PartMath = require(ReplicatedStorage.Shared.PartMath)
 
 local Class = {}
 Class.__index = Class
@@ -45,6 +57,7 @@ export type Deps = {
 	data: any,
 	factory: any,
 	serials: any,
+	currency: any, -- CurrencyService instance: discovery rewards, upgrades, salvage, sell
 	isEquipped: (player: any, uid: string) -> boolean,
 	now: () -> number,
 	log: (string) -> (),
@@ -110,8 +123,9 @@ function Class.HasSpace(self: any, player: any, count: number?): boolean
 end
 
 -- CORE-INTERNAL: adds an already-generated, validated component. Never yields.
--- Returns (true, isNewDiscovery) or (false, err).
-function Class._insert(self: any, player: any, component: any): (boolean, any)
+-- Returns (true, isNewDefinition, discoveryReward) or (false, err).
+-- discoveryReward: Credits paid for the player's first part of this definition at this rarity.
+function Class._insert(self: any, player: any, component: any): (boolean, any, number)
 	local data = self._deps.data
 	if not data:IsLoaded(player) then
 		return false, "not_loaded"
@@ -119,19 +133,19 @@ function Class._insert(self: any, player: any, component: any): (boolean, any)
 	local ok, reason = ComponentValidator.validate(component)
 	if not ok then
 		self._deps.log(`[InventoryService] refusing invalid component: {reason}`)
-		return false, "invalid"
+		return false, "invalid", 0
 	end
 	if not self:HasSpace(player, 1) then
-		return false, "full"
+		return false, "full", 0
 	end
 	if self:Owns(player, component.Uid) then
-		return false, "duplicate_uid"
+		return false, "duplicate_uid", 0
 	end
 	data:Update(player, "Inventory", function(inventory)
 		inventory.Components[component.Uid] = component
 		return inventory
 	end)
-	local isNew = false
+	local isNew, isNewRarity = false, false
 	local now = self._deps.now()
 	data:Update(player, "Collection", function(collection)
 		local entry = collection.Discovered[component.DefinitionId]
@@ -141,6 +155,7 @@ function Class._insert(self: any, player: any, component: any): (boolean, any)
 			collection.Discovered[component.DefinitionId] = entry
 		end
 		entry.Count += 1
+		isNewRarity = entry.Rarities[component.Rarity] ~= true
 		entry.Rarities[component.Rarity] = true
 		return collection
 	end)
@@ -148,8 +163,19 @@ function Class._insert(self: any, player: any, component: any): (boolean, any)
 		stats.ComponentsObtained = (stats.ComponentsObtained or 0) + 1
 		return stats
 	end)
+	-- Collection achievement: first part of this definition at this rarity pays Credits once.
+	local reward = 0
+	if isNewRarity and not PartEconomy.Discovery.NoRewardSources[component.Source] then
+		local amount = PartMath.discoveryReward(component.Rarity)
+		if amount > 0 then
+			local paid = self._deps.currency:Add(player, PartEconomy.Discovery.Currency, amount, `Discovery:{component.DefinitionId}:{component.Rarity}`)
+			if paid then
+				reward = amount
+			end
+		end
+	end
 	self.Changed:Fire(player, { Added = { frozen(component) }, Removed = {} })
-	return true, isNew
+	return true, isNew, reward
 end
 
 function Class.GrantSpecific(
@@ -175,6 +201,13 @@ function Class.GrantSpecific(
 	if options.Mutation ~= nil and not Mutations.isValid(options.Mutation) then
 		return nil, "bad_mutation"
 	end
+	local C = PartEconomy.Condition
+	if
+		options.Condition ~= nil
+		and (type(options.Condition) ~= "number" or options.Condition ~= math.floor(options.Condition) or options.Condition < C.Min or options.Condition > C.Max)
+	then
+		return nil, "bad_condition"
+	end
 	if not self._deps.data:IsLoaded(player) then
 		return nil, "not_loaded"
 	end
@@ -193,13 +226,14 @@ function Class.GrantSpecific(
 		Source = string.sub(tostring(source), 1, 32),
 		SourceId = if type(options.SourceId) == "string" then string.sub(options.SourceId, 1, 64) else nil,
 		Mutation = options.Mutation,
+		Condition = options.Condition,
 		Serial = serial,
 	})
-	local ok, result = self:_insert(player, component)
+	local ok, result, reward = self:_insert(player, component)
 	if not ok then
 		return nil, result
 	end
-	return frozen(component), result
+	return frozen(component), result, reward
 end
 
 -- Checks shared by Remove and Transfer.
@@ -271,6 +305,7 @@ function Class.TransferComponent(self: any, from: any, to: any, uid: string, rea
 	end
 	local moved = table.clone(original)
 	moved.Stats = table.clone(original.Stats)
+	moved.RolledStats = table.clone(original.RolledStats)
 	moved.Visual = table.clone(original.Visual)
 	moved.Source = "Trade"
 	moved.SourceId = tostring(from.UserId)
@@ -293,6 +328,102 @@ function Class.TransferComponent(self: any, from: any, to: any, uid: string, rea
 	self.Changed:Fire(from, { Added = {}, Removed = { uid } })
 	self._deps.log(`[InventoryService] transfer {uid} {from.UserId} -> {to.UserId} ({reason})`)
 	return true, nil
+end
+
+-- Raises a part's upgrade Level by one, paid in Credits. Never yields.
+function Class.UpgradeComponent(self: any, player: any, uid: string): (boolean, any)
+	if not self._deps.data:IsLoaded(player) then
+		return false, "not_loaded"
+	end
+	local components = self:_components(player)
+	local c = components and type(uid) == "string" and components[uid]
+	if not c then
+		return false, "not_owned"
+	end
+	if not ComponentValidator.validate(c) then
+		return false, "invalid"
+	end
+	local cost = PartMath.upgradeCost(c.Rarity, c.Level)
+	if cost == nil then
+		return false, "max_level"
+	end
+	local U = PartEconomy.Upgrade
+	local updated
+	local ok, err = self._deps.currency:Purchase(player, U.Currency, cost, `Upgrade:Part:{c.Rarity}:{c.Level + 1}`, "Inventory", function(inventory)
+		local part = inventory.Components[uid]
+		local level = part.Level + 1
+		local stats = {}
+		for stat, rolled in part.RolledStats do
+			stats[stat] = PartMath.upgradedStat(rolled, level)
+		end
+		part.Level = level
+		part.Stats = stats
+		local valid, reason = ComponentValidator.validate(part)
+		assert(valid, `upgrade produced an invalid part: {reason}`)
+		updated = part
+		return inventory
+	end)
+	if not ok then
+		return false, err
+	end
+	self.Changed:Fire(player, { Added = { frozen(updated) }, Removed = {} })
+	return true, frozen(updated)
+end
+
+-- Destroys parts and pays `valueOf(part)` of `currency` for each. All or nothing. Never yields.
+function Class._cashOut(self: any, player: any, uids: any, currency: string, valueOf: (any) -> number, reason: string): (boolean, any)
+	if not self._deps.data:IsLoaded(player) then
+		return false, "not_loaded"
+	end
+	if type(uids) ~= "table" or #uids == 0 or #uids > PartEconomy.Value.MaxBatch then
+		return false, "bad_request"
+	end
+	local seen, list, total = {}, {}, 0
+	for _, uid in uids do
+		if type(uid) ~= "string" then
+			return false, "bad_request"
+		end
+		if not seen[uid] then
+			seen[uid] = true
+			local err = self:_checkRemovable(player, uid)
+			if err then
+				return false, err
+			end
+			total += valueOf(self:_components(player)[uid])
+			table.insert(list, uid)
+		end
+	end
+	self._deps.data:Update(player, "Inventory", function(inventory)
+		for _, uid in list do
+			inventory.Components[uid] = nil
+		end
+		return inventory
+	end)
+	if total > 0 then
+		local paid, err = self._deps.currency:Add(player, currency, total, reason)
+		if not paid then
+			-- Can't happen for a loaded player with a sane total; logged so support can refund.
+			self._deps.log(`[InventoryService] {reason}: removed {#list} part(s) but paying {total} {currency} failed ({tostring(err)})`)
+		end
+	end
+	self.Changed:Fire(player, { Added = {}, Removed = list })
+	return true, { Total = total, Count = #list }
+end
+
+function Class.SalvageComponents(self: any, player: any, uids: any): (boolean, any)
+	local ok, result = self:_cashOut(player, uids, "Scrap", PartMath.salvageValue, "Salvage")
+	if not ok then
+		return false, result
+	end
+	return true, { Scrap = result.Total, Count = result.Count }
+end
+
+function Class.SellComponents(self: any, player: any, uids: any): (boolean, any)
+	local ok, result = self:_cashOut(player, uids, "Credits", PartMath.sellValue, "Sell")
+	if not ok then
+		return false, result
+	end
+	return true, { Credits = result.Total, Count = result.Count }
 end
 
 -- Moves components that fail validation (bad data, removed definitions, forged values)
@@ -362,6 +493,15 @@ function InventoryService.SetLocked(player: Player, uid: string, locked: boolean
 end
 function InventoryService.TransferComponent(from: Player, to: Player, uid: string, reason: string, opts: any?)
 	return shared():TransferComponent(from, to, uid, reason, opts)
+end
+function InventoryService.UpgradeComponent(player: Player, uid: string)
+	return shared():UpgradeComponent(player, uid)
+end
+function InventoryService.SalvageComponents(player: Player, uids: { string })
+	return shared():SalvageComponents(player, uids)
+end
+function InventoryService.SellComponents(player: Player, uids: { string })
+	return shared():SellComponents(player, uids)
 end
 function InventoryService.OnChanged(fn: (Player, any) -> ())
 	return shared().Changed:Connect(fn)

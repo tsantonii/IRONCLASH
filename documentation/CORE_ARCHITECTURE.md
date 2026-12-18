@@ -90,7 +90,7 @@ Every save stamps `Stats.LastSeen`; every load stamps `Stats.LastJoin`. On load,
 
 ## Tests
 
-`tests/Cases/*_Test.luau`, run in Studio Play (server): `require(game.ServerStorage.UnitTest.RunUnitTest)()`. 245 tests on main + Core (326 with combat), all passing on 2026-12-18. `tests/TestKit.luau` builds an isolated Core for tests.
+`tests/Cases/*_Test.luau`, run in Studio Play (server): `require(game.ServerStorage.UnitTest.RunUnitTest)()`. 264 tests on main + Core, all passing on 2026-12-18 (`PartEconomy_Test` covers condition, upgrades, salvage/sell, discovery rewards, deleting presets and the schema v3 migration). `tests/TestKit.luau` builds an isolated Core for tests.
 
 ## Incomplete features
 
