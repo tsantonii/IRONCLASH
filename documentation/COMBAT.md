@@ -99,7 +99,9 @@ Last run: 2026-12-18, 93 passed, 0 failed, all six files in one Studio Play sess
 - Which PvE levels a player has unlocked (a progression rule), and how players agree to a PvP fight (challenge or queue).
 - Abilities, animations, effects, spectating and the combat UI. `MatchPlayback` is ready for the animation and UI side.
 
-## Contract additions to propose after PR #4
+## Contract additions
+
+These were added to `SHARED_CONTRACTS.md` section 8 in PR #4 (commit c19760b) and await review:
 
 - The fighting style ids (`Balanced`, `Brawler`, `Speedster`, `Tank`) for `Robot.FightingStyle`.
 - A `Combat_SetFightingStyle(robotId, styleId)` remote, which section 8.7 doesn't list yet.
