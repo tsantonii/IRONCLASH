@@ -19,6 +19,15 @@
 	      fn receives a copy of the current area table and must return the new table.
 	      fn must not yield. Errors if data isn't loaded, the area is unknown, or the result can't be saved.
 	      Only the area's owner calls this for that area (see SHARED_CONTRACTS.md).
+	      Area list and owners: Schema.AREAS.
+
+	  PlayerDataService.GetArea(player, area): table?
+	      Non-yielding read-only snapshot of one area; nil if not loaded.
+
+	  PlayerDataService.IsLoaded(player): boolean
+
+	  PlayerDataService.OnLoaded(fn(player)) / OnChanged(fn(player, area)): Connection
+	      Fired after a player's data loads / after every successful Update.
 
 	Safety:
 	  * Keys are "User_<UserId>" and every write passes {UserId}, for right-to-be-forgotten deletion.
@@ -30,6 +39,7 @@
 
 local Schema = require(script.Schema)
 local SessionLock = require(script.SessionLock)
+local Signal = require(game:GetService("ReplicatedStorage").Shared.Signal)
 
 export type PlayerData = { [string]: any }
 
@@ -77,6 +87,8 @@ local function new(deps: Deps)
 		_waiters = {} :: { [PlayerLike]: { thread } },
 		_left = {} :: { [PlayerLike]: boolean },
 		_started = false,
+		Loaded = Signal.new(), -- (player)
+		Changed = Signal.new(), -- (player, area)
 	}, Service)
 	return self
 end
@@ -184,6 +196,8 @@ function Service._load(self: any, player: PlayerLike)
 	if self._left[player] then
 		-- They left while we were loading: give the lock back straight away.
 		self:_release(player)
+	else
+		self.Loaded:Fire(player)
 	end
 end
 
@@ -326,6 +340,31 @@ function Service.Update(self: any, player: PlayerLike, area: string, fn: (any) -
 		error(`PlayerDataService.Update: "{area}" can't be saved: {why}`, 2)
 	end
 	profile.data[area] = Schema.deepCopy(result)
+	self.Changed:Fire(player, area)
+end
+
+function Service.IsLoaded(self: any, player: PlayerLike): boolean
+	return self._profiles[player] ~= nil and self._status[player] == "loaded" and not self._left[player]
+end
+
+-- Read-only snapshot of one area, without yielding. nil if not loaded.
+function Service.GetArea(self: any, player: PlayerLike, area: string): any
+	if Schema.AREAS[area] == nil then
+		error(`PlayerDataService.GetArea: unknown area "{tostring(area)}"`, 2)
+	end
+	if not self:IsLoaded(player) then
+		return nil
+	end
+	return Schema.frozenCopy(self._profiles[player].data[area])
+end
+
+-- CORE-INTERNAL: the live area table, no copy. Callers must never modify it.
+-- Used only on hot paths inside Core (e.g. every click) to avoid copying.
+function Service._peek(self: any, player: PlayerLike, area: string): any
+	if not self:IsLoaded(player) then
+		return nil
+	end
+	return self._profiles[player].data[area]
 end
 
 -- Starts the service against real Roblox players. Call once.
@@ -449,6 +488,27 @@ end
 
 function PlayerDataService.Update(player: Player, area: string, fn: (any) -> any)
 	getShared():Update(player, area, fn)
+end
+
+function PlayerDataService.GetArea(player: Player, area: string): any
+	return getShared():GetArea(player, area)
+end
+
+function PlayerDataService.IsLoaded(player: Player): boolean
+	return getShared():IsLoaded(player)
+end
+
+function PlayerDataService.OnLoaded(fn: (Player) -> ())
+	return getShared().Loaded:Connect(fn)
+end
+
+function PlayerDataService.OnChanged(fn: (Player, string) -> ())
+	return getShared().Changed:Connect(fn)
+end
+
+-- CORE-INTERNAL: the shared service instance, used by CoreRoot to wire other services.
+function PlayerDataService._getShared()
+	return getShared()
 end
 
 return PlayerDataService
