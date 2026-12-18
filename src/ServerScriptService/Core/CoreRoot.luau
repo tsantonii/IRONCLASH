@@ -32,6 +32,7 @@ local MachineService = require(script.Parent.MachineService)
 local ClickService = require(script.Parent.ClickService)
 local AutoScavengeService = require(script.Parent.AutoScavengeService)
 local SettingsService = require(script.Parent.SettingsService)
+local AdminService = require(script.Parent.AdminService)
 local CoreRemotes = require(script.Parent.CoreRemotes)
 local ConfigValidator = require(script.Parent.ConfigValidator)
 
@@ -126,13 +127,24 @@ function CoreRoot.build(deps: BuildDeps)
 		currency = s.currency,
 		modifiers = s.modifiers,
 		isConnected = deps.isConnected,
+		log = deps.log,
+		config = clickConfig,
 	})
 	s.settings = SettingsService.new({ data = deps.data })
+	s.admin = AdminService.new({
+		data = deps.data,
+		inventory = s.inventory,
+		currency = s.currency,
+		suspicion = s.suspicion,
+		now = deps.now,
+		log = deps.log,
+	})
 
-	-- Validate and repair each player's data as it loads.
+	-- Validate and repair each player's data as it loads, then pay offline earnings.
 	deps.data.Loaded:Connect(function(player)
 		s.loadouts:Repair(player)
 		s.inventory:ValidateAll(player)
+		s.auto:GrantOffline(player)
 	end)
 	return s
 end

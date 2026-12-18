@@ -54,6 +54,16 @@ return function(t)
 		expect.truthy(hasProblem(ConfigValidator.check(c), "SecurityFloor"))
 	end)
 
+	-- Offline earnings settings are checked so a typo can't pay out huge amounts.
+	t.test("detects bad offline earnings config", function()
+		local c = copy()
+		c.Click.AutoScavenge.Offline.RateMultiplier = 5
+		expect.truthy(hasProblem(ConfigValidator.check(c), "RateMultiplier"))
+		local d = copy()
+		d.Click.AutoScavenge.Offline.MaxSeconds = 10
+		expect.truthy(hasProblem(ConfigValidator.check(d), "MinSeconds"))
+	end)
+
 	-- Exactly five categories are required.
 	t.test("detects wrong category count", function()
 		local c = copy()

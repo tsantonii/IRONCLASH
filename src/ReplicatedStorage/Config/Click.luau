@@ -55,6 +55,14 @@ Click.Suspicion = {
 -- Auto-scavenging: a separate, server-driven income. No remote is involved.
 Click.AutoScavenge = {
 	TickSeconds = 5,
+	-- Offline earnings, paid once when the player joins, for the time since their last save.
+	-- Uses only permanent bonuses (upgrade level, game passes); timed boosts and events don't count.
+	Offline = {
+		Enabled = true,
+		RateMultiplier = 0.5, -- fraction of the online auto-scavenge rate
+		MinSeconds = 60, -- shorter absences pay nothing
+		MaxSeconds = 8 * 3600, -- longest absence that pays
+	},
 }
 
 return Click

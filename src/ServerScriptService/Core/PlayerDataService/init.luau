@@ -216,6 +216,10 @@ function Service._save(self: any, profile: Profile, release: boolean): boolean
 	end
 	profile.saving = true
 
+	-- Record when this player was last known to be here (offline earnings use it).
+	if type(profile.data.Stats) == "table" then
+		profile.data.Stats.LastSeen = deps.now()
+	end
 	local snapshot = Schema.deepCopy(profile.data)
 	local userIds = { profile.player.UserId }
 	local saved = false

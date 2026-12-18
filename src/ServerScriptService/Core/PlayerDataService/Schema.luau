@@ -32,6 +32,7 @@ Schema.AREAS = {
 	Upgrades = "Person 4 (via CurrencyService.Purchase); Core reads levels",
 	Tournaments = "Person 4",
 	Entitlements = "Person 4 (game passes, developer product receipts)",
+	Audit = "Person 1 via AdminService (support actions; never sent to the client)",
 }
 
 -- Fresh data for a brand-new player. `now` is os.time() at creation.
@@ -69,14 +70,21 @@ function Schema.default(now: number): { [string]: any }
 			ScrapFromAuto = 0,
 			MachinesOpened = 0,
 			ComponentsObtained = 0,
+			ScrapFromOffline = 0,
 			FirstJoin = now,
-			LastJoin = now,
+			LastJoin = now, -- set on every load
+			LastSeen = now, -- set on every save; offline earnings use LastJoin - LastSeen
+			OfflinePaidAt = 0, -- LastJoin of the session whose offline earnings were paid
+			-- LastOffline = { Scrap, Seconds, At }: the latest offline payout (At = that session's LastJoin)
 		},
 		Robots = {},
 		Progression = {},
 		Upgrades = {}, -- [UpgradeId] = level
 		Tournaments = {},
 		Entitlements = {},
+		Audit = {
+			Admin = {}, -- list of { At, Action, Note, Ok, Detail }, newest last, capped by AdminService
+		},
 	}
 end
 

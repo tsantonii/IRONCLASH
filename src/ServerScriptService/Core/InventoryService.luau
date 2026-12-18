@@ -25,13 +25,14 @@
 	  InventoryService.OnChanged(fn(player, { Added = {ComponentInstance}, Removed = {Uid} }))
 
 	Errors: "not_loaded", "not_owned", "locked", "equipped", "full", "bad_definition",
-	        "bad_rarity", "sold_out", "unavailable", "paid_item", "same_player"
+	        "bad_rarity", "bad_mutation", "sold_out", "unavailable", "paid_item", "same_player"
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = ReplicatedStorage.Config
 local Components = require(Config.Components)
 local Rarities = require(Config.Rarities)
+local Mutations = require(Config.Mutations)
 local InventoryConfig = require(Config.Inventory)
 local CoreUpgrades = require(Config.CoreUpgrades)
 local Signal = require(ReplicatedStorage.Shared.Signal)
@@ -170,6 +171,10 @@ function Class.GrantSpecific(
 	if order < Rarities.Tiers[definition.MinRarity].Order or order > Rarities.Tiers[definition.MaxRarity].Order then
 		return nil, "bad_rarity"
 	end
+	local options = opts or {}
+	if options.Mutation ~= nil and not Mutations.isValid(options.Mutation) then
+		return nil, "bad_mutation"
+	end
 	if not self._deps.data:IsLoaded(player) then
 		return nil, "not_loaded"
 	end
@@ -184,7 +189,6 @@ function Class.GrantSpecific(
 			return nil, err
 		end
 	end
-	local options = opts or {}
 	local component = self._deps.factory:Create(definitionId, rarity, {
 		Source = string.sub(tostring(source), 1, 32),
 		SourceId = if type(options.SourceId) == "string" then string.sub(options.SourceId, 1, 64) else nil,
