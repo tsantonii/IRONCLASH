@@ -10,6 +10,7 @@ local Combat = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat")
 local CombatNet = require(Combat:WaitForChild("CombatNet")) :: any
 local CombatPresenter = require(Combat:WaitForChild("CombatPresenter")) :: any
 local MatchPlayback = require(Combat:WaitForChild("MatchPlayback")) :: any
+local CoreClient = require(ReplicatedStorage.Shared:WaitForChild("CoreClient")) :: any
 
 local player = Players.LocalPlayer
 local current: any = nil
@@ -36,7 +37,13 @@ local function play(packet: any)
 		current:Destroy()
 		current = nil
 	end
-	local ok, presenter = pcall(CombatPresenter.new, packet)
+	-- The player's comfort settings (Core's Settings screen): ReducedMotion and SoundEffects.
+	local settings = nil
+	pcall(function()
+		local profile = CoreClient.GetProfile()
+		settings = profile and profile.Settings
+	end)
+	local ok, presenter = pcall(CombatPresenter.new, packet, CombatPresenter.ComfortFrom(settings))
 	if not ok then
 		warn("[CombatClient] could not show battle: " .. tostring(presenter))
 		return

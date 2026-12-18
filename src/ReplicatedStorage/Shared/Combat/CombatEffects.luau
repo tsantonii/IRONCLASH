@@ -196,6 +196,9 @@ function CombatEffects:Fire(rig: any, seconds: number)
 end
 
 function CombatEffects:Shake(intensity: number)
+	if self.NoShake then
+		return
+	end
 	self._shake = math.max(self._shake, intensity)
 	self._shakeTime = 0
 end
@@ -214,6 +217,9 @@ function CombatEffects:ShakeOffset(dt: number, max: number): Vector3
 end
 
 function CombatEffects:Sound(id: string?, position: Vector3?, volume: number?)
+	if self.Muted then
+		return
+	end
 	if type(id) ~= "string" or id == "" then
 		return
 	end
