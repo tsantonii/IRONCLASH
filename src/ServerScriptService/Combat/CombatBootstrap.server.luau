@@ -66,8 +66,16 @@ local robots = RobotService.new({ PlayerData = PlayerDataService, Loadouts = Loa
 local battles = BattleService.new({
 	Robots = robots,
 	Send = send,
+	-- Person 3's WorldEventService has no combat modifiers yet (SHARED_CONTRACTS 13.5), so this is {} until it
+	-- offers GetActiveModifiers. A missing or failing call never breaks a battle.
 	GetWorld = function()
-		return if WorldEventService then WorldEventService.GetActiveModifiers() else {}
+		if WorldEventService and type(WorldEventService.GetActiveModifiers) == "function" then
+			local ok, modifiers = pcall(WorldEventService.GetActiveModifiers)
+			if ok and type(modifiers) == "table" then
+				return modifiers
+			end
+		end
+		return {}
 	end,
 	OnBattleFinished = nil, -- Person 4: set with CombatServices.Battles:SetOnFinished(fn)
 })

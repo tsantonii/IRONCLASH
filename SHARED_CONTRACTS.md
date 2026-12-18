@@ -323,7 +323,73 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 
 **12.3 Person 3 — visuals.** Rarity colours (`Config.Rarities.*.Color`) are placeholders. Map `Variant`, `Mutation` and `Visual.Seed` to looks; propose `ModelRef` values on definitions.
 
-## 13. Combat (Person 2) *(Proposed on `combat-systems`, PR #4; built as 12.1 suggests)*
+## 13. World events, weather and seasons *(Proposed by Person 3, needs review)*
+
+**Reviewers:** Person 1 (Core modifiers), Person 4 (event rewards, seasonal shops), Person 2 (combat ideas in 13.5).
+
+Boosts from weather, events and seasons go through Core's `EventModifierService` (section 8). This section only adds what Person 3 owns on top: which ones are active, when, and how they look.
+
+### 13.1 Who decides what
+
+| Decision | Owner |
+|---|---|
+| Which weather, global events and seasons are active, and when they start and end | **Person 3**: `WorldEventService` (server) |
+| What each one grants, as Core modifiers (`Luck`, `ClickScrap`, `MutationChance`, `AutoScavenge`) | Person 3 config in `ReplicatedStorage.Config.World`; values must fit `Config.Inventory.ModifierLimits` |
+| Validating, stacking and applying those modifiers | **Person 1**: `EventModifierService`, `ModifierService` (section 8) |
+| Event currencies, shops, quests and rewards | Person 4 |
+| Lighting, particles, audio, banners, countdowns, decorations, reveal effects | Person 3 (client) |
+
+`WorldEventService` never changes inventory, currency or odds itself. It only calls `EventModifierService.Set` and `Clear`.
+
+### 13.2 How modifiers reach Core
+
+- Each active source pushes every modifier in its config to `EventModifierService.Set(id, modifier)`, with these ids:
+  - weather: `"Weather:<n>"`
+  - global event: `"Event:<EventId>:<n>"`
+  - season: `"Season:<SeasonId>:<n>"`
+
+  `<n>` is the modifier's position in that source's list. One id holds one modifier, so a source with two modifiers uses two ids.
+- Each modifier gets `ExpiresAt` = the source's end time + 15 s, so Core drops it even if the world loop stalls. When a source ends, `WorldEventService` clears its ids.
+- `WorldEventService` only touches ids it created. Other areas' modifiers are left alone.
+- A modifier outside Core's limits is skipped and logged, never sent. A unit test checks that every shipped config fits.
+- Players see only the modifiers Core accepted.
+
+### 13.3 Server interface *(server-only)*
+
+```lua
+local WorldEventService = require(game.ServerScriptService.Services.WorldEventService)
+WorldEventService.GetState(): WorldState            -- read-only snapshot (see 13.4)
+WorldEventService.IsSeasonActive(seasonId: string): boolean
+WorldEventService.GetAppliedModifiers()             -- what it has pushed to Core, by id (for debugging)
+WorldEventService.Changed: RBXScriptSignal           -- fires (state) after any start or end
+```
+
+To apply boosts, read Core (`ModifierService.GetLuck`, `GetClick`, and so on), not `WorldEventService`.
+
+### 13.4 Client-visible state
+
+Attributes on `ReplicatedStorage.WorldState` (a Folder the server creates at start). Clients read them and never write them. Times are `workspace:GetServerTimeNow()` seconds.
+
+| Attribute | Type | Meaning |
+|---|---|---|
+| `WeatherId` | string | Active weather id, `"Clear"` when none |
+| `WeatherStartedAt`, `WeatherEndsAt` | number | When it started and ends |
+| `EventsJson` | string | JSON array `[{ Id, StartedAt, EndsAt }]` of active global events |
+| `SeasonId` | string | Active seasonal event id, `""` when none |
+| `SeasonEndsAt` | number | When the season ends |
+| `ModifiersJson` | string | Per Core kind: `{ Add, Multiply, Sources = [{ Source, Mode, Value }] }`. World boosts only, for display |
+| `HistoryJson` | string | The last 10 finished events and weathers `[{ Id, Kind, StartedAt, EndedAt }]` |
+
+No remotes are needed: this is server-to-client display data only.
+
+### 13.5 Requests to other owners
+
+- **Person 1:** please confirm the id scheme in 13.2. Section 8 currently says `"Weather"` and `"Event:<Name>"`; a numbered suffix is needed because one id holds one modifier.
+- **Person 1 / Person 2:** there is no crit-chance event modifier, so the *Critical Chaos* event is switched off. Add a kind (for example `CritChance`) if you want it back.
+- **Person 1:** Core's mutations are `Overclocked`, `Galvanized`, `Corrupted`, `Prismatic` and `Glitched`. Person 3 maps them, and `Variant`, to visuals (12.3). Events can raise mutation chance overall, but cannot target one mutation. Add per-mutation weights if you want themed events like "Prismatic Rush".
+- **Person 4:** seasonal currencies, shops and rewards reference a season by its `Id` in `Config.World.Seasons`. Check `WorldEventService.IsSeasonActive(id)` on the server before selling or granting.
+
+## 14. Combat (Person 2) *(Proposed on `combat-systems`, PR #4; built as 12.1 suggests)*
 
 **Reviewers:** Person 1 (Core use, remotes), Person 3 (arena, sounds, UI), Person 4 (rewards, unlocks). Full details: `documentation/COMBAT.md`.
 
@@ -358,7 +424,8 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
   ```
 - **Person 3.**
   - Arena markers are parts with attribute `ArenaMarker` = `RedCorner` / `BlueCorner` / `RedEntrance` / `BlueEntrance`.
-  - World modifiers come from `WorldEventService.GetActiveModifiers()`: `CombatThemeBoost`, and `CritChanceBonus` from 0 to 0.25.
+  - Arena: combat uses the `RedCorner` / `BlueCorner` markers on the `WorldBuilder` ring.
+  - World modifiers (optional): if `WorldEventService.GetActiveModifiers()` exists, combat reads `CombatThemeBoost` and `CritChanceBonus` (0 to 0.25) from it. It doesn't exist yet (13.5), so combat uses none.
   - `Shared.Combat.CombatPresenter.Crowd` and `.Moment` signals are available.
   - Sound ids go in `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.
 
@@ -373,4 +440,4 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 | 0.3 | 2026-12-17 | Core implemented: schema v2 (migration from v1), five categories, ten rarities, ComponentInstance v2, currencies incl. EventTokens, CurrencyService moved to Core as the validated ledger (Person 4 calls it), RNG/luck/pity/odds, machines, inventory, loadouts, clicking, boosts, event modifiers, RemoteGuard, Core remotes, CoreClient. Supersedes Person 2's slot/rarity/stat proposal (section 12.1). |
 | 0.4 | 2026-12-17 | Offline auto-scavenge earnings (Stats.LastSeen/OfflinePaidAt/LastOffline/ScrapFromOffline). AdminService support tools and the Audit area. GrantSpecific returns `bad_mutation`. `GetAutoScavengePerTick(player, permanentOnly?)`. |
 | 0.5 | 2026-12-17 | Accessibility auto-click: `AutoClick` setting, `Config.Click.AutoClick`, `ClickResult.Auto`, `Stats.AutoClicks` / `ScrapFromAutoClicks`, `CoreClient.SetAutoClick`, `ProfileView.Click.AutoClick`. |
-| 0.5 + combat | 2026-12-17 | Person 2 proposes section 13 (combat on loadouts, the `Robots` area, `Combat_*` remotes, hooks). Version number left for Person 1 to bump on merge. |
+| 0.5 + combat | 2026-12-17 | Person 2 proposes section 14 (combat on loadouts, the `Robots` area, `Combat_*` remotes, hooks). Version number left for Person 1 to bump on merge. |

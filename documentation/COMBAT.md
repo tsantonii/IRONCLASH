@@ -1,6 +1,6 @@
 # Combat Systems
 
-Owner: Person 2 (`combat-systems`). Built on Person 1's Core (merged to `main` in tsantonii/IRONCLASH#5 and #6). The integration points are in `SHARED_CONTRACTS.md` section 13.
+Owner: Person 2 (`combat-systems`). Built on Person 1's Core (merged to `main` in tsantonii/IRONCLASH#5 and #6). The integration points are in `SHARED_CONTRACTS.md` section 14.
 
 Fights are **automatic**. The server simulates the whole battle from both robots' stats and a server seed, and sends the result to the clients. Clients only play it back. Nothing a client sends can change who wins.
 

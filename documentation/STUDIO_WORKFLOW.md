@@ -79,4 +79,4 @@ Studio saves go to the separate `PlayerData_Studio` store, never the live `Playe
 
 ## Models from Blender (Person 3 to finish)
 
-Source `.blend` files go in `assets/blender/`. Import pipeline (export settings, scale, naming, upload) is TBD by Person 3.
+Source `.blend` files go in `assets/blender/`. Export settings, scale, naming, sockets and import steps: see [BLENDER_PIPELINE.md](BLENDER_PIPELINE.md).
