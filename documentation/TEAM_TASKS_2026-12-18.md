@@ -74,7 +74,7 @@ The game takes inspiration from gritty robot boxing: underground arenas, spotlig
     3. Equip it.
     4. The first fight (Person 2's tutorial fight).
 
-    Start it only after `player.Presence == Connected` (contracts section 10). Save the "tutorial done" flag in Settings or Progression; ask Person 1 for a `Settings` entry if you want it in Core.
+    Start it only after `player.Presence == Connected` (contracts section 10). Core now saves the "tutorial done" flag: show the tutorial when `CoreClient.IsTutorialDone()` is false, and call `CoreClient.SetTutorialDone()` when the player finishes or skips it.
 
 ### Movement
 16. **A little faster walking, plus sprint.** Raise the base walk speed a little (16 → about 18). Sprint on Shift (about 26) and a toggle sprint button on mobile. Movement is client-side (`StarterCharacterScripts`), so keep a server check that `WalkSpeed` stays within limits.

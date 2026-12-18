@@ -16,4 +16,7 @@ return {
 	-- Accessibility: the server clicks for the player (Config.Click.AutoClick). Saved, but each
 	-- session switches off after AutoClick.MaxSessionSeconds and must be turned on again.
 	AutoClick = { Type = "boolean", Default = false },
+	-- Set to true when the player finishes or skips the tutorial (Person 3's UI). Not shown on the
+	-- Settings screen. Players may set it themselves: skipping is always allowed, so it unlocks nothing.
+	TutorialDone = { Type = "boolean", Default = false },
 }

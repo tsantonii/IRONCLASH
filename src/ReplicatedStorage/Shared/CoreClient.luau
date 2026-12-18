@@ -27,6 +27,12 @@
 	      the toggle as off when Settings.AutoClick becomes false. profile.Click.AutoClick is
 	      nil if the feature is disabled in config.
 
+	  Tutorial:
+	  CoreClient.IsTutorialDone() -> boolean?   nil until the profile has loaded
+	  CoreClient.SetTutorialDone() -> { ok, err? }
+	      Call when the player finishes OR skips the tutorial. Saved in Settings.TutorialDone,
+	      so it survives rejoining and works on any device.
+
 	  Requests (each yields and returns the server reply table { ok, err?, ... }):
 	  CoreClient.OpenMachine(poolId)  CoreClient.GetOdds(poolId)
 	  CoreClient.Equip(loadoutIndex, uid)  CoreClient.Unequip(loadoutIndex, category)
@@ -137,6 +143,16 @@ function CoreClient.SetSetting(id: string, value: any)
 end
 function CoreClient.SetAutoClick(enabled: boolean)
 	return invoke("Core_UpdateSetting", "AutoClick", enabled == true)
+end
+function CoreClient.SetTutorialDone()
+	return invoke("Core_UpdateSetting", "TutorialDone", true)
+end
+function CoreClient.IsTutorialDone(): boolean?
+	local profile = CoreClient.GetProfile()
+	if profile == nil or profile.Settings == nil then
+		return nil
+	end
+	return profile.Settings.TutorialDone == true
 end
 
 function CoreClient.Start()

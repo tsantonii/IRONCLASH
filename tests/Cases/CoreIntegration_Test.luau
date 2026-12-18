@@ -73,6 +73,18 @@ return function(t)
 		expect.equal(kit.s.settings:Get(p).MusicVolume, 0.3)
 	end)
 
+	-- The tutorial flag starts off, saves through the settings remote, and reaches the profile view.
+	t.test("tutorial done setting", function()
+		local kit, p = setup()
+		local invoke = kit.remotes.Core_UpdateSetting.OnServerInvoke
+		expect.equal(kit.s.settings:Get(p).TutorialDone, false)
+		expect.equal(kit.remotes.Core_GetProfile.OnServerInvoke(p).Profile.Settings.TutorialDone, false)
+		expect.equal(invoke(p, "TutorialDone", "yes").err, "bad_value")
+		expect.truthy(invoke(p, "TutorialDone", true).ok)
+		expect.equal(kit.s.settings:Get(p).TutorialDone, true)
+		expect.equal(kit.remotes.Core_GetProfile.OnServerInvoke(p).Profile.Settings.TutorialDone, true)
+	end)
+
 	-- The profile view contains what the UI needs.
 	t.test("profile remote returns a client view", function()
 		local kit, p = setup()
