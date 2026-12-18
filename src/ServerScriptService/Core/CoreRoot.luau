@@ -1,0 +1,237 @@
+--!strict
+--[[
+	CoreRoot
+	Owner: Person 1 (Core). Nobody else requires this directly: use the service modules.
+
+	Composition root: builds every Core service once and wires their dependencies.
+	  CoreRoot.build(deps) -> services   (tests build an isolated set with fakes)
+	  CoreRoot.get() -> services          (the game's shared set; built on first use)
+	  CoreRoot.start()                    (CoreBootstrap only: config check, remotes, player hooks, timers)
+
+	Service modules (CurrencyService, InventoryService, ...) expose dot-call
+	functions that forward to CoreRoot.get(), so other areas never touch this file.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = ReplicatedStorage.Config
+
+local PlayerDataService = require(script.Parent.PlayerDataService)
+local SuspicionLog = require(script.Parent.SuspicionLog)
+local RemoteGuard = require(script.Parent.RemoteGuard)
+local EventModifierService = require(script.Parent.EventModifierService)
+local BoostService = require(script.Parent.BoostService)
+local ModifierService = require(script.Parent.ModifierService)
+local CurrencyService = require(script.Parent.CurrencyService)
+local RngService = require(script.Parent.RngService)
+local ComponentFactory = require(script.Parent.ComponentFactory)
+local SerialService = require(script.Parent.SerialService)
+local PaidRandomPolicy = require(script.Parent.PaidRandomPolicy)
+local InventoryService = require(script.Parent.InventoryService)
+local LoadoutService = require(script.Parent.LoadoutService)
+local MachineService = require(script.Parent.MachineService)
+local ClickService = require(script.Parent.ClickService)
+local AutoScavengeService = require(script.Parent.AutoScavengeService)
+local SettingsService = require(script.Parent.SettingsService)
+local CoreRemotes = require(script.Parent.CoreRemotes)
+local ConfigValidator = require(script.Parent.ConfigValidator)
+
+local CoreRoot = {}
+
+export type BuildDeps = {
+	data: any, -- PlayerDataService instance
+	now: () -> number, -- os.time
+	clock: () -> number, -- os.clock
+	rng: Random,
+	uid: () -> string,
+	log: (string) -> (),
+	wait: (number) -> (),
+	getPolicy: (player: any) -> any,
+	serialStore: any?,
+	isConnected: (player: any) -> boolean,
+	isPlayer: (any) -> boolean,
+	getRemote: (name: string) -> any,
+	definitions: { [string]: any },
+	pools: { [string]: any }?,
+	clickConfig: any?,
+}
+
+function CoreRoot.build(deps: BuildDeps)
+	local clickConfig = deps.clickConfig or require(Config.Click)
+	local pools = deps.pools or require(Config.LootPools)
+	local s: any = { data = deps.data }
+
+	s.suspicion = SuspicionLog.new({
+		clock = deps.clock,
+		log = deps.log,
+		thresholds = { ["*"] = 30, ClickTooFast = clickConfig.Suspicion.RejectsPerMinuteToLog },
+	})
+	s.remoteGuard = RemoteGuard.new({
+		definitions = deps.definitions,
+		getRemote = deps.getRemote,
+		clock = deps.clock,
+		log = deps.log,
+		suspicion = s.suspicion,
+		isPlayer = deps.isPlayer,
+	})
+	s.events = EventModifierService.new({ now = deps.now })
+	s.boosts = BoostService.new({ data = deps.data, now = deps.now })
+	s.modifiers = ModifierService.new({
+		data = deps.data,
+		events = s.events,
+		boosts = s.boosts,
+		log = deps.log,
+		clickConfig = clickConfig,
+	})
+	s.currency = CurrencyService.new({ data = deps.data, log = deps.log })
+	s.rng = RngService.new({ modifiers = s.modifiers, rng = deps.rng, pools = pools })
+	s.factory = ComponentFactory.new({ rng = deps.rng, uid = deps.uid, now = deps.now })
+	s.serials = SerialService.new({ store = deps.serialStore, wait = deps.wait, log = deps.log, attempts = 3 })
+	s.policy = PaidRandomPolicy.new({ getPolicy = deps.getPolicy, log = deps.log })
+	s.loadouts = LoadoutService.new({ data = deps.data, inventory = nil :: any })
+	s.inventory = InventoryService.new({
+		data = deps.data,
+		factory = s.factory,
+		serials = s.serials,
+		isEquipped = function(player, uid)
+			return s.loadouts:IsEquipped(player, uid)
+		end,
+		now = deps.now,
+		log = deps.log,
+	})
+	s.loadouts._deps.inventory = s.inventory
+	s.machines = MachineService.new({
+		data = deps.data,
+		pools = pools,
+		rng = s.rng,
+		factory = s.factory,
+		inventory = s.inventory,
+		currency = s.currency,
+		serials = s.serials,
+		policy = s.policy,
+		modifiers = s.modifiers,
+		log = deps.log,
+	})
+	s.clicks = ClickService.new({
+		data = deps.data,
+		currency = s.currency,
+		modifiers = s.modifiers,
+		suspicion = s.suspicion,
+		clock = deps.clock,
+		rng = deps.rng,
+		isConnected = deps.isConnected,
+		config = clickConfig,
+	})
+	s.auto = AutoScavengeService.new({
+		data = deps.data,
+		currency = s.currency,
+		modifiers = s.modifiers,
+		isConnected = deps.isConnected,
+	})
+	s.settings = SettingsService.new({ data = deps.data })
+
+	-- Validate and repair each player's data as it loads.
+	deps.data.Loaded:Connect(function(player)
+		s.loadouts:Repair(player)
+		s.inventory:ValidateAll(player)
+	end)
+	return s
+end
+
+--------------------------------------------------------------------------------
+-- The game's shared instance
+--------------------------------------------------------------------------------
+
+local shared: any = nil
+
+local function isConnected(player: any): boolean
+	local ok, presence = pcall(function()
+		return player.Presence
+	end)
+	if not ok then
+		return true -- property unavailable: don't block gameplay
+	end
+	return presence == Enum.PlayerPresence.Connected
+end
+
+function CoreRoot.get()
+	if shared == nil then
+		local HttpService = game:GetService("HttpService")
+		local RunService = game:GetService("RunService")
+		local DataStoreService = game:GetService("DataStoreService")
+		local PolicyService = game:GetService("PolicyService")
+		local Net = require(ReplicatedStorage.Remotes.Net)
+
+		local serialStore: any = nil
+		local ok, store = pcall(function()
+			return DataStoreService:GetDataStore(if RunService:IsStudio() then "Serials_Studio" else "Serials")
+		end)
+		if ok then
+			serialStore = store
+		end
+
+		shared = CoreRoot.build({
+			data = PlayerDataService._getShared(),
+			now = os.time,
+			clock = os.clock,
+			rng = Random.new(),
+			uid = function()
+				return HttpService:GenerateGUID(false)
+			end,
+			log = function(message)
+				warn(message)
+			end,
+			wait = function(seconds)
+				task.wait(seconds)
+			end,
+			getPolicy = function(player)
+				return PolicyService:GetPolicyInfoForPlayerAsync(player)
+			end,
+			serialStore = serialStore,
+			isConnected = isConnected,
+			isPlayer = function(value)
+				return typeof(value) == "Instance" and value:IsA("Player")
+			end,
+			getRemote = Net.server,
+			definitions = Net.Definitions,
+		})
+	end
+	return shared
+end
+
+local started = false
+
+function CoreRoot.start()
+	if started then
+		return
+	end
+	started = true
+	local problems = ConfigValidator.check()
+	if #problems > 0 then
+		error("[Core] Config is invalid, Core NOT started:\n  " .. table.concat(problems, "\n  "))
+	end
+
+	local Players = game:GetService("Players")
+	local s = CoreRoot.get()
+	s.remoteGuard:CreateAll()
+	CoreRemotes.bind(s)
+	CoreRemotes.replicate(s)
+	PlayerDataService.Start()
+
+	Players.PlayerRemoving:Connect(function(player)
+		s.remoteGuard:Forget(player)
+		s.clicks:Forget(player)
+		s.auto:Forget(player)
+		s.suspicion:Forget(player)
+		s.policy:Forget(player)
+	end)
+
+	local interval = require(Config.Click).AutoScavenge.TickSeconds
+	task.spawn(function()
+		while true do
+			task.wait(interval)
+			s.auto:Tick(Players:GetPlayers())
+		end
+	end)
+end
+
+return CoreRoot

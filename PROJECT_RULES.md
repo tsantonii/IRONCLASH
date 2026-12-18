@@ -28,6 +28,12 @@ Every developer (and every AI assistant working for one) follows these rules.
 - Protect player data and purchases: no duplication paths, no unauthorized inventory changes, no client-supplied amounts.
 - Reuse shared modules and `ReplicatedStorage/Config` values instead of hard-coding numbers.
 - Don't invent APIs, modules, or data structures that aren't in `SHARED_CONTRACTS.md`. If you need one, propose it there first.
+- **Remotes:** declare every remote in `ReplicatedStorage/Remotes/Definitions.luau` and bind it only with `RemoteGuard.Bind`. Never create RemoteEvents in your own code or connect `OnServerEvent` directly.
+- **Money and items:** change currencies only through `CurrencyService` and components only through `InventoryService` / `MachineService`. Never write the `Currencies`, `Inventory` or `Collection` data areas yourself.
+- **Randomness that gives rewards** comes only from Core's `RngService` / `MachineService` and `Config/LootPools`. Odds must be shown to players from `Core_GetOdds`.
+- **Never rename stable ids** (currencies, rarities, categories, stats, mutations, data areas, remote names): saved data depends on them. Add new ones instead.
+- Only read/write your own data area, and never yield inside `PlayerDataService.Update`.
+- See `documentation/INTEGRATION_GUIDE.md` for how each area plugs into Core.
 - No major architecture change without documenting it and telling the team.
 
 ## Ownership

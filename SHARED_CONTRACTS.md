@@ -1,128 +1,300 @@
 # IRONCLASH Shared Contracts
 
-**Status: DRAFT v0.1, proposed by Person 1. Nothing here is implemented yet.**
-Every section marked *Proposed* needs a thumbs-up from the developers it affects before code is written against it.
+**Status: v0.3.** Sections marked **Implemented** are built and covered by tests in `tests/` (173 passing in Studio). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
+
+> **Reconciliation note for Person 2 (v0.3).** The project owner's Core brief fixes the robot at **five component categories** (Skeleton, Systems, Neuroptics, Wiring, Shell) and **ten rarities**. That replaces the four slots (Head/Torso/Arms/Legs), six rarities and four stats proposed on `combat-systems` (commit `ff6e2ba`, section 8 there). Core implements loadouts as references to inventory Uids, exactly as that proposal's design rules asked, and answers its open question: **`LoadoutService.IsEquipped` is the equipped check, and `InventoryService` already refuses to remove or trade equipped parts.** See section 12 for what Person 2's section 8 should become.
 
 ## 0. How to change this file
 
 1. Edit it on your own branch and describe the change in your Pull Request.
 2. Tag every developer whose area the change touches.
 3. Person 1 merges contract changes. Bump the version number at the top and add a line to the change log at the bottom.
+4. Never change a stable identifier (currency, rarity, category, stat, mutation, remote name, data area). Add new ones instead; renames break saved data.
 
 ---
 
-## 1. Where things live *(Proposed)*
+## 1. Where things live
 
 | Thing | Location | Owner |
 |---|---|---|
-| Shared modules (types, utilities) | `ReplicatedStorage.Shared` | Person 1 |
-| Tunable data (component definitions, prices, odds, cooldowns) | `ReplicatedStorage.Config` | Each area owns its own config module |
-| Remote definitions | `ReplicatedStorage.Remotes` | Person 1 |
-| Core services (data, inventory, clicking, RNG) | `ServerScriptService.Core` | Person 1 |
+| Shared modules (Signal, Validate, Probability, ComponentValidator, CoreClient) | `ReplicatedStorage.Shared` | Person 1 |
+| Core config (rarities, components, mutations, loot pools, luck, click, currencies, inventory, settings, CoreUpgrades) | `ReplicatedStorage.Config` | Person 1 (balance numbers may be tuned by the area noted in each file) |
+| Remote declarations and lookup | `ReplicatedStorage.Remotes.Definitions`, `.Net` | Person 1 (others add entries by PR) |
+| Remote instances (created at runtime) | `ReplicatedStorage.IRONCLASH_Remotes` | Server only |
+| Core services | `ServerScriptService.Core` | Person 1 |
 | Combat services | `ServerScriptService.Combat` | Person 2 |
 | Economy/progression services | `ServerScriptService.Progression` | Person 4 |
+| UI, world, assets | `StarterGui`, `StarterPlayer`, `assets/` | Person 3 |
 
-## 2. Player data *(Proposed)*
+Requiring Core services: `require(game.ServerScriptService.Core.<ServiceName>)`. They are usable as soon as they're required (built on first use); `CoreBootstrap` starts the player hooks, remotes and timers.
 
-### Storage rules
-- One DataStore entry per player, key `User_<UserId>` (e.g. `User_12345`). Never names or random IDs.
-  This key format lets Roblox delete a player's data automatically for right-to-be-forgotten requests.
-- Pass `{player.UserId}` as the user-ID list on every write.
-- Only `PlayerDataService` (Person 1) reads or writes the DataStore. Everyone else goes through its interface.
-- Data is versioned (`Version` field) and migrated on load when the schema changes.
-- Session locking prevents two servers from writing the same player at once (protects against duplication).
+## 2. Player data **(Implemented: `PlayerDataService`, schema v2)**
 
-### Schema v1 (top level)
+### 2.1 Storage rules
+- One DataStore entry per player, key `User_<UserId>`. Every write passes `{player.UserId}` (right-to-be-forgotten).
+- Only `PlayerDataService` reads or writes it. Everyone else goes through its interface or a Core service.
+- Stored value: `{ Data = PlayerData, Session = { Id, Time }? }`. `Session` is the session lock (stale after 5 min).
+- Store `PlayerData` live, `PlayerData_Studio` in Studio. Without Studio API access, data is memory-only and nothing is saved (warning printed).
+- Unsafe load (still locked, DataStore down, saved by a newer schema) = the player is kicked with a "please rejoin" message, never given blank data that would overwrite their save.
+- Autosave every 60 s, save on leave and on shutdown (`BindToClose`). A failed save returns `false` and is logged; it is never reported as saved.
+- Migrations run on load (`Schema.Migrations[n]` turns version n into n+1); missing fields are then filled from defaults. Nothing is deleted: data that can't be converted goes to `Inventory.Quarantine`.
+
+### 2.2 Schema v2
 
 ```lua
 type PlayerData = {
-	Version: number,               -- schema version, starts at 1
-	Currencies: {                  -- values written only through CurrencyService (Person 4)
-		Scrap: number,
-		Credits: number,
-		Cores: number,
-	},
+	Version: number,                 -- 2
+	Currencies: { Scrap: number, Credits: number, Cores: number, EventTokens: number },  -- whole numbers >= 0
 	Inventory: {
-		Components: { [string]: ComponentInstance },  -- keyed by ComponentInstance.Uid
+		Components: { [Uid]: ComponentInstance },
+		Quarantine: { [Uid]: { Reason: string, Data: any } }, -- failed validation; kept, never deleted
 	},
-	Robots: { [string]: any },     -- TBD by Person 2 (robot assembly)
-	Progression: { [string]: any },-- TBD by Person 4 (machines, upgrades, collection)
-	Stats: {
-		TotalClicks: number,
-		FirstJoin: number,         -- os.time()
-		LastJoin: number,
-	},
+	Loadouts: { Active: number, List: { { Slots: { [Category]: Uid } } } },
+	Collection: { Discovered: { [DefinitionId]: { FirstAt: number, Count: number, Rarities: { [Rarity]: true } } } },
+	Boosts: { Active: { [BoostId]: { Kind: ModifierKind, Value: number, ExpiresAt: number, Source: string } } },
+	Rng: { Pity: { [PoolId]: { [Rarity]: number } } },   -- opens since last hit of that rarity
+	Settings: { [SettingId]: any },                     -- see Config.Settings
+	Stats: { TotalClicks, CritClicks, ScrapFromClicks, ScrapFromAuto, MachinesOpened, ComponentsObtained, FirstJoin, LastJoin: number },
+	Robots: { [string]: any },        -- Person 2
+	Progression: { [string]: any },   -- Person 4
+	Upgrades: { [UpgradeId]: number },-- Person 4 writes levels; Core reads (Config.CoreUpgrades)
+	Tournaments: { [string]: any },   -- Person 4
+	Entitlements: { [string]: any },  -- Person 4 (game passes, product receipts)
 }
 ```
 
-Each area owns its own sub-table and proposes its fields here before using them.
+**Area owners** (only the owner writes an area; the authoritative list is `Schema.AREAS`):
 
-### Component instance *(Proposed)*
+| Area | Written by |
+|---|---|
+| Currencies | `CurrencyService` only (everyone else calls it) |
+| Inventory, Collection | `InventoryService` / `MachineService` |
+| Loadouts | `LoadoutService` |
+| Boosts | `BoostService` |
+| Rng | `MachineService` |
+| Settings | `SettingsService` |
+| Stats | Core; other areas propose new counters here |
+| Robots | Person 2 |
+| Progression, Upgrades, Tournaments, Entitlements | Person 4 |
+
+### 2.3 ComponentInstance
 
 ```lua
 type ComponentInstance = {
-	Uid: string,           -- unique, generated on the server only (HttpService:GenerateGUID(false))
-	DefinitionId: string,  -- key into ReplicatedStorage.Config component definitions
-	AcquiredAt: number,    -- os.time()
-	Source: string,        -- how it was obtained, e.g. "Click", "Machine", "Trade", "Event"
+	Uid: string,                 -- server-generated GUID
+	DefinitionId: string,        -- key in Config.Components.Definitions
+	Category: Category,          -- matches the definition
+	Rarity: Rarity,              -- within the definition's MinRarity..MaxRarity
+	Stats: { [StatId]: number }, -- exactly the category's stats, 2 decimals
+	Quality: number,             -- 0..1, average roll quality
+	Mutation: Mutation,          -- "None" or a mutation id
+	Variant: string,             -- a definition variant id (Person 3 maps to looks)
+	Visual: { Seed: number },    -- integer seed for procedural tint/wear (Person 3)
+	AcquiredAt: number,          -- os.time()
+	Source: string,              -- "Machine" | "Reward" | "Event" | "Trade" | "Admin" | ...
+	SourceId: string?,           -- e.g. pool id, or the sender's UserId for trades
+	PaidRandom: boolean,         -- came from a paid random source (trading rules)
+	Locked: boolean,             -- player lock: can't be removed or traded
+	Serial: number?,             -- global serial for Serialized rarities / limited editions
+	EditionCap: number?,         -- copy of the definition's cap
 }
 ```
 
-Component **definitions** (name, slot, rarity, stats, model reference) live in `ReplicatedStorage.Config`.
-Slots, rarities and stat names are TBD with Person 2 (stats) and Person 3 (visuals).
+Every instance must pass `Shared.ComponentValidator.validate` (no unknown fields, every stat inside what the generator could roll). Stats = `lerp(Min, Max, quality) × rarity StatMultiplier × mutation multiplier`.
 
-## 3. Core service interfaces *(Proposed, server-only)*
-
-These are the functions other areas may call. Signatures may change until v1.0.
+### 2.4 PlayerDataService interface (server)
 
 ```lua
--- PlayerDataService (Person 1)
-PlayerDataService.WaitForData(player: Player): PlayerData?        -- nil if the player left
-PlayerDataService.Update(player: Player, area: string, fn: (any) -> any)
--- 'area' is the sub-table name ("Robots", "Progression", ...). Only the owning area updates it.
-
--- InventoryService (Person 1)
-InventoryService.GrantComponent(player: Player, definitionId: string, source: string): ComponentInstance?
-InventoryService.RemoveComponent(player: Player, uid: string, reason: string): boolean
-InventoryService.GetComponents(player: Player): { [string]: ComponentInstance }
-
--- RngService (Person 1)
-RngService.Roll(player: Player, tableId: string): string           -- returns a result id; applies the player's luck
-RngService.GetOdds(player: Player, tableId: string): { [string]: number }  -- exact % per outcome, summing to 100
+PlayerDataService.WaitForData(player): PlayerData?      -- yields; frozen snapshot; nil if left/failed
+PlayerDataService.GetArea(player, area): table?         -- non-yielding frozen snapshot of one area
+PlayerDataService.IsLoaded(player): boolean
+PlayerDataService.Update(player, area, fn)               -- fn(copy) -> new table; must not yield; errors on bad result
+PlayerDataService.OnLoaded(fn(player)): Connection
+PlayerDataService.OnChanged(fn(player, area)): Connection
 ```
 
-Currency mutation goes through **CurrencyService (Person 4)**, which stores values via `PlayerDataService`.
+## 3. Identifiers
 
-## 4. Remotes *(Proposed)*
+| Kind | Values (stable) |
+|---|---|
+| Category | `Skeleton`, `Systems`, `Neuroptics`, `Wiring`, `Shell` |
+| Stats | Skeleton: `Durability`, `Weight`, `Stability` · Systems: `Power`, `Energy` · Neuroptics: `Accuracy`, `Reaction`, `CritChance` · Wiring: `AttackSpeed`, `Efficiency`, `AbilityRate` · Shell: `Armor`, `Resistance` |
+| Rarity (low→high) | `Common`, `Uncommon`, `Rare`, `Epic`, `Legendary`, `Mythic`, `Divine`, `Celestial`, `Secret`, `Exclusive` |
+| Mutation | `None`, `Overclocked`, `Galvanized`, `Corrupted`, `Prismatic`, `Glitched` |
+| Currency | `Scrap`, `Credits`, `Cores`, `EventTokens` |
+| Modifier kind | `Luck`, `ClickScrap`, `MutationChance`, `AutoScavenge` |
+| Core upgrade ids | `ClickPower`, `ClickMultiplier`, `CritChance`, `CritPower`, `Luck`, `AutoScavenge`, `LoadoutSlots`, `InventorySpace` |
+| Loot pools | `ScrapHeap`, `Foundry`, `CoreVault`, `EventCrate` (placeholder content) |
 
-- All RemoteEvents/RemoteFunctions are declared in one module in `ReplicatedStorage.Remotes`. The server creates them at startup; nobody creates remotes anywhere else.
-- Naming: `Area_Action`, e.g. `Core_Click`, `Combat_RequestMatch`, `Economy_BuyUpgrade`.
-- Every server handler must:
-  1. Check argument types and ranges (reject anything unexpected).
-  2. Check the player owns what they reference (component Uid, robot, machine).
-  3. Apply a per-player rate limit.
-  4. Never accept amounts, prices, rewards or results from the client. The client sends intent ("I clicked", "buy upgrade X"); the server works out the result.
-- Prefer RemoteEvents. Use RemoteFunctions only for client→server requests that need a reply, never server→client.
+Combat meaning of each stat is Person 2's call (section 12).
 
-## 5. Clicking *(Proposed)*
+## 4. Remotes **(Implemented: `Remotes.Definitions`, `Remotes.Net`, `Core.RemoteGuard`)**
 
-- `Core_Click` is fired by the client; the server applies a minimum interval per player (value in Config) and ignores clicks faster than that.
-- Rewards from a click are decided on the server by Person 4's economy rules.
+- Every remote is declared in `ReplicatedStorage.Remotes.Definitions` with `Kind`, `From`, `Args` and `Rate`. Add yours there by PR. Naming: `Area_Action`.
+- The server creates all declared remotes at startup in `ReplicatedStorage.IRONCLASH_Remotes`. Clients find them with `Net.client(name)`.
+- Bind client→server handlers **only** with `RemoteGuard.Bind(name, handler)`. Before your handler runs it has checked the caller is a Player, the rate limit, argument count/types/sizes/ranges, and (if `Exclusive`) that no earlier request from that player is still running. Handler errors are contained.
+- Your handler must still check **ownership** and must never accept amounts, prices, stats, damage, rarity, or results from the client. Clients send intent only.
+- RemoteFunctions are client→server only. Rejected calls return `{ ok = false, err = "rate_limited" | "bad_request" | "busy" | "server_error" }`.
+- Send to clients with `RemoteGuard.Fire(player, name, ...)` / `RemoteGuard.FireAll(name, ...)`.
+- Rejections are counted in the `SuspicionLog` for analysis. Nothing is kicked or banned automatically.
 
-## 6. RNG, luck and paid random items *(Proposed)*
+### 4.1 Core remotes
 
-- All random outcomes that affect inventory or currency come from `RngService` on the server.
-- Every loot table is defined in Config with explicit weights, so exact % odds can always be shown to players, including after luck boosts.
-- **Paid random items rule:** anything random bought with Robux, or with a currency that can be bought with Robux (including luck boosts), must:
-  - check `PolicyService:GetPolicyInfoForPlayerAsync(player).ArePaidRandomItemsRestricted` on the server and offer restricted players a non-random alternative,
-  - show every outcome's % odds before purchase.
-- Trading items that came from paid random sources is allowed only where `IsPaidItemTradingAllowed` is true.
+| Remote | Kind | Client sends | Server replies / sends |
+|---|---|---|---|
+| `Core_Click` | Event C→S | `seq: integer` (strictly increasing; duplicate guard only) | `Core_ClickResult` on accepted clicks only |
+| `Core_ClickResult` | Event S→C | | `{ Seq, Scrap, Crit, Combo, ComboMultiplier, Overcharged, Charge, Balance }` |
+| `Core_OpenMachine` | Function | `poolId` | `{ ok, Component?, IsNewDiscovery?, PityTriggered?, err? }` |
+| `Core_GetOdds` | Function | `poolId` | `{ ok, Odds? }` (section 6) |
+| `Core_GetProfile` | Function | | `{ ok, Profile }` client view (section 9) |
+| `Core_EquipComponent` | Function | `loadoutIndex, uid` | `{ ok, err? }` |
+| `Core_UnequipSlot` | Function | `loadoutIndex, category` | `{ ok, err? }` |
+| `Core_SetActiveLoadout` | Function | `loadoutIndex` | `{ ok, err? }` |
+| `Core_CreateLoadout` | Function | | `{ ok, Index?, err? }` |
+| `Core_SetComponentLocked` | Function | `uid, locked` | `{ ok, err? }` |
+| `Core_UpdateSetting` | Function | `settingId, value` | `{ ok, err? }` |
+| `Core_DataChanged` | Event S→C | | `(area, snapshot)` for Currencies, Loadouts, Collection, Boosts, Settings, Stats, Upgrades, Rng (once per frame per area) |
+| `Core_InventoryChanged` | Event S→C | | `{ Added = { ComponentInstance }, Removed = { Uid } }` |
+| `Core_ModifiersChanged` | Event S→C | | `{ [id]: EventModifier }` |
 
-## 7. Starting gameplay for a player *(Proposed)*
+Robots, Progression, Tournaments and Entitlements are **not** replicated by Core; their owners send what their UI needs.
 
-Start a player's gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.PlayerPresence.Connected`, not on `PlayerAdded`. Mobile players may be watching a pre-roll ad until then.
+## 5. Clicking **(Implemented: `Core.ClickService`)**
+
+- Server keeps the authoritative schedule per player on `os.clock()`. Client timestamps are never read.
+- Interval = `Config.Click.MinInterval` (0.12 s ≈ 8.3/s) clamped to `[SecurityFloor 0.10, SecurityCeiling 0.16]`. **Nothing a player buys or earns changes it.**
+- Accept if `now >= nextAllowed - JitterTolerance (0.03)`, then `nextAllowed = max(now, nextAllowed) + interval`. Early packets from network jitter are accepted, but the sustained maximum stays exactly `1 / interval`.
+- Rejected clicks: no reward, no reply, no data writes; counted in SuspicionLog only.
+- Only players with `Presence == Connected` can click (pre-roll ads).
+- Reward (server only): `(BaseScrap + ClickPower) × Multiplier × combo × overcharge × crit`, fractions carried to the next click. Multiplier = `1 + ClickMultiplier upgrades + ClickScrap boosts + ClickScrap event adds`, × event/source multipliers (all via `ModifierService`).
+- Auto-scavenging is a separate server timer (`AutoScavengeService`), tagged `AutoScavenge`, never counted as clicks.
+- Future accessibility auto-click or server automation must use a separate entry point with its own source tag and rate, never `Core_Click`.
+
+```lua
+ClickService.GetEffectiveInterval(): number
+ClickService.GetState(player): { Combo, Charge, OverchargeActive }?
+```
+
+## 6. RNG, luck and paid random items **(Implemented: `RngService`, `MachineService`, `Shared.Probability`)**
+
+- All random outcomes that affect inventory come from `RngService` / `MachineService` on the server, from pools in `Config.LootPools`. No other script rolls rewards.
+- **Luck:** `L = clamp((1 + additive) × multipliers, 1, MaxLuck = 10)`. Additive: Luck upgrades, Luck boosts, collection bonus (+0.01 per discovered definition, max +0.25), event/weather `Add` modifiers, registered sources. Multipliers: event/weather `Multiply` modifiers, registered sources.
+- **How luck changes odds:** `weight' = weight × L ^ LuckScaling(rarity)` then normalise to 100%. Common has scaling 0; rarer tiers grow faster. A weight of 0 stays 0 (luck can never add a rarity a pool lacks). `Exclusive` ignores luck. Pools with `LuckAllowed = false` ignore luck.
+- **Rolling:** rarity first, then a definition among the pool's entries that can drop at that rarity. `ConfigValidator` refuses to start Core if any rarity with weight has no eligible definition.
+- **Pity:** pool rule `{ Rarity, Threshold }`: after `Threshold - 1` opens without at least that rarity, the next open is guaranteed at least that rarity. Counters persist in `Rng.Pity`.
+- **Mutations:** chance `min(0.5, 0.05 × (1 + 0.25 × (L - 1)) × MutationChance multiplier)`.
+- **Displayed odds = rolled odds:** client and server both use `Shared.Probability`; `RngService.GetOdds` returns exactly what the next roll uses (tested to match 40,000 real rolls).
+- **Paid random items:** pools whose cost currency is `RobuxPurchasable` must be `PaidRandom = true` (validated at startup). `MachineService` checks `PolicyService.ArePaidRandomItemsRestricted` on the server, **fail-closed**. Components from paid pools carry `PaidRandom = true`; `TransferComponent` refuses them unless the caller checked `IsPaidItemTradingAllowed`.
+
+```lua
+type Odds = {
+	PoolId: string, Luck: number,
+	Rarities: { [Rarity]: number },                                    -- percent, sums to 100
+	Items: { { DefinitionId: string, Rarity: Rarity, Percent: number } }, -- every outcome, sums to 100
+	Pity: { { Rarity: Rarity, Threshold: number } }?,
+}
+RngService.GetOdds(player?, poolId): Odds?
+RngService.GetLuck(player): number
+MachineService.OpenMachine(player, poolId): (result?, err?)  -- result = { Component, IsNewDiscovery, PityTriggered }
+MachineService.SetUnlockCheck(fn(player, poolId) -> boolean)   -- Person 4; must not yield
+PaidRandomPolicy.IsRestricted(player): boolean                 -- yields first call; fail-closed
+PaidRandomPolicy.IsPaidTradingAllowed(player): boolean
+```
+
+OpenMachine errors: `bad_pool`, `disabled`, `not_loaded`, `machine_locked`, `restricted`, `full`, `insufficient`, `sold_out`, `unavailable`.
+
+## 7. Currency, inventory and loadouts **(Implemented)**
+
+```lua
+-- CurrencyService: the only writer of Currencies. Amounts: whole, > 0, <= MaxTransaction. Balances 0..MaxBalance.
+CurrencyService.Get(player, currency): number?
+CurrencyService.CanAfford(player, currency, amount): boolean
+CurrencyService.Add(player, currency, amount, reason): (ok, newBalanceOrErr)
+CurrencyService.Spend(player, currency, amount, reason): (ok, newBalanceOrErr)
+CurrencyService.Purchase(player, currency, cost, reason, area, applyFn): (ok, err?)  -- charges only if applyFn succeeds
+CurrencyService.OnChanged(fn(player, currency, delta, newBalance, reason))
+-- errors: not_loaded, bad_currency, bad_amount, insufficient, apply_failed, bad_area
+
+-- InventoryService: the only writer of Inventory and Collection.
+InventoryService.GetComponents(player) / GetComponent(player, uid) / Owns(player, uid) / Count(player) / Capacity(player)
+InventoryService.GrantSpecific(player, definitionId, rarity, source, opts?): (ComponentInstance?, isNewOrErr)  -- rewards/events; may yield
+InventoryService.RemoveComponent(player, uid, reason): (ok, err?)      -- refuses locked/equipped
+InventoryService.SetLocked(player, uid, locked): (ok, err?)
+InventoryService.TransferComponent(from, to, uid, reason, opts?): (ok, err?)  -- trading; opts.AllowPaidRandom
+InventoryService.OnChanged(fn(player, { Added, Removed }))
+-- errors: not_loaded, not_owned, locked, equipped, full, bad_definition, bad_rarity, sold_out, unavailable, paid_item, same_player
+
+-- LoadoutService: five slots, one per category, holding Uids (never copies).
+LoadoutService.GetLoadouts(player) / GetActiveLoadout(player) -> { [Category]: ComponentInstance }
+LoadoutService.IsComplete(player, index?) / IsEquipped(player, uid) / MaxLoadouts(player)
+LoadoutService.Equip(player, index, uid) / Unequip(player, index, category) / SetActive(player, index) / CreateLoadout(player)
+-- errors: not_loaded, bad_index, not_owned, invalid_component, bad_category, max_loadouts
+```
+
+Saved loadouts: 3 + `LoadoutSlots` upgrades, hard max 8. Inventory: 500 + `InventorySpace` upgrades. On load, invalid components are quarantined and broken loadouts repaired.
+
+## 8. Event modifiers, boosts and modifier sources **(Implemented)**
+
+```lua
+type EventModifier = { Kind: ModifierKind, Mode: "Add" | "Multiply", Value: number, ExpiresAt: number?, Source: string? }
+EventModifierService.Set(id, modifier): (ok, err?)   -- server-wide (this server); same id replaces
+EventModifierService.Clear(id)
+EventModifierService.GetActive(): { [id]: EventModifier }
+EventModifierService.Aggregate(kind): (add, mult)
+EventModifierService.OnChanged(fn(active))
+
+BoostService.AddTimed(player, boostId, kind, value, seconds, source): (ok, err?)  -- per player, saved, real-time expiry
+BoostService.GetActive(player) / Aggregate(player, kind)
+
+ModifierService.GetLuck(player): (luck, breakdown)
+ModifierService.GetClick(player): { BaseScrap, Multiplier, CritChance, CritMultiplier }
+ModifierService.GetMutationChanceMultiplier(player) / GetAutoScavengePerTick(player)
+ModifierService.RegisterSource(name, fn(player, kind) -> (add?, mult?))  -- permanent bonuses (game passes); must not yield
+```
+
+Limits per kind: `Config.Inventory.ModifierLimits` (e.g. Luck Add ≤ 5, Multiply ≤ 3). Weather (Person 3) uses id `"Weather"`; events use `"Event:<Name>"`.
+
+## 9. Client API **(Implemented: `ReplicatedStorage.Shared.CoreClient`)**
+
+UI code uses this instead of touching remotes:
+
+```lua
+CoreClient.Start()                      -- once, from a LocalScript
+CoreClient.Ready: Signal(profile)       CoreClient.GetProfile(): ProfileView?
+CoreClient.Click(): boolean             -- fires CoreClient.Clicked immediately for feedback
+CoreClient.Clicked: Signal()            CoreClient.ClickConfirmed: Signal(ClickResult)
+CoreClient.OpenMachine(poolId) / GetOdds(poolId) / Equip(i, uid) / Unequip(i, category)
+CoreClient.SetActiveLoadout(i) / CreateLoadout() / SetLocked(uid, locked) / SetSetting(id, value)
+CoreClient.DataChanged: Signal(area, snapshot)   CoreClient.InventoryChanged: Signal(delta)   CoreClient.ModifiersChanged: Signal(active)
+```
+
+`ProfileView` = `{ Currencies, Components, QuarantinedCount, Loadouts, Collection, Boosts, Settings, Stats, Upgrades, Rng, MaxLoadouts, Capacity, Luck, EventModifiers, Click = { Interval, JitterTolerance } }`.
+
+## 10. Starting gameplay for a player
+
+Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.PlayerPresence.Connected`, not on `PlayerAdded`. Core's clicking and auto-scavenging already wait for it.
+
+## 11. Known gaps *(not built yet)*
+
+- Cross-server events (MessagingService) and global announcements.
+- Offline auto-scavenge earnings.
+- Accessibility auto-click / server automation entry point (design in section 5).
+- Admin tools: inspecting/restoring quarantined components, granting currency.
+- Duplicate protection beyond pity (e.g. "no duplicate until set complete").
+- Converting v1 components out of quarantine (no v1 components were ever granted in production).
+
+## 12. Proposals awaiting agreement *(Proposed)*
+
+**12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
+- A robot = one saved loadout (`LoadoutService`) + Person 2's own `Robots` data (name, fighting style) keyed by loadout index. Combat reads parts with `LoadoutService.GetActiveLoadout` and checks `IsComplete`.
+- Stat mapping is Person 2's: e.g. Health from Skeleton `Durability`, damage from Systems `Power`, speed from Wiring `AttackSpeed`, defence from Shell `Armor`. Combat computes and never stores stats.
+- Robot creation/rename remotes stay Person 2's (`Combat_*`); equip/unequip use Core's `Core_EquipComponent` / `Core_UnequipSlot`.
+
+**12.2 Person 4 — economy.** Prices in `Config.LootPools.*.Cost` and upgrade costs are yours to tune by PR. Confirm whether `Cores` is Robux-purchasable (currently assumed **yes**, making `CoreVault` a paid random item).
+
+**12.3 Person 3 — visuals.** Rarity colours (`Config.Rarities.*.Color`) are placeholders. Map `Variant`, `Mutation` and `Visual.Seed` to looks; propose `ModelRef` values on definitions.
 
 ---
 
@@ -131,3 +303,5 @@ Start a player's gameplay (tutorials, timers, rewards) only after `player.Presen
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-17 | First draft by Person 1. |
+| 0.2 | 2026-12-17 | PlayerDataService implemented: storage format, Studio store, kick-on-unsafe-load, WaitForData/Update details. |
+| 0.3 | 2026-12-17 | Core implemented: schema v2 (migration from v1), five categories, ten rarities, ComponentInstance v2, currencies incl. EventTokens, CurrencyService moved to Core as the validated ledger (Person 4 calls it), RNG/luck/pity/odds, machines, inventory, loadouts, clicking, boosts, event modifiers, RemoteGuard, Core remotes, CoreClient. Supersedes Person 2's slot/rarity/stat proposal (section 12.1). |

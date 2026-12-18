@@ -1,39 +1,64 @@
 {
   "name": "IRONCLASH",
-  "globIgnorePaths": ["**/.gitkeep", "**/*.md"],
+  "globIgnorePaths": [
+    "**/.gitkeep",
+    "**/*.md"
+  ],
   "tree": {
     "$className": "DataModel",
-
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,
-      "Shared": { "$path": "src/ReplicatedStorage/Shared" },
-      "Config": { "$path": "src/ReplicatedStorage/Config" },
-      "Remotes": { "$path": "src/ReplicatedStorage/Remotes" }
+      "Shared": {
+        "$path": "src/ReplicatedStorage/Shared"
+      },
+      "Config": {
+        "$path": "src/ReplicatedStorage/Config"
+      },
+      "Remotes": {
+        "$path": "src/ReplicatedStorage/Remotes"
+      }
     },
-
     "ServerScriptService": {
       "$ignoreUnknownInstances": true,
-      "Core": { "$path": "src/ServerScriptService/Core" },
-      "Combat": { "$path": "src/ServerScriptService/Combat" },
-      "Progression": { "$path": "src/ServerScriptService/Progression" },
-      "Services": { "$path": "src/ServerScriptService/Services" }
+      "Core": {
+        "$path": "src/ServerScriptService/Core"
+      },
+      "Combat": {
+        "$path": "src/ServerScriptService/Combat"
+      },
+      "Progression": {
+        "$path": "src/ServerScriptService/Progression"
+      },
+      "Services": {
+        "$path": "src/ServerScriptService/Services"
+      }
     },
-
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "UnitTest": {
+        "$path": "tests"
+      }
+    },
     "StarterPlayer": {
       "$ignoreUnknownInstances": true,
       "StarterPlayerScripts": {
         "$ignoreUnknownInstances": true,
-        "IRONCLASH": { "$path": "src/StarterPlayer/StarterPlayerScripts" }
+        "IRONCLASH": {
+          "$path": "src/StarterPlayer/StarterPlayerScripts"
+        }
       },
       "StarterCharacterScripts": {
         "$ignoreUnknownInstances": true,
-        "IRONCLASH": { "$path": "src/StarterPlayer/StarterCharacterScripts" }
+        "IRONCLASH": {
+          "$path": "src/StarterPlayer/StarterCharacterScripts"
+        }
       }
     },
-
     "StarterGui": {
       "$ignoreUnknownInstances": true,
-      "IRONCLASH": { "$path": "src/StarterGui" }
+      "IRONCLASH": {
+        "$path": "src/StarterGui"
+      }
     }
   }
 }
