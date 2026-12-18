@@ -245,6 +245,13 @@ CombatConfig.Pvp = table.freeze({
 	NormalizeTarget = 400, NormalizeStrength = 0.7,
 	ChallengeSeconds = 30, -- a challenge expires after this
 	MaxSpectators = 30,
+	-- Saved robots: if nobody suitable is queued after SavedRobotWaitSeconds, the player fights a saved
+	-- copy of another player's robot (same fairness rules). Only the live player's rating changes.
+	SavedRobotWaitSeconds = 15,
+	SavedRobotRetrySeconds = 20, -- if no copy fits, look again after this
+	SavedRobotSaveEverySeconds = 60, -- a player's copy is updated at most this often
+	SavedRobotDays = 7, -- copies expire after this
+	SavedRobotCasualRatingWindow = 1000, -- casual matches on power, so look at a wide rating range
 })
 
 -- Client presentation (pure visuals; never affects results). Person 3 may restyle any of this.
