@@ -63,6 +63,7 @@ Tests live in `tests/` and sync to `ServerStorage.UnitTest` (they never reach pl
 
 Pass a name to run one file, e.g. `require(game.ServerStorage.UnitTest.RunUnitTest)("PlayerData")`.
 New test files go in `tests/Cases/` as `<ModuleName>_Test.luau` and return `function(t) ... end`.
+Helpers that aren't tests (like `tests/TestKit.luau`, which builds an isolated Core with fake players) go directly in `tests/`, not in `Cases/`.
 
 ## Testing saves in Studio
 

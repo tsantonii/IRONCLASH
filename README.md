@@ -57,4 +57,6 @@ tools/               Setup scripts
 - [PROJECT_RULES.md](PROJECT_RULES.md): rules every developer follows
 - [SHARED_CONTRACTS.md](SHARED_CONTRACTS.md): shared data structures and interfaces between areas
 - [GAME_DESIGN.md](GAME_DESIGN.md): what the game is
+- [documentation/INTEGRATION_GUIDE.md](documentation/INTEGRATION_GUIDE.md): how to build on Core (data, currency, inventory, remotes, clicking)
+- [documentation/CORE_ARCHITECTURE.md](documentation/CORE_ARCHITECTURE.md): how Core works inside, known gaps and risks
 - [CHANGELOG.md](CHANGELOG.md): what changed and when
