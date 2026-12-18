@@ -86,6 +86,17 @@ return function(t)
 		k.robots:RefilterNames(p)
 		expect.equal(k.robots:GetRobot(p, 1).Name, "Robot 1")
 	end)
+	t.test("refiltering works with a filter that waits on the web, like Roblox's", function()
+		local k = K.new({ FilterName = function(_, text)
+			task.wait() -- the real filter is a web call
+			return (string.gsub(text, "badword", "#######"))
+		end })
+		local p = k:player()
+		k.robots:Rename(p, 1, "Okay")
+		k.data[p.UserId].Robots.Robots["1"].Name = "my badword bot" -- saved before a filter update
+		k.robots:RefilterNames(p)
+		expect.equal(k.robots:GetRobot(p, 1).Name, "my ####### bot")
+	end)
 	t.test("a player whose data isn't loaded gets NotLoaded, not an error", function()
 		local k = K.new(); local p = k:player()
 		k.data[p.UserId] = nil; k.loadouts[p.UserId] = nil

@@ -52,7 +52,13 @@ function CombatTestKit.new(opts: any?)
 		Update = function(player, area, fn)
 			local d = kit.data[player.UserId]
 			assert(d, "not loaded")
-			local result = fn(deepCopy(d[area]))
+			-- Like Core, refuse update functions that wait.
+			local co = coroutine.create(fn)
+			local ok, result = coroutine.resume(co, deepCopy(d[area]))
+			if not ok then
+				error(result, 0)
+			end
+			assert(coroutine.status(co) == "dead", "Update fn must not yield")
 			assert(type(result) == "table", "Update fn must return a table")
 			d[area] = result
 		end,

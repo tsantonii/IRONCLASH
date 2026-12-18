@@ -324,11 +324,31 @@ function RobotService:RecordPvp(player: any, score: number, ratingAfter: number?
 end
 
 -- Refilters saved robot names. Call when a player joins (Roblox requires refiltering stored text).
+-- The filter waits on a web call, and Core refuses update functions that wait, so names are filtered
+-- first and the results saved in one quick update. A name renamed meanwhile is left alone.
 function RobotService:RefilterNames(player: any)
-	self:_update(player, function(area)
-		for k, robot in area.Robots do
-			local filtered = self._filter(player, robot.Name)
-			robot.Name = if type(filtered) == "string" and filtered ~= "" then filtered else CombatConfig.Robots.DefaultName .. " " .. k
+	local area = self:GetArea(player)
+	if area == nil then
+		return
+	end
+	local results = {}
+	for k, robot in area.Robots do
+		local original = robot.Name
+		local ok, filtered = pcall(self._filter, player, original)
+		results[k] = {
+			Original = original,
+			Name = if ok and type(filtered) == "string" and filtered ~= "" then filtered else CombatConfig.Robots.DefaultName .. " " .. k,
+		}
+	end
+	if next(results) == nil then
+		return
+	end
+	self:_update(player, function(current)
+		for k, r in results do
+			local robot = current.Robots[k]
+			if robot and robot.Name == r.Original then
+				robot.Name = r.Name
+			end
 		end
 		return nil
 	end)

@@ -93,6 +93,14 @@ PlayerDataService.OnLoaded(function(player)
 	robots:RefilterNames(player)
 end)
 
+-- Runs before Core's final save, so a player who quits mid-fight still has the forfeit saved.
+-- PlayerRemoving below stays as a fallback (RemovePlayer does nothing the second time).
+if PlayerDataService.OnReleasing then
+	PlayerDataService.OnReleasing(function(player)
+		battles:RemovePlayer(player)
+	end)
+end
+
 Players.PlayerRemoving:Connect(function(player)
 	battles:RemovePlayer(player)
 	robots:RemovePlayer(player)
