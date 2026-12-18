@@ -18,7 +18,10 @@ export type WeatherDef = {
 	Weight: number, -- chance to be picked relative to the others (0 = never random)
 	DurationMin: number, -- seconds
 	DurationMax: number,
-	Modifiers: { [string]: any },
+	-- Core event modifiers (SHARED_CONTRACTS.md section 8): Kind is one of Config.Inventory.ModifierKinds
+	-- (Luck, ClickScrap, MutationChance, AutoScavenge), Mode "Add" or "Multiply", Value within
+	-- Config.Inventory.ModifierLimits. WorldEventService pushes them into EventModifierService.
+	Modifiers: { { Kind: string, Mode: string, Value: number } },
 	Presentation: {
 		Ambient: Color3,
 		OutdoorAmbient: Color3,
@@ -77,11 +80,11 @@ Weather.List = {
 	{
 		Id = "ElectricalStorm",
 		DisplayName = "Electrical Storm",
-		Description = "Lightning charges the workshop. More Overcharged discoveries; electric abilities crackle harder.",
+		Description = "Lightning charges the workshop. Mutations are 1.5x more likely.",
 		Weight = 3,
 		DurationMin = 5 * 60,
 		DurationMax = 8 * 60,
-		Modifiers = { VariantWeight = { Overcharged = 3 }, CombatThemeBoost = { Electric = 1.25 } },
+		Modifiers = { { Kind = "MutationChance", Mode = "Multiply", Value = 1.5 } },
 		Presentation = {
 			Ambient = Color3.fromRGB(40, 50, 80),
 			OutdoorAmbient = Color3.fromRGB(50, 70, 120),
@@ -102,11 +105,11 @@ Weather.List = {
 	{
 		Id = "Blizzard",
 		DisplayName = "Blizzard",
-		Description = "Snow and frost sweep in. Frozen variants are more common; frost effects hit harder.",
+		Description = "Snow and frost sweep in. +0.25 luck on every discovery.",
 		Weight = 3,
 		DurationMin = 5 * 60,
 		DurationMax = 8 * 60,
-		Modifiers = { VariantWeight = { Frozen = 3 }, CombatThemeBoost = { Frost = 1.25 } },
+		Modifiers = { { Kind = "Luck", Mode = "Add", Value = 0.25 } },
 		Presentation = {
 			Ambient = Color3.fromRGB(120, 140, 170),
 			OutdoorAmbient = Color3.fromRGB(170, 190, 220),
@@ -126,11 +129,11 @@ Weather.List = {
 	{
 		Id = "RadiationLeak",
 		DisplayName = "Radiation Leak",
-		Description = "A reactor is leaking. Radioactive variants are more common; radiation abilities glow brighter.",
+		Description = "A reactor is leaking. Mutations are 2x more likely.",
 		Weight = 2,
 		DurationMin = 4 * 60,
 		DurationMax = 6 * 60,
-		Modifiers = { VariantWeight = { Radioactive = 3 }, CombatThemeBoost = { Radiation = 1.25 } },
+		Modifiers = { { Kind = "MutationChance", Mode = "Multiply", Value = 2 } },
 		Presentation = {
 			Ambient = Color3.fromRGB(50, 80, 40),
 			OutdoorAmbient = Color3.fromRGB(80, 120, 60),
@@ -150,11 +153,11 @@ Weather.List = {
 	{
 		Id = "GoldenAtmosphere",
 		DisplayName = "Golden Atmosphere",
-		Description = "The air shimmers gold. Golden variants are more common.",
+		Description = "The air shimmers gold. 1.5x scrap from clicking.",
 		Weight = 1,
 		DurationMin = 3 * 60,
 		DurationMax = 5 * 60,
-		Modifiers = { VariantWeight = { Golden = 3 } },
+		Modifiers = { { Kind = "ClickScrap", Mode = "Multiply", Value = 1.5 } },
 		Presentation = {
 			Ambient = Color3.fromRGB(110, 85, 40),
 			OutdoorAmbient = Color3.fromRGB(170, 130, 60),
@@ -174,11 +177,11 @@ Weather.List = {
 	{
 		Id = "VoidDistortion",
 		DisplayName = "Void Distortion",
-		Description = "Reality bends purple and black. Void variants are more common; void abilities intensify.",
+		Description = "Reality bends purple and black. +0.5 luck on every discovery.",
 		Weight = 1,
 		DurationMin = 3 * 60,
 		DurationMax = 5 * 60,
-		Modifiers = { VariantWeight = { Void = 3 }, CombatThemeBoost = { Void = 1.25 } },
+		Modifiers = { { Kind = "Luck", Mode = "Add", Value = 0.5 } },
 		Presentation = {
 			Ambient = Color3.fromRGB(40, 20, 60),
 			OutdoorAmbient = Color3.fromRGB(60, 30, 90),

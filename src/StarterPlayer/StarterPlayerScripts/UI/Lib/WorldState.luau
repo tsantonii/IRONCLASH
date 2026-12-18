@@ -35,9 +35,35 @@ export type Snapshot = {
 	Weather: { Id: string, Def: any, StartedAt: number, EndsAt: number },
 	Events: { { Id: string, Def: any, StartedAt: number, EndsAt: number } },
 	Season: { Id: string, Def: any, EndsAt: number }?,
-	Modifiers: { Final: any, Breakdown: any },
+	-- Per Core modifier kind: { Add, Multiply, Sources = { { Source, Mode, Value } } }.
+	-- Only what Core's EventModifierService accepted from weather, events and season.
+	Modifiers: { [string]: any },
 	History: { any },
 }
+
+-- Core modifier kinds, in display order, with player-facing names.
+WorldState.KIND_ORDER = { "Luck", "ClickScrap", "AutoScavenge", "MutationChance" }
+local KIND_NAMES = {
+	Luck = "Luck",
+	ClickScrap = "Click scrap",
+	AutoScavenge = "Auto-scavenge scrap",
+	MutationChance = "Mutation chance",
+}
+
+-- "Luck x2", "Luck +0.5", "Luck +0.5 then x2" (Core adds first, then multiplies). nil if neutral.
+function WorldState.FormatKind(kind: string, s: { Add: number, Multiply: number }): string?
+	local parts = {}
+	if s.Add ~= 0 then
+		table.insert(parts, string.format("+%g", s.Add))
+	end
+	if s.Multiply ~= 1 then
+		table.insert(parts, string.format("x%g", s.Multiply))
+	end
+	if #parts == 0 then
+		return nil
+	end
+	return (KIND_NAMES[kind] or kind) .. " " .. table.concat(parts, " then ")
+end
 
 function WorldState.Get(): Snapshot
 	local weatherId = folder:GetAttribute("WeatherId") or "Clear"
@@ -59,7 +85,7 @@ function WorldState.Get(): Snapshot
 		},
 		Events = events,
 		Season = if seasonDef then { Id = seasonId, Def = seasonDef, EndsAt = folder:GetAttribute("SeasonEndsAt") or 0 } else nil,
-		Modifiers = decode("ModifiersJson", { Final = {}, Breakdown = {} }),
+		Modifiers = decode("ModifiersJson", {}),
 		History = decode("HistoryJson", {}),
 	}
 end

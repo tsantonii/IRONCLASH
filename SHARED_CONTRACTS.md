@@ -298,55 +298,46 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 
 ## 13. World events, weather and seasons *(Proposed by Person 3, needs review)*
 
-> Must be reconciled with §8 before it is accepted: §8 already says weather and events push modifiers into `EventModifierService` (ids `"Weather"` and `"Event:<Name>"`). Person 3 will move `WorldEventService` onto that instead of the separate `GetActiveModifiers()` below.
+**Reviewers:** Person 1 (Core modifiers), Person 4 (event rewards, seasonal shops), Person 2 (combat ideas in 13.5).
 
-**Reviewers:** Person 1 (RNG/luck), Person 2 (combat modifiers), Person 4 (scrap, event rewards, event shops).
-Section 8 is used by Person 2's robot proposal on `combat-systems`, so this is section 9.
+Boosts from weather, events and seasons go through Core's `EventModifierService` (section 8). This section only adds what Person 3 owns on top: which ones are active, when, and how they look.
 
 ### 13.1 Who decides what
 
 | Decision | Owner |
 |---|---|
 | Which weather, global events and seasons are active, and when they start and end | **Person 3**: `WorldEventService` (server) |
-| What each event *declares* (e.g. "Luck x2", "Golden variants x3") | Person 3 config, `ReplicatedStorage.Config.World`, reviewed by the backend owner each modifier affects |
-| Actual odds, luck, scrap amounts and combat numbers | Person 1 (`RngService`), Person 4 (`CurrencyService`), Person 2 (combat): they **read** the modifiers below and apply them |
+| What each one grants, as Core modifiers (`Luck`, `ClickScrap`, `MutationChance`, `AutoScavenge`) | Person 3 config in `ReplicatedStorage.Config.World`; values must fit `Config.Inventory.ModifierLimits` |
+| Validating, stacking and applying those modifiers | **Person 1**: `EventModifierService`, `ModifierService` (section 8) |
 | Event currencies, shops, quests and rewards | Person 4 |
 | Lighting, particles, audio, banners, countdowns, decorations, reveal effects | Person 3 (client) |
 
-`WorldEventService` never changes inventory, currency or odds by itself.
+`WorldEventService` never changes inventory, currency or odds itself. It only calls `EventModifierService.Set` and `Clear`.
 
-### 13.2 Server interface *(server-only)*
+### 13.2 How modifiers reach Core
+
+- Each active source pushes every modifier in its config to `EventModifierService.Set(id, modifier)`, with these ids:
+  - weather: `"Weather:<n>"`
+  - global event: `"Event:<EventId>:<n>"`
+  - season: `"Season:<SeasonId>:<n>"`
+
+  `<n>` is the modifier's position in that source's list. One id holds one modifier, so a source with two modifiers uses two ids.
+- Each modifier gets `ExpiresAt` = the source's end time + 15 s, so Core drops it even if the world loop stalls. When a source ends, `WorldEventService` clears its ids.
+- `WorldEventService` only touches ids it created. Other areas' modifiers are left alone.
+- A modifier outside Core's limits is skipped and logged, never sent. A unit test checks that every shipped config fits.
+- Players see only the modifiers Core accepted.
+
+### 13.3 Server interface *(server-only)*
 
 ```lua
 local WorldEventService = require(game.ServerScriptService.Services.WorldEventService)
-
-WorldEventService.GetActiveModifiers(): Modifiers
--- The final, already-stacked modifiers from the current weather + global events + season.
--- Backends call this when they roll or pay out. Cheap; safe to call per roll.
-
-WorldEventService.GetState(): WorldState      -- read-only snapshot (see 13.4)
+WorldEventService.GetState(): WorldState            -- read-only snapshot (see 13.4)
 WorldEventService.IsSeasonActive(seasonId: string): boolean
-WorldEventService.Changed: RBXScriptSignal     -- fires (state) after any start or end
+WorldEventService.GetAppliedModifiers()             -- what it has pushed to Core, by id (for debugging)
+WorldEventService.Changed: RBXScriptSignal           -- fires (state) after any start or end
 ```
 
-```lua
-type Modifiers = {
-	Luck: number,                              -- multiplier for RngService luck, 1 = no change
-	ScrapMultiplier: number,                   -- multiplier for scrap earned, 1 = no change
-	RarityWeight: { [string]: number },        -- per rarity, multiplies that rarity's loot weight
-	VariantWeight: { [string]: number },       -- per mutation/variant id (Golden, Frozen, ...)
-	CombatThemeBoost: { [string]: number },    -- per ability theme (Electric, Frost, Void, ...); Person 2 decides if/how it applies
-	CritChanceBonus: number,                   -- added to crit chance if combat has crits (0 = none)
-}
-```
-
-Missing keys mean "no change" (`1` for multipliers, `0` for bonuses).
-
-### 13.3 Stacking rules
-
-- Each modifier key has a rule in `Config.World.Stacking`: `Multiply` (multiply all sources) or `Highest` (use the biggest one), plus a `Max` cap.
-- Defaults: Luck multiplies, capped at x4. Scrap multiplies, capped at x3. Rarity, variant and theme weights use the highest source, capped at x5.
-- The UI shows players the **final effective** value (e.g. "Luck x3 (Lucky Hour x2 · Season x1.5)").
+To apply boosts, read Core (`ModifierService.GetLuck`, `GetClick`, and so on), not `WorldEventService`.
 
 ### 13.4 Client-visible state
 
@@ -355,21 +346,21 @@ Attributes on `ReplicatedStorage.WorldState` (a Folder the server creates at sta
 | Attribute | Type | Meaning |
 |---|---|---|
 | `WeatherId` | string | Active weather id, `"Clear"` when none |
-| `WeatherEndsAt` | number | When it ends |
+| `WeatherStartedAt`, `WeatherEndsAt` | number | When it started and ends |
 | `EventsJson` | string | JSON array `[{ Id, StartedAt, EndsAt }]` of active global events |
 | `SeasonId` | string | Active seasonal event id, `""` when none |
 | `SeasonEndsAt` | number | When the season ends |
-| `ModifiersJson` | string | The final `Modifiers` plus a per-source breakdown, for display |
+| `ModifiersJson` | string | Per Core kind: `{ Add, Multiply, Sources = [{ Source, Mode, Value }] }`. World boosts only, for display |
 | `HistoryJson` | string | The last 10 finished events and weathers `[{ Id, Kind, StartedAt, EndedAt }]` |
 
-No remotes are needed: this is server → client display data only.
+No remotes are needed: this is server-to-client display data only.
 
 ### 13.5 Requests to other owners
 
-- **Person 1:** `RngService.Roll` should multiply luck by `GetActiveModifiers().Luck`, and loot weights by `RarityWeight`/`VariantWeight`, **before** computing the % odds shown to players, so the displayed odds stay exact.
-- **Person 1:** mutations/variants (Golden, Frozen, Void, ...) aren't in `ComponentInstance` yet. Proposal: an optional field `Variant: string?`. Person 3 owns how each variant looks.
-- **Person 4:** `CurrencyService` applies `ScrapMultiplier` to scrap gains; seasonal currencies, shops and rewards reference a season by its `Id` in `Config.World.Seasons`.
-- **Person 2:** decide whether `CombatThemeBoost` and `CritChanceBonus` affect combat numbers or only effects.
+- **Person 1:** please confirm the id scheme in 13.2. Section 8 currently says `"Weather"` and `"Event:<Name>"`; a numbered suffix is needed because one id holds one modifier.
+- **Person 1 / Person 2:** there is no crit-chance event modifier, so the *Critical Chaos* event is switched off. Add a kind (for example `CritChance`) if you want it back.
+- **Person 1:** Core's mutations are `Overclocked`, `Galvanized`, `Corrupted`, `Prismatic` and `Glitched`. Person 3 maps them, and `Variant`, to visuals (12.3). Events can raise mutation chance overall, but cannot target one mutation. Add per-mutation weights if you want themed events like "Prismatic Rush".
+- **Person 4:** seasonal currencies, shops and rewards reference a season by its `Id` in `Config.World.Seasons`. Check `WorldEventService.IsSeasonActive(id)` on the server before selling or granting.
 
 ---
 

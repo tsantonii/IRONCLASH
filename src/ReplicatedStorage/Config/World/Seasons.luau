@@ -48,7 +48,10 @@ export type SeasonDef = {
 	Palette: { Primary: Color3, Secondary: Color3 },
 	LightingOverride: { Ambient: Color3?, ColorTint: Color3?, ClockTime: number? }?,
 	Particle: { Kind: string, Color: Color3, Rate: number }?,
-	Modifiers: { [string]: any }?, -- small season-wide boosts, applied by backend owners
+	-- Core event modifiers (SHARED_CONTRACTS.md section 8): Kind is one of Config.Inventory.ModifierKinds
+	-- (Luck, ClickScrap, MutationChance, AutoScavenge), Mode "Add" or "Multiply", Value within
+	-- Config.Inventory.ModifierLimits. WorldEventService pushes them into EventModifierService.
+	Modifiers: { { Kind: string, Mode: string, Value: number } }?, -- small season-wide boosts
 }
 
 local Seasons = {}
@@ -75,7 +78,7 @@ Seasons.List = {
 		Palette = { Primary = Color3.fromRGB(160, 230, 255), Secondary = Color3.fromRGB(230, 40, 60) },
 		LightingOverride = { ColorTint = Color3.fromRGB(235, 245, 255) },
 		Particle = { Kind = "Snow", Color = Color3.fromRGB(255, 255, 255), Rate = 15 },
-		Modifiers = { VariantWeight = { Frozen = 1.5 } },
+		Modifiers = { { Kind = "Luck", Mode = "Add", Value = 0.1 } },
 	},
 	{
 		Id = "Valentines",
@@ -108,7 +111,7 @@ Seasons.List = {
 	{
 		Id = "AprilEvent",
 		DisplayName = "Malfunction Day",
-		Tagline = "Something's wrong with the robots... everything is Glitched.",
+		Tagline = "Something's wrong with the robots... mutations are spiking.",
 		Start = { Month = 4, Day = 1 },
 		End = { Month = 4, Day = 3 },
 		Priority = 20, -- wins over Spring for these days
@@ -116,7 +119,7 @@ Seasons.List = {
 		DecorationSet = "Glitch",
 		Variants = { "Glitched" },
 		Palette = { Primary = Color3.fromRGB(0, 255, 200), Secondary = Color3.fromRGB(255, 0, 200) },
-		Modifiers = { VariantWeight = { Glitched = 2 } },
+		Modifiers = { { Kind = "MutationChance", Mode = "Multiply", Value = 1.5 } },
 	},
 	{
 		Id = "Summer",
@@ -139,7 +142,7 @@ Seasons.List = {
 	{
 		Id = "Halloween",
 		DisplayName = "Haunted Foundry",
-		Tagline = "The arena is haunted. Corrupted and Phantom parts stalk the night.",
+		Tagline = "The arena is haunted. Mutations creep in more often.",
 		Start = { Month = 10, Day = 10 },
 		End = { Month = 11, Day = 3 },
 		Priority = 10,
@@ -155,7 +158,7 @@ Seasons.List = {
 		Palette = { Primary = Color3.fromRGB(255, 120, 20), Secondary = Color3.fromRGB(120, 40, 200) },
 		LightingOverride = { ClockTime = 0.5, Ambient = Color3.fromRGB(60, 30, 80), ColorTint = Color3.fromRGB(255, 225, 200) },
 		Particle = { Kind = "Motes", Color = Color3.fromRGB(255, 140, 40), Rate = 10 },
-		Modifiers = { VariantWeight = { Corrupted = 1.5, Phantom = 1.5 } },
+		Modifiers = { { Kind = "MutationChance", Mode = "Multiply", Value = 1.25 } },
 	},
 	-- Template for a one-time milestone event. Copy, set the dates and Year, and set
 	-- Id to something unique like "Anniversary2027".

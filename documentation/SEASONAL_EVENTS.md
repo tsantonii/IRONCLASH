@@ -25,7 +25,7 @@ When two windows overlap, the season with the higher `Priority` wins.
 - Lighting override, used whenever the weather is Clear.
 - Season particles.
 - A decoration set: the server clones `ServerStorage.IRONCLASH_SeasonDecor.<DecorationSet>` into the world when the season starts, and removes it when the season ends. Winter and Halloween sets are built by `tools/WorldBuilder.luau`.
-- Small boosts through `Modifiers` (for example Winter: Frozen variants x1.5), stacked by WorldEventService.
+- Small boosts through `Modifiers` in Core's format (for example Winter: Luck +0.1). WorldEventService pushes them into Core's EventModifierService, which applies them.
 
 **Person 4 (backend, reference ids only):**
 - Each season entry names `CurrencyId`, `ShopId`, `MachineId`, `QuestSetId`, `LoginRewardsId`, `LeaderboardId`, `TournamentId` and `BossId`.
@@ -37,17 +37,17 @@ When two windows overlap, the season with the higher `Priority` wins.
 - Snowy workshop, a frost tree with gifts, and string lights around the hub.
 - Gifts currency, Gift Forge machine, Advent-style daily login rewards.
 - Frost Titan boss and Winter Cup tournament.
-- Frozen variants more common.
+- Season boost: Luck +0.1. (Frozen-themed parts would need per-mutation odds in Core.)
 - New Year's countdown falls inside this window (1–6 Jan).
 
 **Haunted Foundry (Halloween):**
 - Pumpkins and tombstones around the hub, purple fog.
-- Phantom and Corrupted variants, a candy-style currency, a haunted machine.
+- Season boost: mutation chance x1.25. Candy-style currency and a haunted machine (Person 4).
 
 **Neon Heatwave (Summer):**
 - Bright, warm lighting.
 - Shells currency, Tidal Press machine, Summer Slam tournament.
-- Infernal variants more common.
+- No world boost yet; possible later: click scrap x1.25.
 
 **Overgrowth (Spring):**
 - Green lighting and pollen particles.
@@ -58,7 +58,7 @@ When two windows overlap, the season with the higher `Priority` wins.
 - Duo/co-op quest ideas for Person 4.
 
 **Malfunction Day (April):**
-- A short, harmless "glitch" theme: Glitched variants more common, odd lighting.
+- A short, harmless "glitch" theme: mutation chance x1.5 and odd lighting.
 - Nothing may ever mislead players about odds or rewards.
 
 ## Return policy

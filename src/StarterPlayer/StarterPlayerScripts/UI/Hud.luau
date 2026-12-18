@@ -157,9 +157,10 @@ local function refreshStatus(snapshot: WorldState.Snapshot)
 	if snapshot.Season then
 		chip("🎉 " .. snapshot.Season.Def.DisplayName, snapshot.Season.Def.Palette.Primary, 50, snapshot.Season.EndsAt)
 	end
-	local luck = snapshot.Modifiers.Final and snapshot.Modifiers.Final.Luck
-	if type(luck) == "number" and luck > 1 then
-		chip(string.format("🍀 Luck x%.2g", luck), P.SuccessGreen, 60)
+	local luck = snapshot.Modifiers.Luck
+	local luckText = luck and WorldState.FormatKind("Luck", luck)
+	if luckText then
+		chip("🍀 " .. luckText, P.SuccessGreen, 60)
 	end
 end
 

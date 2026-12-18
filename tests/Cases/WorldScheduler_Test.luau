@@ -1,5 +1,5 @@
 -- Tests for ServerScriptService.Services.WorldEventService.Scheduler (Person 3).
--- Covers modifier stacking and caps, season windows (incl. New Year wrap and one-time seasons),
+-- Covers building Core event modifiers (ids, limits, summary), season windows (incl. New Year wrap and one-time seasons),
 -- weather rotation, and random-event rules (max concurrent, min gap, cooldown, chance).
 -- Uses small fake configs and a scripted RNG so results are deterministic.
 return function(t)
@@ -18,13 +18,13 @@ return function(t)
 		}
 	end
 
-	local STACKING = {
-		Luck = { Mode = "Multiply", Max = 4 },
-		ScrapMultiplier = { Mode = "Multiply", Max = 3 },
-		RarityWeight = { Mode = "Highest", Max = 5 },
-		VariantWeight = { Mode = "Highest", Max = 5 },
-		CombatThemeBoost = { Mode = "Highest", Max = 1.5 },
-		CritChanceBonus = { Mode = "Add", Max = 0.25 },
+	-- Mirrors Config.Inventory (Person 1's Core) so these tests don't depend on balance tweaks.
+	local KINDS = { "Luck", "ClickScrap", "MutationChance", "AutoScavenge" }
+	local LIMITS = {
+		Luck = { Add = 5, Multiply = 3 },
+		ClickScrap = { Add = 10, Multiply = 5 },
+		MutationChance = { Add = 5, Multiply = 5 },
+		AutoScavenge = { Add = 10, Multiply = 5 },
 	}
 
 	local function makeConfig()
@@ -79,69 +79,91 @@ return function(t)
 	-- Modifiers
 	----------------------------------------------------------------
 
-	-- With no sources every modifier is neutral.
-	t.test("no sources gives neutral modifiers", function()
-		local m = Scheduler.CombineModifiers({}, STACKING)
-		expect.equal(m.Luck, 1)
-		expect.equal(m.ScrapMultiplier, 1)
-		expect.equal(m.CritChanceBonus, 0)
-		expect.equal(next(m.VariantWeight), nil)
+	local function src(base, name, endsAt, mods)
+		return { Base = base, Name = name, EndsAt = endsAt, Modifiers = mods }
+	end
+
+	-- With no sources nothing is pushed to Core.
+	t.test("no sources gives no core modifiers", function()
+		local desired, rejected = Scheduler.BuildCoreModifiers({}, KINDS, LIMITS)
+		expect.equal(next(desired), nil)
+		expect.equal(#rejected, 0)
 	end)
 
-	-- Luck from two sources multiplies.
-	t.test("luck multiplies across sources", function()
-		local m = Scheduler.CombineModifiers({
-			{ Id = "LuckyHour", Kind = "Event", Modifiers = { Luck = 2 } },
-			{ Id = "Season", Kind = "Season", Modifiers = { Luck = 1.5 } },
-		}, STACKING)
-		expect.near(m.Luck, 3)
+	-- Each modifier gets a stable id under its source and expires a little after the source ends.
+	t.test("modifiers get stable ids and expiry", function()
+		local desired = Scheduler.BuildCoreModifiers({
+			src("Weather", "Blizzard", 1000, { { Kind = "Luck", Mode = "Add", Value = 0.25 } }),
+			src("Event:ScrapFrenzy", "Scrap Frenzy", 2000, {
+				{ Kind = "ClickScrap", Mode = "Multiply", Value = 2 },
+				{ Kind = "AutoScavenge", Mode = "Multiply", Value = 2 },
+			}),
+		}, KINDS, LIMITS)
+		expect.equal(desired["Weather:1"].Kind, "Luck")
+		expect.equal(desired["Weather:1"].ExpiresAt, 1000 + Scheduler.EXPIRY_GRACE)
+		expect.equal(desired["Weather:1"].Source, "Blizzard")
+		expect.equal(desired["Event:ScrapFrenzy:1"].Kind, "ClickScrap")
+		expect.equal(desired["Event:ScrapFrenzy:2"].Kind, "AutoScavenge")
 	end)
 
-	-- Multiplied luck is capped at the configured Max.
-	t.test("luck is capped", function()
-		local m = Scheduler.CombineModifiers({
-			{ Id = "A", Kind = "Event", Modifiers = { Luck = 3 } },
-			{ Id = "B", Kind = "Event", Modifiers = { Luck = 3 } },
-		}, STACKING)
-		expect.equal(m.Luck, 4)
+	-- Unknown kinds, bad modes and values outside Core's limits are skipped and reported.
+	t.test("invalid modifiers are rejected", function()
+		local desired, rejected = Scheduler.BuildCoreModifiers({
+			src("Event:Bad", "Bad", 100, {
+				{ Kind = "CritChance", Mode = "Add", Value = 0.1 },
+				{ Kind = "Luck", Mode = "Power", Value = 2 },
+				{ Kind = "Luck", Mode = "Multiply", Value = 4 },
+				{ Kind = "Luck", Mode = "Add", Value = 0 / 0 },
+				{ Kind = "Luck", Mode = "Add", Value = -1 },
+				{ Kind = "Luck", Mode = "Multiply", Value = 3 },
+			}),
+		}, KINDS, LIMITS)
+		expect.equal(#rejected, 5)
+		expect.equal(desired["Event:Bad:6"].Value, 3)
+		expect.equal(desired["Event:Bad:1"], nil)
 	end)
 
-	-- Variant weights use the single highest source, per variant.
-	t.test("variant weights take the highest source per variant", function()
-		local m = Scheduler.CombineModifiers({
-			{ Id = "GoldenAtmosphere", Kind = "Weather", Modifiers = { VariantWeight = { Golden = 3 } } },
-			{ Id = "GoldenRush", Kind = "Event", Modifiers = { VariantWeight = { Golden = 4, Void = 2 } } },
-		}, STACKING)
-		expect.equal(m.VariantWeight.Golden, 4)
-		expect.equal(m.VariantWeight.Void, 2)
+	-- Ids longer than Core's 40-character limit are rejected rather than truncated.
+	t.test("over-long ids are rejected", function()
+		local desired, rejected = Scheduler.BuildCoreModifiers({
+			src("Event:" .. string.rep("X", 40), "Long", 100, { { Kind = "Luck", Mode = "Add", Value = 1 } }),
+		}, KINDS, LIMITS)
+		expect.equal(next(desired), nil)
+		expect.equal(#rejected, 1)
 	end)
 
-	-- Crit bonuses add, then cap.
-	t.test("crit bonus adds and caps", function()
-		local m = Scheduler.CombineModifiers({
-			{ Id = "A", Kind = "Event", Modifiers = { CritChanceBonus = 0.2 } },
-			{ Id = "B", Kind = "Event", Modifiers = { CritChanceBonus = 0.2 } },
-		}, STACKING)
-		expect.near(m.CritChanceBonus, 0.25)
+	-- The summary adds Add values and multiplies Multiply values, like Core's Aggregate.
+	t.test("summary matches core aggregation", function()
+		local desired = Scheduler.BuildCoreModifiers({
+			src("Weather", "Void Distortion", 100, { { Kind = "Luck", Mode = "Add", Value = 0.5 } }),
+			src("Event:LuckyHour", "Lucky Hour", 100, { { Kind = "Luck", Mode = "Multiply", Value = 2 } }),
+			src("Event:CelestialAlignment", "Celestial Alignment", 100, { { Kind = "Luck", Mode = "Multiply", Value = 3 } }),
+			src("Season:Winter", "Frostforge Festival", 100, { { Kind = "Luck", Mode = "Add", Value = 0.1 } }),
+		}, KINDS, LIMITS)
+		local summary = Scheduler.Summarize(desired)
+		expect.near(summary.Luck.Add, 0.6)
+		expect.near(summary.Luck.Multiply, 6)
+		expect.equal(#summary.Luck.Sources, 4)
+		expect.equal(summary.ClickScrap, nil)
 	end)
 
-	-- The breakdown lists each contributing source so the UI can explain the total.
-	t.test("breakdown lists each source", function()
-		local _, breakdown = Scheduler.CombineModifiers({
-			{ Id = "LuckyHour", Kind = "Event", Modifiers = { Luck = 2 } },
-			{ Id = "Winter", Kind = "Season", Modifiers = { Luck = 1.5 } },
-		}, STACKING)
-		expect.equal(#breakdown.Luck, 2)
-		expect.equal(breakdown.Luck[1].Id, "LuckyHour")
-	end)
-
-	-- Non-number values are ignored rather than crashing the stack.
-	t.test("ignores non-number modifier values", function()
-		local m = Scheduler.CombineModifiers({
-			{ Id = "Bad", Kind = "Event", Modifiers = { Luck = "lots", ScrapMultiplier = 0 / 0 } },
-		}, STACKING)
-		expect.equal(m.Luck, 1)
-		expect.equal(m.ScrapMultiplier, 1)
+	-- Every shipped weather, event and season modifier is one Core will accept.
+	t.test("shipped world config fits core limits", function()
+		local ReplicatedStorage = game:GetService("ReplicatedStorage")
+		local World = ReplicatedStorage.Config.World
+		local Inventory = require(ReplicatedStorage.Config.Inventory)
+		local sources = {}
+		for _, d in require(World.Weather).List do
+			table.insert(sources, src("Weather", d.DisplayName, 100, d.Modifiers))
+		end
+		for _, d in require(World.GlobalEvents).List do
+			table.insert(sources, src("Event:" .. d.Id, d.DisplayName, 100, d.Modifiers))
+		end
+		for _, d in require(World.Seasons).List do
+			table.insert(sources, src("Season:" .. d.Id, d.DisplayName, 100, d.Modifiers))
+		end
+		local _, rejected = Scheduler.BuildCoreModifiers(sources, Inventory.ModifierKinds, Inventory.ModifierLimits)
+		expect.equal(#rejected, 0)
 	end)
 
 	----------------------------------------------------------------

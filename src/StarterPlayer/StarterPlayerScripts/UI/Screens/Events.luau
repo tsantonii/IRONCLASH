@@ -19,14 +19,6 @@ local Screen = { Title = "Events" }
 local scroll: ScrollingFrame
 local timers: { { label: TextLabel, endsAt: number } } = {}
 
-local LABELS = {
-	Luck = "Luck",
-	ScrapMultiplier = "Scrap",
-	CritChanceBonus = "Crit chance",
-	RarityWeight = "rarity chance",
-	VariantWeight = "variant chance",
-	CombatThemeBoost = "abilities",
-}
 
 local function section(title: string, order: number)
 	Ui.label({ Text = title, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, TextColor3 = P.Steel400, LayoutOrder = order, Parent = scroll })
@@ -50,29 +42,23 @@ local function eventCard(title: string, description: string, accent: Color3, end
 	end
 end
 
+-- One line per boost kind, with its sources when more than one contributes.
 local function describeBoosts(mods: any): { string }
 	local lines = {}
-	local final = mods.Final or {}
-	local breakdown = mods.Breakdown or {}
-	local function sources(path: string): string
-		local parts = {}
-		for _, s in breakdown[path] or {} do
-			table.insert(parts, string.format("%s x%g", s.Id, s.Value))
-		end
-		return if #parts > 1 then "  (" .. table.concat(parts, " · ") .. ")" else ""
-	end
-	for _, key in { "Luck", "ScrapMultiplier" } do
-		local v = final[key]
-		if type(v) == "number" and v ~= 1 then
-			table.insert(lines, string.format("%s x%g%s", LABELS[key], v, sources(key)))
-		end
-	end
-	if type(final.CritChanceBonus) == "number" and final.CritChanceBonus > 0 then
-		table.insert(lines, string.format("+%d%% crit chance", math.floor(final.CritChanceBonus * 100 + 0.5)))
-	end
-	for _, key in { "RarityWeight", "VariantWeight", "CombatThemeBoost" } do
-		for sub, v in final[key] or {} do
-			table.insert(lines, string.format("%s %s x%g%s", sub, LABELS[key], v, sources(key .. "." .. sub)))
+	for _, kind in WorldState.KIND_ORDER do
+		local s = mods[kind]
+		if s then
+			local text = WorldState.FormatKind(kind, s)
+			if text and #s.Sources > 1 then
+				local parts = {}
+				for _, src in s.Sources do
+					table.insert(parts, src.Source .. " " .. (if src.Mode == "Add" then "+" else "x") .. string.format("%g", src.Value))
+				end
+				text ..= "  (" .. table.concat(parts, " · ") .. ")"
+			end
+			if text then
+				table.insert(lines, text)
+			end
 		end
 	end
 	return lines
@@ -86,13 +72,20 @@ local function render(snapshot: WorldState.Snapshot)
 	end
 	table.clear(timers)
 
-	section("ACTIVE BOOSTS", 1)
+	section("WORLD BOOSTS", 1)
 	local boosts = describeBoosts(snapshot.Modifiers)
 	Ui.label({
-		Text = if #boosts > 0 then table.concat(boosts, "\n") else "No boosts right now.",
+		Text = if #boosts > 0 then table.concat(boosts, "\n") else "No world boosts right now.",
 		Font = Theme.Fonts.Heading,
 		TextColor3 = if #boosts > 0 then P.SuccessGreen else P.Steel400,
 		LayoutOrder = 2,
+		Parent = scroll,
+	})
+	Ui.label({
+		Text = "From weather, events and the season, for everyone on this server. Your own upgrades and boosts are added on top.",
+		TextSize = Theme.TextSize.Small,
+		TextColor3 = P.Steel400,
+		LayoutOrder = 3,
 		Parent = scroll,
 	})
 

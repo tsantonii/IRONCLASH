@@ -322,93 +322,99 @@ function Scheduler.UpdateSeason(state: State, date: Date, config: Config): { Cha
 end
 
 ----------------------------------------------------------------------
--- Modifiers
+-- Core event modifiers
+--
+-- Weather, events and seasons don't stack boosts themselves. Each one lists
+-- modifiers in Core's format, and the service pushes them into Person 1's
+-- EventModifierService (SHARED_CONTRACTS.md section 8), which validates, stacks
+-- and applies them. These helpers only decide which modifiers should be active.
 ----------------------------------------------------------------------
 
-export type Source = { Id: string, Kind: string, Modifiers: { [string]: any } }
+export type CoreModifier = { Kind: string, Mode: string, Value: number }
 
-export type Modifiers = {
-	Luck: number,
-	ScrapMultiplier: number,
-	CritChanceBonus: number,
-	RarityWeight: { [string]: number },
-	VariantWeight: { [string]: number },
-	CombatThemeBoost: { [string]: number },
+-- A weather, event or season that is active right now.
+export type Source = {
+	Base: string, -- "Weather", "Event:<Id>" or "Season:<Id>"
+	Name: string, -- shown to players, e.g. "Lucky Hour"
+	EndsAt: number,
+	Modifiers: { CoreModifier }?,
 }
 
--- breakdown[modifierPath] = { { Id, Value } } where modifierPath is e.g. "Luck" or "VariantWeight.Golden"
-export type Breakdown = { [string]: { { Id: string, Value: number } } }
+export type Desired = {
+	[string]: { Kind: string, Mode: string, Value: number, ExpiresAt: number, Source: string },
+}
 
-local SCALARS = { "Luck", "ScrapMultiplier", "CritChanceBonus" }
-local MAPS = { "RarityWeight", "VariantWeight", "CombatThemeBoost" }
+-- How long Core keeps a modifier past its scheduled end, in case the world loop is late.
+Scheduler.EXPIRY_GRACE = 15
 
-local function combine(values: { number }, rule: { Mode: string, Max: number }): number
-	local result: number
-	if rule.Mode == "Multiply" then
-		result = 1
-		for _, v in values do
-			result *= v
-		end
-	elseif rule.Mode == "Highest" then
-		result = 1
-		for _, v in values do
-			result = math.max(result, v)
-		end
-	elseif rule.Mode == "Add" then
-		result = 0
-		for _, v in values do
-			result += v
-		end
-	else
-		error("unknown stacking mode " .. tostring(rule.Mode))
-	end
-	return math.min(result, rule.Max)
+local function isFiniteNumber(n: any): boolean
+	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
 end
 
--- Stacks modifiers from every active source using the rules in Config.World.Stacking.
-function Scheduler.CombineModifiers(sources: { Source }, stacking: { [string]: any }): (Modifiers, Breakdown)
-	local collected: { [string]: { number } } = {}
-	local breakdown: Breakdown = {}
-
-	local function add(path: string, id: string, value: any)
-		if type(value) ~= "number" or value ~= value then -- skip non-numbers and NaN
-			return
-		end
-		collected[path] = collected[path] or {}
-		table.insert(collected[path], value)
-		breakdown[path] = breakdown[path] or {}
-		table.insert(breakdown[path], { Id = id, Value = value })
+-- Checks a modifier against Core's kinds and per-kind limits.
+function Scheduler.IsValidCoreModifier(m: any, kinds: { string }, limits: { [string]: { [string]: number } }): boolean
+	if type(m) ~= "table" or type(m.Kind) ~= "string" or table.find(kinds, m.Kind) == nil then
+		return false
 	end
+	if m.Mode ~= "Add" and m.Mode ~= "Multiply" then
+		return false
+	end
+	local limit = limits[m.Kind] and limits[m.Kind][m.Mode]
+	return isFiniteNumber(m.Value) and m.Value > 0 and type(limit) == "number" and m.Value <= limit
+end
 
+-- Turns the active sources into the modifiers Core should hold, keyed by a stable id
+-- ("Weather:1", "Event:LuckyHour:1", "Season:Winter:1"). Invalid entries are skipped
+-- (Core would refuse them anyway) and returned so they can be reported.
+function Scheduler.BuildCoreModifiers(
+	sources: { Source },
+	kinds: { string },
+	limits: { [string]: { [string]: number } }
+): (Desired, { string })
+	local desired: Desired = {}
+	local rejected: { string } = {}
 	for _, src in sources do
-		for _, name in SCALARS do
-			add(name, src.Id, src.Modifiers[name])
-		end
-		for _, name in MAPS do
-			local map = src.Modifiers[name]
-			if type(map) == "table" then
-				for k, v in map do
-					add(name .. "." .. tostring(k), src.Id, v)
-				end
+		for i, m in src.Modifiers or {} do
+			local id = src.Base .. ":" .. i
+			if Scheduler.IsValidCoreModifier(m, kinds, limits) and #id <= 40 then
+				desired[id] = {
+					Kind = m.Kind,
+					Mode = m.Mode,
+					Value = m.Value,
+					ExpiresAt = src.EndsAt + Scheduler.EXPIRY_GRACE,
+					Source = string.sub(src.Name, 1, 64),
+				}
+			else
+				table.insert(rejected, id)
 			end
 		end
 	end
+	return desired, rejected
+end
 
-	local result: Modifiers = {
-		Luck = combine(collected.Luck or {}, stacking.Luck),
-		ScrapMultiplier = combine(collected.ScrapMultiplier or {}, stacking.ScrapMultiplier),
-		CritChanceBonus = combine(collected.CritChanceBonus or {}, stacking.CritChanceBonus),
-		RarityWeight = {},
-		VariantWeight = {},
-		CombatThemeBoost = {},
-	}
-	for path, values in collected do
-		local name, sub = string.match(path, "^(%w+)%.(.+)$")
-		if name and sub then
-			(result :: any)[name][sub] = combine(values, stacking[name])
-		end
+export type KindSummary = { Add: number, Multiply: number, Sources: { { Source: string, Mode: string, Value: number } } }
+
+-- What players see: per kind, the total that world sources add and multiply, using
+-- the same rule as Core's EventModifierService.Aggregate (add sums, multiply multiplies).
+function Scheduler.Summarize(desired: Desired): { [string]: KindSummary }
+	local summary: { [string]: KindSummary } = {}
+	local ids = {}
+	for id in desired do
+		table.insert(ids, id)
 	end
-	return result, breakdown
+	table.sort(ids)
+	for _, id in ids do
+		local m = desired[id]
+		local s = summary[m.Kind] or { Add = 0, Multiply = 1, Sources = {} }
+		if m.Mode == "Add" then
+			s.Add += m.Value
+		else
+			s.Multiply *= m.Value
+		end
+		table.insert(s.Sources, { Source = m.Source, Mode = m.Mode, Value = m.Value })
+		summary[m.Kind] = s
+	end
+	return summary
 end
 
 return Scheduler

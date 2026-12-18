@@ -1,7 +1,7 @@
 # World, UI and events: how it fits together
 
 Owner: Person 3 (World, UI and Events), branch `world-and-ui`.
-Contract: `SHARED_CONTRACTS.md` §13 (proposed; to be reconciled with §8 EventModifierService).
+Contract: `SHARED_CONTRACTS.md` §13 (proposed), built on Person 1's §8 `EventModifierService`.
 
 This explains what Person 3's code does, what it needs from the other owners, and how to connect your backend to it.
 
@@ -24,31 +24,47 @@ This explains what Person 3's code does, what it needs from the other owners, an
 ```lua
 local WorldEventService = require(ServerScriptService.Services.WorldEventService)
 
-WorldEventService.GetActiveModifiers()  -- frozen table, always safe to read
 WorldEventService.GetState()            -- weather, events, season, history
 WorldEventService.IsSeasonActive("Winter")
+WorldEventService.GetAppliedModifiers() -- what it pushed to Core, by id (debugging)
 WorldEventService.Changed:Connect(function(state) end)
 ```
 
-`GetActiveModifiers()` returns the **final stacked values** from active weather, global events and the season:
+**Boosts go through Person 1's Core.** Each weather, event and season lists its boosts in Core's format:
 
-| Field | Meaning | Who should read it |
-|---|---|---|
-| `Luck` | multiplier, 1 = normal | Person 4 (machine RNG) |
-| `ScrapMultiplier` | multiplier for Scrap earned | Person 4 (currencies) |
-| `RarityWeight[rarity]` | weight multiplier per rarity | Person 4 (machine RNG) |
-| `VariantWeight[variant]` | weight multiplier per variant | Person 4 (machine RNG) |
-| `CombatThemeBoost[theme]` | damage multiplier for a theme | Person 2 (combat) |
-| `CritChanceBonus` | added crit chance (0 to 0.25) | Person 2 (combat) |
+```lua
+Modifiers = { { Kind = "Luck", Mode = "Multiply", Value = 2 } }
+```
 
-Stacking rules (`Config/World/Stacking.luau`):
-- Luck and Scrap **multiply** across sources, capped at x4 and x3.
-- Weights take the **highest** source, capped at x5.
-- Crit **adds**, capped at +0.25.
+- `Kind` is one of `Luck`, `ClickScrap`, `MutationChance`, `AutoScavenge`.
+- `Value` must fit `Config.Inventory.ModifierLimits`.
 
-The players see the same final numbers in the HUD's "Luck x2" chip and on the Events screen.
+While a source is active, `WorldEventService` pushes each modifier into `EventModifierService`, and it clears them when the source ends. Ids are `Weather:<n>`, `Event:<Id>:<n>` and `Season:<Id>:<n>`. Core validates, stacks and applies them, so luck, scrap and mutation odds already include world boosts. **Other areas don't read WorldEventService for boosts.**
 
-**Person 3 never grants rewards.** The service only says what the boost is. The RNG and currency owners decide whether and how to apply it, on the server.
+| Source | Boost |
+|---|---|
+| Electrical Storm | Mutation chance x1.5 |
+| Blizzard | Luck +0.25 |
+| Radiation Leak | Mutation chance x2 |
+| Golden Atmosphere | Click scrap x1.5 |
+| Void Distortion | Luck +0.5 |
+| Lucky Hour | Luck x2 |
+| Golden Rush | Auto-scavenge scrap x2 |
+| Scrap Frenzy | Click scrap x2, auto-scavenge scrap x2 |
+| Legendary Hour | Luck +1 |
+| Overdrive Storm | Click scrap x1.5, mutation chance x1.5 |
+| Nuclear Surge | Mutation chance x3 |
+| Celestial Alignment (rare) | Luck x3 |
+| Winter season | Luck +0.1 |
+| April / Halloween seasons | Mutation chance x1.5 / x1.25 |
+
+At most two global events run at once. Core caps total luck at `Config.Luck.MaxLuck`.
+
+*Critical Chaos* is switched off: Core has no crit-chance event modifier yet, and the game shouldn't advertise a boost that does nothing.
+
+Players see only modifiers Core accepted: the HUD luck chip, and the Events screen's "World boosts" list with each source. A unit test checks that every shipped value fits Core's limits.
+
+**Person 3 never grants rewards.** The service only tells Core which modifiers are active.
 
 ### Live ops and testing
 
@@ -69,7 +85,7 @@ game.ServerStorage.WorldEventAdmin:Invoke("GetModifiers")
 The server writes attributes on `ReplicatedStorage.WorldState`:
 - `WeatherId`, `WeatherStartedAt`, `WeatherEndsAt`
 - `EventsJson`, `SeasonId`, `SeasonEndsAt`
-- `ModifiersJson` (final values plus a per-source breakdown)
+- `ModifiersJson` (per Core kind: total Add, total Multiply, and each source)
 - `HistoryJson`
 
 Times use `workspace:GetServerTimeNow()`. This data is for display only and grants nothing.

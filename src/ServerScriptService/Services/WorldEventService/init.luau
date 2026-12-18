@@ -2,18 +2,20 @@
 --[[
 	WorldEventService
 	Owner: Person 3 (World, UI and Events)
-	Contract: SHARED_CONTRACTS.md section 9
+	Contract: SHARED_CONTRACTS.md sections 8 and 13
 
-	Decides which weather, global events and season are active on this server,
-	stacks their declared modifiers, and publishes the result for clients as
-	attributes on ReplicatedStorage.WorldState.
+	Decides which weather, global events and season are active on this server
+	and publishes them for clients as attributes on ReplicatedStorage.WorldState.
 
-	It never changes odds, currency or inventory itself. Backends read
-	GetActiveModifiers() and apply it (Person 1 RNG, Person 2 combat, Person 4 economy).
+	Boosts go through Person 1's EventModifierService (section 8): each active
+	weather, event or season pushes its configured modifiers there, with ids
+	"Weather:<n>", "Event:<Id>:<n>" and "Season:<Id>:<n>", and clears them when it
+	ends. Core validates, stacks and applies them. This service never changes
+	odds, currency or inventory itself.
 
 	Public API (server only):
 	  WorldEventService.Start()                     -- once, from WorldBootstrap
-	  WorldEventService.GetActiveModifiers(): Modifiers   -- frozen, already stacked
+	  WorldEventService.GetAppliedModifiers(): table -- what this service has pushed to Core
 	  WorldEventService.GetState(): table           -- frozen snapshot
 	  WorldEventService.IsSeasonActive(id): boolean
 	  WorldEventService.Changed                     -- RBXScriptSignal(state)
@@ -34,7 +36,10 @@ local WorldConfig = ReplicatedStorage:WaitForChild("Config"):WaitForChild("World
 local Weather = require(WorldConfig:WaitForChild("Weather")) :: any
 local GlobalEvents = require(WorldConfig:WaitForChild("GlobalEvents")) :: any
 local Seasons = require(WorldConfig:WaitForChild("Seasons")) :: any
-local Stacking = require(WorldConfig:WaitForChild("Stacking")) :: any
+local InventoryConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Inventory")) :: any
+-- Person 1's Core service; built on first use, so it is safe to call at any time.
+local EventModifierService =
+	require(game:GetService("ServerScriptService"):WaitForChild("Core"):WaitForChild("EventModifierService")) :: any
 
 local config: Scheduler.Config = { Weather = Weather, GlobalEvents = GlobalEvents, Seasons = Seasons }
 
@@ -45,7 +50,7 @@ WorldEventService.Changed = changedEvent.Event
 
 local started = false
 local state: Scheduler.State? = nil
-local modifiers: Scheduler.Modifiers? = nil
+local applied: Scheduler.Desired = {} -- what we last pushed to EventModifierService
 local stateFolder: Folder? = nil
 local rng = Random.new()
 
@@ -83,27 +88,63 @@ local function collectSources(s: Scheduler.State): { Scheduler.Source }
 	local sources: { Scheduler.Source } = {}
 	local w = Weather.Get(s.Weather.Id)
 	if w and w.Modifiers then
-		table.insert(sources, { Id = w.Id, Kind = "Weather", Modifiers = w.Modifiers })
+		table.insert(sources, { Base = "Weather", Name = w.DisplayName, EndsAt = s.Weather.EndsAt, Modifiers = w.Modifiers })
 	end
 	for _, ev in s.Events do
 		local def = GlobalEvents.Get(ev.Id)
 		if def then
-			table.insert(sources, { Id = def.Id, Kind = "Event", Modifiers = def.Modifiers })
+			table.insert(sources, { Base = "Event:" .. def.Id, Name = def.DisplayName, EndsAt = ev.EndsAt, Modifiers = def.Modifiers })
 		end
 	end
 	if s.Season then
 		local def = Seasons.Get(s.Season.Id)
 		if def and def.Modifiers then
-			table.insert(sources, { Id = def.Id, Kind = "Season", Modifiers = def.Modifiers })
+			table.insert(sources, { Base = "Season:" .. def.Id, Name = def.DisplayName, EndsAt = s.Season.EndsAt, Modifiers = def.Modifiers })
 		end
 	end
 	return sources
 end
 
+local function sameModifier(a: any, b: any): boolean
+	return a.Kind == b.Kind and a.Mode == b.Mode and a.Value == b.Value and a.ExpiresAt == b.ExpiresAt
+end
+
+-- Makes Core's EventModifierService hold exactly the modifiers the active sources declare.
+-- Only ids this service created are touched; other areas' modifiers are left alone.
+local function syncCore(desired: Scheduler.Desired)
+	for id in applied do
+		if desired[id] == nil then
+			local ok, err = pcall(EventModifierService.Clear, id)
+			if not ok then
+				warn("[WorldEventService] could not clear " .. id .. ": " .. tostring(err))
+			end
+		end
+	end
+	local nowApplied: Scheduler.Desired = {}
+	for id, m in desired do
+		if applied[id] ~= nil and sameModifier(applied[id], m) then
+			nowApplied[id] = m
+		else
+			local ok, setOk, err = pcall(EventModifierService.Set, id, m)
+			if ok and setOk then
+				nowApplied[id] = m
+			else
+				warn(string.format("[WorldEventService] Core refused %s: %s", id, tostring(if ok then err else setOk)))
+			end
+		end
+	end
+	applied = nowApplied
+end
+
 local function publish(changes: { Scheduler.Change })
 	local s = state :: Scheduler.State
-	local combined, breakdown = Scheduler.CombineModifiers(collectSources(s), Stacking)
-	modifiers = deepFreeze(combined)
+	local desired, rejected = Scheduler.BuildCoreModifiers(collectSources(s), InventoryConfig.ModifierKinds, InventoryConfig.ModifierLimits)
+	for _, id in rejected do
+		warn("[WorldEventService] invalid modifier in config, skipped: " .. id)
+	end
+	syncCore(desired)
+	-- Players see only what Core actually accepted.
+	local summary = Scheduler.Summarize(applied)
 
 	local folder = stateFolder :: Folder
 	folder:SetAttribute("WeatherId", s.Weather.Id)
@@ -112,7 +153,7 @@ local function publish(changes: { Scheduler.Change })
 	folder:SetAttribute("EventsJson", HttpService:JSONEncode(s.Events))
 	folder:SetAttribute("SeasonId", if s.Season then s.Season.Id else "")
 	folder:SetAttribute("SeasonEndsAt", if s.Season then s.Season.EndsAt else 0)
-	folder:SetAttribute("ModifiersJson", HttpService:JSONEncode({ Final = combined, Breakdown = breakdown }))
+	folder:SetAttribute("ModifiersJson", HttpService:JSONEncode(summary))
 	folder:SetAttribute("HistoryJson", HttpService:JSONEncode(s.History))
 
 	if #changes > 0 then
@@ -169,7 +210,7 @@ function WorldEventService.Start()
 		elseif action == "SetWeather" then
 			WorldEventService.SetWeather(...)
 		elseif action == "GetModifiers" then
-			return WorldEventService.GetActiveModifiers()
+			return { Applied = WorldEventService.GetAppliedModifiers(), CoreActive = EventModifierService.GetActive() }
 		else
 			error("unknown action " .. tostring(action))
 		end
@@ -201,17 +242,10 @@ function WorldEventService.Start()
 	end)
 end
 
-local NO_MODIFIERS: Scheduler.Modifiers = deepFreeze({
-	Luck = 1,
-	ScrapMultiplier = 1,
-	CritChanceBonus = 0,
-	RarityWeight = {},
-	VariantWeight = {},
-	CombatThemeBoost = {},
-})
-
-function WorldEventService.GetActiveModifiers(): Scheduler.Modifiers
-	return modifiers or NO_MODIFIERS
+-- The modifiers this service currently has in Core's EventModifierService, by id.
+-- To apply boosts, read Core (ModifierService.GetLuck and friends), not this.
+function WorldEventService.GetAppliedModifiers(): Scheduler.Desired
+	return deepFreeze(deepCopy(applied))
 end
 
 function WorldEventService.GetState(): any
