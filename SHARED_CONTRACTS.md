@@ -415,6 +415,9 @@ No remotes are needed: this is server-to-client display data only.
   - Abilities: `Overdrive`, `TitanPunch`, `EmpBurst`, `ReinforcedGuard`, `AdrenalineSurge`, `Counterstrike`, `InfernoDrive`, `CriticalProtocol`.
   - PvP divisions: `Bronze`, `Silver`, `Gold`, `Platinum`, `Diamond`, `Champion`.
 - **Remotes.** Declared in `Remotes.CombatDefinitions` and merged into `Remotes.Definitions`, all `Combat_*`. Client functions return `{ ok, Value?, err? }`. The server sends `Combat_BattleStarted` (the whole battle, once), `Combat_BattleFinished`, `Combat_ChallengeReceived`, `Combat_ChallengeAnswered` and `Combat_ProfileChanged`. Clients use `Shared.Combat.CombatNet`.
+  - Battle packet fighters (`Fighters.A` / `.B`): `Name, Style, Abilities, Mechanics, PowerRating, Visual, CooldownMultiplier`. PvP adds `UserId, OwnerName` (the player's display name; robots often share a name). PvE's opponent adds `Level, Tier, Boss, Color`.
+  - Battle summary (`Combat_BattleFinished`): `BattleId, Mode, Winner ("A"|"B"|"Draw"), Reason ("Normal"|"Forfeit")`. PvE adds `Level, FirstClear`; PvP adds `RatingChange = { A?, B? }` and `Division = { A?, B? }` (ranked only).
+  - `Combat_Challenge` takes the target's `UserId`. It may be negative in Studio tests; the server checks that the player is in the game.
 - **Hooks** (server, `Combat.CombatServices`):
   ```lua
   CombatServices.Battles:SetOnFinished(fn(player, outcome))   -- Person 4 grants rewards; combat grants nothing
