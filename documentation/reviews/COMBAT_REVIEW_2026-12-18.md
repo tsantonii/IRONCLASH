@@ -45,7 +45,23 @@ When a player leaves mid-PvP, combat's `PlayerRemoving` handler calls `_finish`,
 
 Reproduced on Core's real `PlayerDataService`: after release, `RecordPvp` raised nothing and saved nothing.
 
-**Fix (Person 1):** Core will add a hook that runs before a player's final save, e.g. `PlayerDataService.OnReleasing(fn(player))`. Combat then records forfeits there instead of in its own `PlayerRemoving`. Combat's change is one line in `CombatBootstrap`.
+**Fix, Core side: done (contracts v0.6).** `PlayerDataService.OnReleasing(fn(player))` runs before the final save, while `Update` still works.
+
+**Fix, combat side: still to do.** Add this to `CombatBootstrap`, and keep the existing `PlayerRemoving` call as a fallback:
+```lua
+PlayerDataService.OnReleasing(function(player)
+	battles:RemovePlayer(player)
+end)
+```
+Verified on a scratch copy of combat-systems + the new Core (not pushed anywhere):
+- Without the hook, a rage-quitter's ranked loss was lost.
+- With it, the loss is saved: Losses 1, Games 1, rating 1000 → 976.
+- Combat still starts and creates its remotes.
+- 326/326 tests pass.
+
+## Merging main into combat-systems
+
+Expect one tiny conflict in the SHARED_CONTRACTS change log table: Core's `0.6` row and your `0.5 + combat` row were both added under `0.5`. Keep both rows. Nothing else conflicts.
 
 ## Nice to have
 

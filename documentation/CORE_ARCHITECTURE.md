@@ -51,6 +51,13 @@ ServerScriptService/Core
 
 **Join.** `PlayerDataService` loads (lock, migrate, reconcile) → `Loaded` → `LoadoutService.Repair` + `InventoryService.ValidateAll` (quarantine) → `AutoScavengeService.GrantOffline` → client calls `Core_GetProfile` → afterwards `Core_DataChanged` / `Core_InventoryChanged` keep it current.
 
+**Leave.** `PlayerRemoving` (or `BindToClose`) → `PlayerDataService._release`:
+1. Runs the `OnReleasing` handlers, one at a time with a 5 s limit each, while `Update` still works (combat records forfeits here).
+2. Marks the player as left, so no more updates are accepted.
+3. Does the final save and drops the session lock.
+
+Runs once even when both `PlayerRemoving` and `BindToClose` fire.
+
 ## Why the click check works this way
 
 A plain "reject if less than 0.12 s since the last accepted click" rejects real players: network jitter can deliver two clicks sent 0.12 s apart only 0.09 s apart. Core instead keeps a schedule: each accepted click books the next slot one interval after the previous slot, and a click may arrive up to `JitterTolerance` (0.03 s) before its slot. Early packets are fine, but every accept still advances the schedule by a full interval, so the long-run maximum is exactly 1 / interval. The live Studio check: 3.3 s of client clicking → 25 sent, 25 accepted; 100 raw remote calls in one frame → 1 accepted.
@@ -83,7 +90,7 @@ Every save stamps `Stats.LastSeen`; every load stamps `Stats.LastJoin`. On load,
 
 ## Tests
 
-`tests/Cases/*_Test.luau`, run in Studio Play (server): `require(game.ServerStorage.UnitTest.RunUnitTest)()`. 213 tests, all passing on 2026-12-17. `tests/TestKit.luau` builds an isolated Core for tests.
+`tests/Cases/*_Test.luau`, run in Studio Play (server): `require(game.ServerStorage.UnitTest.RunUnitTest)()`. 245 tests on main + Core (326 with combat), all passing on 2026-12-18. `tests/TestKit.luau` builds an isolated Core for tests.
 
 ## Incomplete features
 

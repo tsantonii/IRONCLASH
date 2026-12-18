@@ -21,6 +21,7 @@ local RemoteGuard = require(Core.RemoteGuard)
   	if PlayerDataService.IsLoaded(p) then task.spawn(setup, p) end
   end
   ```
+- **Leaving players:** to save something when a player leaves (a forfeit, an unfinished run), use `PlayerDataService.OnReleasing(fn(player))`, not your own `PlayerRemoving`. It runs before Core's final save, while `Update` still works. Your own `PlayerRemoving` may run after Core has released the data, and then the write is silently refused.
 - **Tests:** add `tests/Cases/<Module>_Test.luau`; `require(game.ServerStorage.UnitTest.TestKit).new()` gives you a full isolated Core with fake players (`kit:join()`), clock (`kit.clock`, `kit.time`) and currency helpers.
 
 ## Person 2 — Combat
@@ -36,6 +37,12 @@ end
 - Robots are built from loadouts; see SHARED_CONTRACTS 12.1. Store names/fighting styles in your `Robots` area.
 - Stats are on each `ComponentInstance.Stats`, already validated. Compute robot stats on the server, never store or accept them.
 - Rewards for wins: `CurrencyService.Add(player, "Credits", amount, "Combat:PvEWin")`, items via `InventoryService.GrantSpecific`.
+- Forfeits: finish a leaver's battle in `PlayerDataService.OnReleasing`, so the loss is saved:
+  ```lua
+  PlayerDataService.OnReleasing(function(player) battles:RemovePlayer(player) end)
+  ```
+  Keep your `PlayerRemoving` call too as a fallback; `_finish` ignores a battle that is already finished.
+- Text filtering waits on a web call: filter names **before** calling `Update`, never inside `fn`.
 
 ## Person 3 — World, UI, Assets, Events
 
