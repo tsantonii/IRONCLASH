@@ -254,6 +254,13 @@ CombatConfig.Pvp = table.freeze({
 	SavedRobotCasualRatingWindow = 1000, -- casual matches on power, so look at a wide rating range
 })
 
+-- Ranked leaderboard (top players by rating across all servers).
+CombatConfig.Leaderboard = table.freeze({
+	Size = 50, -- entries kept and sent to clients
+	RefreshSeconds = 60, -- ratings written and the top list read this often
+	BoardRows = 10, -- rows on world boards (parts tagged "RankedLeaderboard")
+})
+
 -- Client presentation (pure visuals; never affects results). Person 3 may restyle any of this.
 CombatConfig.Presentation = table.freeze({
 	RigScale = 1.5, -- robot rig is ~5.5 studs tall at scale 1

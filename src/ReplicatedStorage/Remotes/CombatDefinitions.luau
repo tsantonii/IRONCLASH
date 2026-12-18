@@ -40,6 +40,8 @@ return {
 	-- (battleId) -> { ok, err? }  the battle itself arrives through Combat_BattleStarted
 	Combat_Spectate = { Kind = "Function", From = "Client", Args = { ID }, Rate = { Capacity = 3, PerSecond = 0.5 } },
 	Combat_StopSpectating = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 1 } },
+	-- () -> { ok, Value = { Entries = { { Rank, UserId, Name, Rating, Division } }, UpdatedAt } }  cached, top 50
+	Combat_GetLeaderboard = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 } },
 
 	---------------------------------------------------------------- Combat: server -> client
 	Combat_BattleStarted = { Kind = "Event", From = "Server" }, -- (packet) the whole battle, once

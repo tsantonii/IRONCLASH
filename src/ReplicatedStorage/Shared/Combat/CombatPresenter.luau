@@ -35,6 +35,13 @@ local COLORS = P.Colors
 
 local CombatPresenter = {}
 CombatPresenter.__index = CombatPresenter
+
+-- The player's comfort settings, from Core's Settings (Config.Settings): ReducedMotion turns off camera
+-- shake, slow motion and the banner pop; SoundEffects = false mutes combat sounds. Missing = defaults.
+function CombatPresenter.ComfortFrom(settings: any?): any
+	local s = if type(settings) == "table" then settings else {}
+	return { ReducedMotion = s.ReducedMotion == true, SoundEffects = s.SoundEffects ~= false }
+end
 CombatPresenter.Crowd = Instance.new("BindableEvent")
 CombatPresenter.Moment = Instance.new("BindableEvent")
 
@@ -120,6 +127,9 @@ function CombatPresenter.new(packet: any, options: any?)
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 
 	self.Effects = CombatEffects.new(workspace)
+	self.ReducedMotion = opts.ReducedMotion == true
+	self.Effects.NoShake = self.ReducedMotion
+	self.Effects.Muted = opts.SoundEffects == false
 	local ignore: { Instance } = { self.Effects.Folder }
 	for _, p in Players:GetPlayers() do
 		if p.Character then
@@ -203,6 +213,7 @@ function CombatPresenter.new(packet: any, options: any?)
 
 	-- HUD and camera.
 	self.HUD = CombatHUD.new()
+	self.HUD.ReducedMotion = self.ReducedMotion
 	self.HUD:SetFighters(packet)
 	self.HUD:OnSkip(function()
 		self:Skip()
@@ -476,6 +487,9 @@ function CombatPresenter:_unblocked(target: Vector3, wanted: Vector3): Vector3
 end
 
 function CombatPresenter:_slowMotion(realSeconds: number)
+	if self.ReducedMotion then
+		return
+	end
 	self.Playback:SetSpeed(P.SlowMoSpeed)
 	self._slowUntil = os.clock() + realSeconds
 end
