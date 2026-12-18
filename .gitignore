@@ -1,0 +1,28 @@
+# Roblox place files: maps live in Roblox cloud places, not Git
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+
+# Rojo build output
+/build/
+*.rbxlx.tmp
+
+# Blender autosave/backup files
+*.blend1
+*.blend2
+*.blend@
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+*.tmp
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Secrets (never commit API keys, Open Cloud keys, etc.)
+.env
+*.key
