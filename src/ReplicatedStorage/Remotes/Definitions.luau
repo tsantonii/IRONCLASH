@@ -1,0 +1,97 @@
+--!strict
+--[[
+	Remote Definitions
+	Owner: Person 1 (Core). Other areas ADD their remotes here through a PR (see SHARED_CONTRACTS.md section 4).
+
+	Every remote in the game is declared here. Nobody creates RemoteEvents/RemoteFunctions anywhere else.
+	The server creates the instances (Net.server) and binds handlers through Core's RemoteGuard,
+	which enforces Args and Rate before your handler runs.
+
+	Fields:
+	  Kind       "Event" (RemoteEvent) | "Function" (RemoteFunction, client -> server only)
+	  From       "Client" (client sends) | "Server" (server sends, Events only)
+	  Args       list of Shared.Validate arg specs (client -> server only). Extra args are rejected.
+	  Rate       { Capacity, PerSecond }: per-player token bucket (client -> server only)
+	  Exclusive  true = drop a request while the same player's previous one is still running
+	             (use for handlers that yield, e.g. ones that touch DataStores)
+
+	Naming: Area_Action.
+]]
+
+local Components = require(script.Parent.Parent.Config.Components)
+local Inventory = require(script.Parent.Parent.Config.Inventory)
+
+local UID = { Type = "string", MaxLength = 64 }
+local LOADOUT_INDEX = { Type = "integer", Min = 1, Max = Inventory.MaxLoadouts }
+local POOL_ID = { Type = "string", MaxLength = 40 }
+
+local Definitions = {
+	---------------------------------------------------------------- Core: clicking
+	-- seq: client click counter, strictly increasing. Used ONLY to drop duplicates, never for timing.
+	Core_Click = {
+		Kind = "Event",
+		From = "Client",
+		Args = { { Type = "integer", Min = 1, Max = 2 ^ 31 - 1 } },
+		Rate = { Capacity = 20, PerSecond = 15 }, -- flood guard; the real limit is ClickService's interval
+	},
+	-- (result: ClickResult) sent after each ACCEPTED click. Rejected clicks get no reply.
+	Core_ClickResult = { Kind = "Event", From = "Server" },
+
+	---------------------------------------------------------------- Core: machines and odds
+	-- (poolId) -> { ok = true, Component, IsNewDiscovery } | { ok = false, err }
+	Core_OpenMachine = {
+		Kind = "Function",
+		From = "Client",
+		Args = { POOL_ID },
+		Rate = { Capacity = 3, PerSecond = 2 },
+		Exclusive = true,
+	},
+	-- (poolId) -> { ok = true, Odds } | { ok = false, err }   (odds include the caller's luck)
+	Core_GetOdds = { Kind = "Function", From = "Client", Args = { POOL_ID }, Rate = { Capacity = 5, PerSecond = 2 } },
+
+	---------------------------------------------------------------- Core: profile and inventory
+	-- () -> { ok = true, Profile } : full client view, used once on join
+	Core_GetProfile = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.2 } },
+	-- (loadoutIndex, componentUid) -> { ok, err? }
+	Core_EquipComponent = {
+		Kind = "Function",
+		From = "Client",
+		Args = { LOADOUT_INDEX, UID },
+		Rate = { Capacity = 10, PerSecond = 5 },
+	},
+	-- (loadoutIndex, category) -> { ok, err? }
+	Core_UnequipSlot = {
+		Kind = "Function",
+		From = "Client",
+		Args = { LOADOUT_INDEX, { Type = "enum", Values = Components.Categories } },
+		Rate = { Capacity = 10, PerSecond = 5 },
+	},
+	-- (loadoutIndex) -> { ok, err? }
+	Core_SetActiveLoadout = { Kind = "Function", From = "Client", Args = { LOADOUT_INDEX }, Rate = { Capacity = 5, PerSecond = 2 } },
+	-- () -> { ok, Index?, err? }
+	Core_CreateLoadout = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 } },
+	-- (componentUid, locked) -> { ok, err? }   locked components can't be removed/traded
+	Core_SetComponentLocked = {
+		Kind = "Function",
+		From = "Client",
+		Args = { UID, { Type = "boolean" } },
+		Rate = { Capacity = 10, PerSecond = 5 },
+	},
+	-- (settingId, value) -> { ok, err? }
+	Core_UpdateSetting = {
+		Kind = "Function",
+		From = "Client",
+		Args = { { Type = "string", MaxLength = 32 }, { Type = "primitive", MaxLength = 32 } },
+		Rate = { Capacity = 10, PerSecond = 3 },
+	},
+
+	---------------------------------------------------------------- Core: server -> client
+	-- (area: string, snapshot: table) after an area changes (coalesced per frame)
+	Core_DataChanged = { Kind = "Event", From = "Server" },
+	-- ({ Added = { ComponentInstance }, Removed = { Uid } })
+	Core_InventoryChanged = { Kind = "Event", From = "Server" },
+	-- (modifiers: { [id]: EventModifier }) when global event/weather modifiers change
+	Core_ModifiersChanged = { Kind = "Event", From = "Server" },
+}
+
+return Definitions
