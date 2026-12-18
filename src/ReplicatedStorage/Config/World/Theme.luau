@@ -144,15 +144,31 @@ export type VariantStyle = {
 	Tag: string, -- short label shown on item cards
 }
 
--- Mutations / variants. Ids must match the backend's `Variant` field
--- (proposed in SHARED_CONTRACTS.md 9.5).
+-- Looks for Core's component Mutation ids (Config.Mutations) and non-standard
+-- Variant ids (Config.Components). An item shows its mutation if it has one,
+-- else its variant; "Standard" has no look. Ids must match Core's exactly.
 Theme.Variants = {
-	Golden = {
-		DisplayName = "Golden",
-		Color = Color3.fromRGB(255, 205, 50),
-		Gradient = { Color3.fromRGB(255, 240, 150), Color3.fromRGB(220, 150, 10) },
-		Particle = Color3.fromRGB(255, 220, 80),
-		Tag = "GOLD",
+	-- Mutations
+	Overclocked = {
+		DisplayName = "Overclocked",
+		Color = Color3.fromRGB(80, 200, 255),
+		Gradient = { Color3.fromRGB(255, 255, 255), Color3.fromRGB(40, 150, 255) },
+		Particle = Color3.fromRGB(120, 220, 255),
+		Tag = "OVERCLOCK",
+	},
+	Galvanized = {
+		DisplayName = "Galvanized",
+		Color = Color3.fromRGB(150, 230, 200),
+		Gradient = { Color3.fromRGB(230, 245, 240), Color3.fromRGB(90, 170, 150) },
+		Particle = Color3.fromRGB(190, 240, 220),
+		Tag = "GALV",
+	},
+	Corrupted = {
+		DisplayName = "Corrupted",
+		Color = Color3.fromRGB(200, 20, 60),
+		Gradient = { Color3.fromRGB(40, 0, 10), Color3.fromRGB(230, 30, 70) },
+		Particle = Color3.fromRGB(200, 20, 60),
+		Tag = "CORRUPT",
 	},
 	Prismatic = {
 		DisplayName = "Prismatic",
@@ -168,34 +184,6 @@ Theme.Variants = {
 		Particle = Color3.fromRGB(255, 255, 255),
 		Tag = "PRISM",
 	},
-	Void = {
-		DisplayName = "Void",
-		Color = Color3.fromRGB(150, 60, 255),
-		Gradient = { Color3.fromRGB(10, 0, 20), Color3.fromRGB(150, 60, 255) },
-		Particle = Color3.fromRGB(120, 40, 220),
-		Tag = "VOID",
-	},
-	Corrupted = {
-		DisplayName = "Corrupted",
-		Color = Color3.fromRGB(200, 20, 60),
-		Gradient = { Color3.fromRGB(40, 0, 10), Color3.fromRGB(230, 30, 70) },
-		Particle = Color3.fromRGB(200, 20, 60),
-		Tag = "CORRUPT",
-	},
-	Frozen = {
-		DisplayName = "Frozen",
-		Color = Color3.fromRGB(150, 230, 255),
-		Gradient = { Color3.fromRGB(230, 250, 255), Color3.fromRGB(90, 190, 255) },
-		Particle = Color3.fromRGB(200, 240, 255),
-		Tag = "FROST",
-	},
-	Infernal = {
-		DisplayName = "Infernal",
-		Color = Color3.fromRGB(255, 90, 20),
-		Gradient = { Color3.fromRGB(255, 220, 60), Color3.fromRGB(230, 40, 10) },
-		Particle = Color3.fromRGB(255, 120, 30),
-		Tag = "INFERNO",
-	},
 	Glitched = {
 		DisplayName = "Glitched",
 		Color = Color3.fromRGB(0, 255, 200),
@@ -204,26 +192,18 @@ Theme.Variants = {
 		Particle = Color3.fromRGB(0, 255, 200),
 		Tag = "GLITCH",
 	},
-	Overcharged = {
-		DisplayName = "Overcharged",
-		Color = Color3.fromRGB(80, 200, 255),
-		Gradient = { Color3.fromRGB(255, 255, 255), Color3.fromRGB(40, 150, 255) },
-		Particle = Color3.fromRGB(120, 220, 255),
-		Tag = "VOLT",
+	-- Variants
+	Weathered = {
+		DisplayName = "Weathered",
+		Color = Color3.fromRGB(190, 140, 90),
+		Tag = "WEATHERED",
 	},
-	Radioactive = {
-		DisplayName = "Radioactive",
-		Color = Color3.fromRGB(140, 255, 60),
-		Gradient = { Color3.fromRGB(220, 255, 120), Color3.fromRGB(40, 200, 40) },
-		Particle = Color3.fromRGB(150, 255, 70),
-		Tag = "RAD",
-	},
-	Phantom = {
-		DisplayName = "Phantom",
-		Color = Color3.fromRGB(200, 210, 255),
-		Gradient = { Color3.fromRGB(255, 140, 30), Color3.fromRGB(90, 40, 160) },
-		Particle = Color3.fromRGB(210, 220, 255),
-		Tag = "PHANTOM",
+	Chrome = {
+		DisplayName = "Chrome",
+		Color = Color3.fromRGB(225, 235, 245),
+		Gradient = { Color3.fromRGB(255, 255, 255), Color3.fromRGB(140, 155, 175) },
+		Particle = Color3.fromRGB(230, 240, 255),
+		Tag = "CHROME",
 	},
 } :: { [string]: VariantStyle }
 

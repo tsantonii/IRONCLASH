@@ -206,8 +206,12 @@ local function buildForge()
 		Parent = gui,
 	}, "Accent")
 	forge.Activated:Connect(function()
-		if GameData.RequestClick() then
-			popText(forge, "+1", P.Gold)
+		GameData.RequestClick()
+	end)
+	-- Show what the server actually paid (crits and combos included), not a guess.
+	GameData.ClickConfirmed:Connect(function(result)
+		if type(result) == "table" and type(result.Scrap) == "number" and result.Scrap > 0 then
+			popText(forge, (if result.Crit then "CRIT +" else "+") .. Ui.formatNumber(result.Scrap), if result.Crit then P.NeonOrange else P.Gold)
 		end
 	end)
 	return forge
@@ -286,17 +290,6 @@ function Hud.Init()
 	Ui.list(statusRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center)
 	buildForge()
 	buildNav()
-
-	if GameData.IsMock then
-		Ui.label({
-			Text = "MOCK DATA (Studio only): backends not connected yet",
-			TextSize = 11,
-			TextColor3 = P.WarningRed,
-			Position = UDim2.new(0, 16, 1, -22),
-			Size = UDim2.fromOffset(400, 0),
-			Parent = gui,
-		})
-	end
 
 	refreshCurrencies()
 	refreshStatus(WorldState.Get())

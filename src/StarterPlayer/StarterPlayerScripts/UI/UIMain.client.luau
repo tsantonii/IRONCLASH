@@ -6,7 +6,6 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 -- Wait until the server has published world state.
 ReplicatedStorage:WaitForChild("WorldState")
@@ -46,12 +45,16 @@ end)
 
 -- Data changes refresh whichever screen is open.
 GameData.Changed:Connect(function(what)
-	if what == "Inventory" or what == "Robots" then
+	if what == "Inventory" or what == "Robots" or what == "Ready" then
 		ScreenManager.RefreshIfOpen("Inventory")
 		ScreenManager.RefreshIfOpen("Assembly")
+	end
+	if what == "Collection" or what == "Ready" then
 		ScreenManager.RefreshIfOpen("Collection")
 	end
 end)
+-- Connect to Core (CoreClient) after the listeners above exist, so the first profile is not missed.
+GameData.Start()
 
 -- Announce what started since the last snapshot.
 local last = WorldState.Get()
@@ -82,8 +85,4 @@ if last.Season then
 	task.delay(2, function()
 		Announcer.Show({ Title = d.DisplayName, Subtitle = d.Tagline, Accent = d.Palette.Primary, Icon = "🎉" })
 	end)
-end
-
-if RunService:IsStudio() and GameData.IsMock then
-	print("[IRONCLASH UI] Running with MOCK data (Studio only). See UI/Lib/GameData.luau.")
 end

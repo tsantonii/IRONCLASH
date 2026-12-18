@@ -90,28 +90,32 @@ The server writes attributes on `ReplicatedStorage.WorldState`:
 
 Times use `workspace:GetServerTimeNow()`. This data is for display only and grants nothing.
 
-## Client UI and the temporary data mock
+## Client UI and Core data
 
-Every screen reads and writes game data **only** through `UI/Lib/GameData.luau`. The backends don't exist yet, so that file is a **temporary mock**:
-- It only runs in Studio (`RunService:IsStudio()`).
-- In a live server it returns empty data and refuses every request.
-- While the mock is in use, the HUD shows "MOCK DATA".
+Every screen reads and writes game data **only** through `UI/Lib/GameData.luau`, which wraps Person 1's `CoreClient` (contract §9). There is no mock any more: Studio runs the real Core with memory-only data. `UIMain` calls `GameData.Start()` once, after its listeners are connected.
 
-To connect a real backend, replace the body of each GameData function. The screens don't change.
+The UI never decides an outcome. It sends a request and draws what the server sends back.
 
-| GameData function | Replace with (owner) |
+| GameData function | Comes from (owner) |
 |---|---|
-| `GetSlots()` | slot list from the component contract (Person 2) |
-| `GetDefinitions()`, `GetDefinition(id)` | component definitions (Person 2) |
-| `GetInventory()`, `GetDiscovered()` | player data replica (Person 1) |
-| `GetRobots()`, `IsEquipped(uid)` | robot builds (Person 2 / Person 1) |
-| `GetRobotStats(robotId)` | stat calculation (Person 2) |
-| `GetCurrencies()` | currencies (Person 4) |
-| `GetMachines()` | machine list, price and **exact odds** (Person 4) |
-| `RequestClick()` | click remote (Person 4) |
-| `RequestEquip(robotId, slot, uid)`, `RequestUnequip(...)` | assembly remote (Person 2) |
-| `RequestOpenMachine(machineId)` | open-machine remote (Person 4); must return the item the server rolled |
-| `Changed` | fire whenever the replicated data changes |
+| `GetSlots()` | `Config.Components.Categories`: Skeleton, Systems, Neuroptics, Wiring, Shell (Person 1) |
+| `GetDefinitions()`, `GetDefinition(id)` | `Config.Components.Definitions` (Person 1) |
+| `GetInventory()` | `profile.Components`. Each copy has its own rarity, rolled stats, mutation and variant |
+| `GetDiscovered()` | `profile.Collection.Discovered` |
+| `GetRobots()` | `profile.Loadouts`: a robot is a saved loadout, shown as "Robot 1", "Robot 2"... Names and fighting styles are Person 2's (contract §12.1) |
+| `GetCurrencies()`, `GetCapacity()`, `GetMaxRobots()` | profile view |
+| `GetMachines()` | enabled `Config.LootPools` (prices: Person 4) |
+| `GetOdds(machineId)` | `CoreClient.GetOdds`: the server's exact odds for the next open, luck included |
+| `RequestClick()` | `CoreClient.Click`. The popup shows `ClickConfirmed`'s real payout |
+| `RequestEquip`, `RequestUnequip`, `RequestSetActiveRobot`, `RequestNewRobot` | `CoreClient` loadout calls |
+| `RequestOpenMachine(machineId)` | `CoreClient.OpenMachine`. Returns the component the server granted |
+| `Changed` | `"Currencies"`, `"Inventory"`, `"Robots"`, `"Collection"`, `"Ready"` |
+
+Notes:
+- **Robot fight stats are not shown.** Combat (Person 2) computes them. The Robots screen lists the equipped parts' own server-rolled stats.
+- **Looks:** an item shows its mutation (Overclocked, Galvanized, Corrupted, Prismatic, Glitched) if it has one, otherwise a non-standard finish (Weathered, Chrome). Styles are in `Theme.Variants`.
+- **Opening is blocked until the odds have loaded,** so a player always sees the odds before buying.
+- Core error codes are turned into player text in `GameData.ErrorText`.
 
 ### Rarity reveal rule
 

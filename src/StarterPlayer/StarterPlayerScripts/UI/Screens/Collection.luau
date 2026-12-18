@@ -4,6 +4,7 @@
 	Owner: Person 3 (World, UI and Events)
 
 	Every component definition grouped by slot, discovered ones shown in full
+	(coloured by the best rarity found so far, from Core's Collection data)
 	and undiscovered ones as "???", with overall progress.
 	(Collection rewards are Person 4's; this screen only displays progress.)
 ]]
@@ -20,6 +21,20 @@ local Screen = { Title = "Collection" }
 local scroll: ScrollingFrame
 local progressFill: Frame
 local progressText: TextLabel
+
+-- Highest rarity the player has found of this definition ("Common" styling if none).
+local function bestRarity(entry: any): string
+	local best, bestOrder = "Common", 0
+	if entry and entry.Rarities then
+		for rarity in entry.Rarities do
+			local order = Theme.GetRarity(rarity).Order
+			if order > bestOrder then
+				best, bestOrder = rarity, order
+			end
+		end
+	end
+	return best
+end
 
 local function render()
 	for _, c in scroll:GetChildren() do
@@ -39,7 +54,7 @@ local function render()
 			end
 		end
 		table.sort(list, function(a, b)
-			return Theme.GetRarity(a.Rarity).Order < Theme.GetRarity(b.Rarity).Order
+			return a.Id < b.Id
 		end)
 		local slotFound = 0
 		for _, def in list do
@@ -62,7 +77,7 @@ local function render()
 		for i, def in list do
 			local card = ItemCard.new({
 				DisplayName = def.DisplayName,
-				Rarity = def.Rarity,
+				Rarity = bestRarity(discovered[def.Id]),
 				Slot = def.Slot,
 				Locked = not discovered[def.Id],
 				LayoutOrder = i,

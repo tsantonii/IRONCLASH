@@ -3,17 +3,19 @@
 	Machines screen: odds, purchase confirmation, reveal
 	Owner: Person 3 (World, UI and Events)
 
-	For each machine:
+	For each machine (Core's enabled Config.LootPools):
 	  * shows the price and EVERY outcome's exact % odds before buying
 	    (required for paid random items; SHARED_CONTRACTS.md 6),
 	  * asks for a clear confirmation naming the price,
 	  * sends the request and plays the reveal for what the server ACTUALLY awarded.
-	Prices, odds and the roll are Person 4 / Person 1's. This screen only displays them.
+	Prices, odds and the roll are Person 4 / Person 1's. This screen only displays them:
+	the odds come from the server (CoreClient.GetOdds), never from client maths.
 ]]
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local GameData = require(script.Parent.Parent.Lib.GameData)
 local Reveal = require(script.Parent.Parent.Reveal)
+local Currencies = require(game:GetService("ReplicatedStorage").Config.Currencies)
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -22,6 +24,7 @@ local Screen = { Title = "Machines" }
 
 local root: Frame
 local busy = false
+local selectedId: string? = nil
 
 local function confirmDialog(parent: Frame, text: string, onYes: () -> ())
 	local overlay = Ui.make("Frame", { BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.4, Size = UDim2.fromScale(1, 1), ZIndex = 50, Active = true, Parent = parent })
@@ -43,6 +46,68 @@ local function confirmDialog(parent: Frame, text: string, onYes: () -> ())
 	end)
 end
 
+local function percentText(p: number): string
+	local text = if p >= 1 then string.format("%.2f", p) elseif p >= 0.01 then string.format("%.3f", p) else string.format("%.4f", p)
+	text = string.gsub(text, "0+$", "")
+	text = string.gsub(text, "%.$", "")
+	return text .. "%"
+end
+
+local function currencyName(id: string): string
+	local c = Currencies[id]
+	return if c then c.DisplayName else id
+end
+
+-- Fills the odds panel from the server. Shows nothing it can't confirm.
+local function fillOdds(oddsPanel: ScrollingFrame, machineId: string, ready: { value: boolean })
+	local loading = Ui.label({ Text = "Loading odds...", TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small, LayoutOrder = 1, Parent = oddsPanel })
+	local odds = GameData.GetOdds(machineId)
+	if not oddsPanel.Parent then
+		return
+	end
+	if not odds then
+		loading.Text = "Couldn't load the odds. Opening is disabled until they load."
+		return
+	end
+	loading:Destroy()
+	ready.value = true
+	local rows = table.clone(odds.Items)
+	table.sort(rows, function(a, b)
+		local ra, rb = Theme.GetRarity(a.Rarity).Order, Theme.GetRarity(b.Rarity).Order
+		if ra ~= rb then
+			return ra < rb
+		end
+		return a.DefinitionId < b.DefinitionId
+	end)
+	local sum = 0
+	for i, entry in rows do
+		local def = GameData.GetDefinition(entry.DefinitionId)
+		sum += entry.Percent
+		local rarity = Theme.GetRarity(entry.Rarity)
+		local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = i, Parent = oddsPanel })
+		Ui.label({
+			Text = string.format("%s · %s", if def then def.DisplayName else entry.DefinitionId, entry.Rarity),
+			TextColor3 = rarity.Color,
+			TextSize = Theme.TextSize.Small,
+			Size = UDim2.new(0.72, 0, 0, 0),
+			Parent = row,
+		})
+		local pct = Ui.label({ Text = percentText(entry.Percent), Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, Position = UDim2.fromScale(0.72, 0), Size = UDim2.new(0.28, 0, 0, 0), Parent = row })
+		pct.TextXAlignment = Enum.TextXAlignment.Right
+	end
+	local notes = { string.format("Total %s. These are the exact odds of your next open, with your luck (x%g) included.", percentText(sum), math.floor(odds.Luck * 100 + 0.5) / 100) }
+	for _, pity in odds.Pity or {} do
+		table.insert(notes, string.format("Guaranteed %s or better at least once every %d opens.", pity.Rarity, pity.Threshold))
+	end
+	Ui.label({
+		Text = table.concat(notes, "\n"),
+		TextSize = Theme.TextSize.Small - 1,
+		TextColor3 = P.Steel400,
+		LayoutOrder = 999,
+		Parent = oddsPanel,
+	})
+end
+
 local function render()
 	for _, c in root:GetChildren() do
 		if c:IsA("GuiObject") then
@@ -54,87 +119,96 @@ local function render()
 		Ui.label({ Text = "No machines available yet.", TextColor3 = P.Steel400, Parent = root })
 		return
 	end
-
-	for mi, machine in machines do
-		local card = Ui.panel({ Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = P.Steel900, LayoutOrder = mi, Parent = root })
-		Ui.padding(card, 16)
-
-		Ui.label({ Text = machine.DisplayName, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Title, Size = UDim2.new(0.5, 0, 0, 0), Parent = card })
-		Ui.label({
-			Text = string.format("Price: %s %s", Ui.formatNumber(machine.Price.Amount), machine.Price.Currency),
-			Font = Theme.Fonts.Heading,
-			TextColor3 = P.NeonOrange,
-			Position = UDim2.fromOffset(0, 40),
-			Size = UDim2.new(0.5, 0, 0, 0),
-			Parent = card,
-		})
-
-		local open = Ui.button({
-			Text = "OPEN",
-			Font = Theme.Fonts.Display,
-			TextSize = 24,
-			Size = UDim2.fromOffset(200, 60),
-			Position = UDim2.fromOffset(0, 84),
-			Parent = card,
-		}, "Accent")
-		open.Activated:Connect(function()
-			if busy or Reveal.IsPlaying() then
-				return
-			end
-			confirmDialog(root, string.format("Open %s for %s %s?", machine.DisplayName, Ui.formatNumber(machine.Price.Amount), machine.Price.Currency), function()
-				busy = true
-				local ok, result = GameData.RequestOpenMachine(machine.Id)
-				busy = false
-				if ok and result then
-					local def = GameData.GetDefinition(result.DefinitionId)
-					if def then
-						Reveal.Play({ DisplayName = def.DisplayName, Rarity = def.Rarity, Slot = def.Slot, Variant = result.Variant })
-					end
-				else
-					open.Text = "Not enough " .. machine.Price.Currency
-					task.delay(1.5, function()
-						open.Text = "OPEN"
-					end)
-				end
-			end)
-		end)
-
-		-- Odds table: every outcome, exact %, rarest last.
-		local oddsPanel = Ui.make("ScrollingFrame", {
-			BackgroundColor3 = P.Steel800,
-			BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.fromScale(1, 0),
-			Size = UDim2.new(0.5, 0, 1, 0),
-			CanvasSize = UDim2.new(),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			ScrollBarThickness = 6,
-			Parent = card,
-		})
-		Ui.corner(oddsPanel, 8)
-		Ui.padding(oddsPanel, 10)
-		Ui.list(oddsPanel, Enum.FillDirection.Vertical, 4)
-		Ui.label({ Text = "ODDS", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, LayoutOrder = 0, Parent = oddsPanel })
-		local sum = 0
-		for i, entry in machine.Odds do
-			local def = GameData.GetDefinition(entry.DefinitionId)
-			if def then
-				sum += entry.Percent
-				local rarity = Theme.GetRarity(def.Rarity)
-				local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = i, Parent = oddsPanel })
-				Ui.label({ Text = def.DisplayName, TextColor3 = rarity.Color, TextSize = Theme.TextSize.Small, Size = UDim2.new(0.7, 0, 0, 0), Parent = row })
-				local pct = Ui.label({ Text = string.format("%g%%", entry.Percent), Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, Position = UDim2.fromScale(0.7, 0), Size = UDim2.new(0.3, 0, 0, 0), Parent = row })
-				pct.TextXAlignment = Enum.TextXAlignment.Right
-			end
+	local machine = machines[1]
+	for _, m in machines do
+		if m.Id == selectedId then
+			machine = m
 		end
-		Ui.label({
-			Text = string.format("Total %g%%. These are the exact odds for every outcome.", math.floor(sum * 100 + 0.5) / 100),
-			TextSize = Theme.TextSize.Small - 1,
-			TextColor3 = P.Steel400,
-			LayoutOrder = 999,
-			Parent = oddsPanel,
-		})
 	end
+	selectedId = machine.Id
+
+	local tabs = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 38), Parent = root })
+	Ui.list(tabs, Enum.FillDirection.Horizontal, 8)
+	for i, m in machines do
+		local t = Ui.button({ Text = m.DisplayName, Size = UDim2.fromOffset(150, 36), LayoutOrder = i, Parent = tabs }, if m.Id == machine.Id then "Primary" else "Ghost")
+		t.Activated:Connect(function()
+			selectedId = m.Id
+			render()
+		end)
+	end
+
+	local card = Ui.panel({ Position = UDim2.fromOffset(0, 48), Size = UDim2.new(1, 0, 1, -48), BackgroundColor3 = P.Steel900, Parent = root })
+	Ui.padding(card, 16)
+
+	local price = string.format("%s %s", Ui.formatNumber(machine.Price.Amount), currencyName(machine.Price.Currency))
+	Ui.label({ Text = machine.DisplayName, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Title, Size = UDim2.new(0.5, 0, 0, 0), Parent = card })
+	Ui.label({
+		Text = "Price: " .. price,
+		Font = Theme.Fonts.Heading,
+		TextColor3 = P.NeonOrange,
+		Position = UDim2.fromOffset(0, 40),
+		Size = UDim2.new(0.5, 0, 0, 0),
+		Parent = card,
+	})
+	Ui.label({
+		Text = "Gives one random robot part. Check the odds on the right before you open.",
+		TextSize = Theme.TextSize.Small,
+		TextColor3 = P.Steel400,
+		Position = UDim2.fromOffset(0, 66),
+		Size = UDim2.new(0.48, 0, 0, 0),
+		Parent = card,
+	})
+
+	local open = Ui.button({
+		Text = "OPEN",
+		Font = Theme.Fonts.Display,
+		TextSize = 24,
+		Size = UDim2.fromOffset(200, 60),
+		Position = UDim2.fromOffset(0, 120),
+		Parent = card,
+	}, "Accent")
+	local ready = { value = false }
+	open.Activated:Connect(function()
+		if busy or Reveal.IsPlaying() or not ready.value then
+			return
+		end
+		confirmDialog(root, string.format("Open %s for %s?", machine.DisplayName, price), function()
+			busy = true
+			open.Text = "..."
+			local ok, item, err = GameData.RequestOpenMachine(machine.Id)
+			busy = false
+			open.Text = "OPEN"
+			if ok and item then
+				Reveal.Play({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look })
+				render() -- odds can change (pity, luck)
+			else
+				open.Text = GameData.ErrorText(err, machine.Price.Currency)
+				task.delay(1.8, function()
+					if open.Parent then
+						open.Text = "OPEN"
+					end
+				end)
+			end
+		end)
+	end)
+
+	-- Odds table: every outcome, exact %, from the server.
+	local oddsPanel = Ui.make("ScrollingFrame", {
+		BackgroundColor3 = P.Steel800,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.new(0.5, 0, 1, 0),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		Parent = card,
+	})
+	Ui.corner(oddsPanel, 8)
+	Ui.padding(oddsPanel, 10)
+	Ui.list(oddsPanel, Enum.FillDirection.Vertical, 2)
+	Ui.label({ Text = "ODDS", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, LayoutOrder = 0, Parent = oddsPanel })
+	task.spawn(fillOdds, oddsPanel, machine.Id, ready)
 end
 
 function Screen.Build(container: Frame)

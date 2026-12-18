@@ -3,7 +3,7 @@
 	ItemCard
 	Owner: Person 3 (World, UI and Events)
 
-	One component tile: rarity frame, name, slot, and variant tag. Used by
+	One component tile: rarity frame, name, slot, and look tag (mutation or variant). Used by
 	inventory, collection, assembly pickers and the reveal.
 ]]
 
@@ -25,7 +25,8 @@ export type Options = {
 	LayoutOrder: number?,
 }
 
-local SLOT_GLYPH = { Head = "◉", Torso = "▣", Arms = "✊", Legs = "⏏" }
+-- One icon per Core category (Config.Components.Categories).
+local SLOT_GLYPH = { Skeleton = "🦴", Systems = "⚙️", Neuroptics = "👁️", Wiring = "🔌", Shell = "🛡️" }
 
 function ItemCard.new(opts: Options): TextButton
 	local rarity = Theme.GetRarity(opts.Rarity)

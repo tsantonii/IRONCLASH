@@ -6,7 +6,7 @@ Newest first. One line per merged change: date, branch, what changed.
 
 - 2026-12-17 · `world-and-ui` · World, UI and live events:
   - WorldEventService: weather, global events and seasons; boosts go through Core's EventModifierService; `WorldState` attributes; unit tests.
-  - Client UI: HUD, inventory, assembly, collection, machines with exact odds and tiered rarity reveal, events screen, settings, announcer. Runs on a Studio-only data mock until the backends land.
+  - Client UI: HUD, inventory, assembly, collection, machines with exact odds and tiered rarity reveal, events screen, settings, announcer. Runs on Person 1's CoreClient: real inventory, five-slot robots (loadouts), collection, machines with server odds.
   - Weather visuals and ambience.
   - `tools/WorldBuilder.luau`: Workshop hub, Arena, Winter and Halloween decoration sets.
   - Docs: `WORLD_UI_INTEGRATION.md`, `SEASONAL_EVENTS.md`, `PERFORMANCE.md`. Contract §13 proposed.

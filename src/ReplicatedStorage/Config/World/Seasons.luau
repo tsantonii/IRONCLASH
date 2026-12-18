@@ -44,7 +44,7 @@ export type SeasonDef = {
 	BossId: string?, -- Person 2 PvE boss id
 	-- Person 3 presentation
 	DecorationSet: string?, -- name of a decoration model set (see documentation/SEASONAL_EVENTS.md)
-	Variants: { string }?, -- limited variant ids featured this season
+	Variants: { string }?, -- PROPOSED seasonal looks: not live until Core adds these variant ids to Config.Components and Theme.Variants gets a style
 	Palette: { Primary: Color3, Secondary: Color3 },
 	LightingOverride: { Ambient: Color3?, ColorTint: Color3?, ClockTime: number? }?,
 	Particle: { Kind: string, Color: Color3, Rate: number }?,
