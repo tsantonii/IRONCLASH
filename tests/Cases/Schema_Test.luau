@@ -14,6 +14,19 @@ return function(t)
 		expect.equal(data.Stats.FirstJoin, 1000)
 	end)
 
+	-- Offline earnings and the admin audit trail have defaults that existing saves pick up.
+	t.test("default has LastSeen and an Audit area", function()
+		local data = Schema.default(1000)
+		expect.equal(data.Stats.LastSeen, 1000)
+		expect.equal(data.Stats.OfflinePaidAt, 0)
+		expect.equal(type(data.Audit.Admin), "table")
+		local old = { Version = Schema.CURRENT_VERSION, Stats = { FirstJoin = 5, LastJoin = 5 } }
+		Schema.reconcile(old, Schema.default(2000))
+		expect.equal(old.Stats.LastSeen, 2000)
+		expect.equal(type(old.Audit.Admin), "table")
+		expect.truthy(Schema.isStorable(Schema.default(1)))
+	end)
+
 	-- Each call returns an independent table.
 	t.test("default returns a fresh table each time", function()
 		local a = Schema.default(1)

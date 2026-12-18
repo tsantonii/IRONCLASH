@@ -54,6 +54,22 @@ local reply = CoreClient.GetOdds("Foundry") -- show reply.Odds.Rarities / Items 
 - Show odds (`Core_GetOdds`) before every machine open, including luck. Show pity rules too.
 - Weather/events (server): `EventModifierService.Set("Weather", { Kind = "Luck", Mode = "Add", Value = 0.25, Source = "Weather:Thunderstorm" })`, and `Clear("Weather")` when it ends. Clients get `Core_ModifiersChanged`.
 - Visuals: `Rarity`, `Mutation`, `Variant`, `Visual.Seed` on each component; colour placeholders in `Config.Rarities`.
+- Accessibility auto-click toggle: show it only if `profile.Click.AutoClick` exists. `CoreClient.SetAutoClick(true/false)`. It switches itself off after `profile.Click.AutoClick.MaxSessionSeconds`, so keep the toggle in sync with `profile.Settings.AutoClick` (updated through `DataChanged("Settings")`). Auto-click results arrive on `ClickConfirmed` with `result.Auto == true`; show the same numbers as a manual click. Put the toggle where a player using a switch or keyboard can reach it easily.
+- "While you were away" popup: in `Ready`, if `profile.Stats.LastOffline` exists and `profile.Stats.LastOffline.At == profile.Stats.LastJoin`, show `LastOffline.Scrap` earned over `LastOffline.Seconds`. The scrap is already in the balance; don't add it again.
+
+## Support staff
+
+Fix a player's data from the Studio command bar while connected to a running server (server context), or from a server script. Every call needs a note saying who and why, and is saved in the player's audit trail:
+
+```lua
+local Admin = require(game.ServerScriptService.Core.AdminService)
+local p = game.Players.SomePlayer
+Admin.GrantCurrency(p, "Scrap", 500, "Alex: refund for ticket 42")
+Admin.ListQuarantine(p)                          -- items held back because they failed validation
+Admin.RestoreQuarantined(p, "<uid>", "Alex: verified legit")
+Admin.GrantComponent(p, "Shell_Mk1", "Epic", "Alex: replacement for lost item")
+Admin.GetAudit(p)                                -- what staff have done to this player
+```
 
 ## Person 4 — Economy and Progression
 

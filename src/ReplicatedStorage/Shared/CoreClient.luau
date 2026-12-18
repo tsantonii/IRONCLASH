@@ -16,7 +16,16 @@
 	      false = too soon (local throttle at the server interval, so normal fast clicking
 	      never wastes requests the server would reject).
 	  CoreClient.Clicked: Signal()
-	  CoreClient.ClickConfirmed: Signal(result)  result = { Seq, Scrap, Crit, Combo, ComboMultiplier, Overcharged, Charge, Balance }
+	  CoreClient.ClickConfirmed: Signal(result)  result = { Seq, Auto, Scrap, Crit, Combo, ComboMultiplier, Overcharged, Charge, Balance }
+	      Auto = true (and Seq = 0) for accessibility auto-clicks made by the server.
+
+	  Accessibility auto-click:
+	  CoreClient.SetAutoClick(enabled) -> { ok, err? }
+	      Saves the AutoClick setting; the server then clicks for the player every
+	      profile.Click.AutoClick.IntervalSeconds. It switches itself off after
+	      profile.Click.AutoClick.MaxSessionSeconds: watch DataChanged("Settings") and show
+	      the toggle as off when Settings.AutoClick becomes false. profile.Click.AutoClick is
+	      nil if the feature is disabled in config.
 
 	  Requests (each yields and returns the server reply table { ok, err?, ... }):
 	  CoreClient.OpenMachine(poolId)  CoreClient.GetOdds(poolId)
@@ -105,6 +114,9 @@ function CoreClient.SetLocked(uid: string, locked: boolean)
 end
 function CoreClient.SetSetting(id: string, value: any)
 	return invoke("Core_UpdateSetting", id, value)
+end
+function CoreClient.SetAutoClick(enabled: boolean)
+	return invoke("Core_UpdateSetting", "AutoClick", enabled == true)
 end
 
 function CoreClient.Start()
