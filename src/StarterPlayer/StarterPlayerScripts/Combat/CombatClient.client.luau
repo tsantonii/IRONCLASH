@@ -77,7 +77,7 @@ local function challengePrompt(challenge: any)
 	local card = Instance.new("Frame")
 	card.AnchorPoint = Vector2.new(0.5, 0)
 	card.Position = UDim2.new(0.5, 0, 0, 120)
-	card.Size = UDim2.fromOffset(340, 96)
+	card.Size = UDim2.fromOffset(340, 104)
 	card.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
 	card.Parent = gui
 	Instance.new("UICorner").Parent = card
@@ -94,7 +94,7 @@ local function challengePrompt(challenge: any)
 	local function button(label: string, x: number, color: Color3, accept: boolean)
 		local b = Instance.new("TextButton")
 		b.Position = UDim2.fromOffset(x, 54)
-		b.Size = UDim2.fromOffset(150, 32)
+		b.Size = UDim2.fromOffset(150, 40)
 		b.BackgroundColor3 = color
 		b.TextColor3 = Color3.new(1, 1, 1)
 		b.Font = Enum.Font.GothamBold

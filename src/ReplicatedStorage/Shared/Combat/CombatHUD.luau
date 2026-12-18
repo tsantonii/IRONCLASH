@@ -73,7 +73,10 @@ function CombatHUD.new(parent: Instance?)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "CombatHUD"
 	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
+	-- Stay clear of Roblox's top bar and phone notches: on phones the top bar buttons are big
+	-- and would cover the left robot's name.
+	gui.IgnoreGuiInset = false
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	gui.DisplayOrder = 20
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	self.Gui = gui
@@ -84,7 +87,7 @@ function CombatHUD.new(parent: Instance?)
 		local color = P.Colors[side]
 		local panel = frame(gui, {
 			AnchorPoint = if mirrored then Vector2.new(1, 0) else Vector2.new(0, 0),
-			Position = if mirrored then UDim2.new(1, -16, 0, 44) else UDim2.new(0, 16, 0, 44),
+			Position = if mirrored then UDim2.new(1, -16, 0, 6) else UDim2.new(0, 16, 0, 6),
 			Size = UDim2.new(0.36, 0, 0, 112),
 			BackgroundTransparency = 1,
 		})
@@ -100,15 +103,25 @@ function CombatHUD.new(parent: Instance?)
 		healthText.TextXAlignment = Enum.TextXAlignment.Center
 		local energy = bar(panel, UDim2.fromOffset(0, 72), UDim2.new(1, 0, 0, 7), Color3.fromRGB(255, 210, 60), mirrored)
 		local slots = {}
-		for i = 1, CombatConfig.MaxEquippedAbilities do
-			local x = (i - 1) * 132
-			local slot = frame(panel, {
-				AnchorPoint = if mirrored then Vector2.new(1, 0) else Vector2.new(0, 0),
-				Position = if mirrored then UDim2.new(1, -x, 0, 84) else UDim2.fromOffset(x, 84),
-				Size = UDim2.fromOffset(126, 24),
+		-- The slots share the panel's width (a phone panel is ~240 px), up to 126 px each.
+		local count = CombatConfig.MaxEquippedAbilities
+		local row = frame(panel, { Position = UDim2.fromOffset(0, 84), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 })
+		local rowLayout = Instance.new("UIListLayout")
+		rowLayout.FillDirection = Enum.FillDirection.Horizontal
+		rowLayout.HorizontalAlignment = if mirrored then Enum.HorizontalAlignment.Right else Enum.HorizontalAlignment.Left
+		rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		rowLayout.Padding = UDim.new(0, 6)
+		rowLayout.Parent = row
+		for i = 1, count do
+			local slot = frame(row, {
+				LayoutOrder = if mirrored then count - i else i,
+				Size = UDim2.new(1 / count, -6, 1, 0),
 				BackgroundColor3 = Color3.fromRGB(30, 30, 38),
 				Visible = false,
 			})
+			local cap = Instance.new("UISizeConstraint")
+			cap.MaxSize = Vector2.new(126, 24)
+			cap.Parent = slot
 			corner(slot, 5)
 			local cooldown = frame(slot, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.35, ZIndex = 2 })
 			corner(cooldown, 5)
@@ -121,7 +134,7 @@ function CombatHUD.new(parent: Instance?)
 		self._panels[side] = { Name = name, Sub = sub, Health = health, HealthText = healthText, Energy = energy, Slots = slots }
 	end
 
-	local centre = frame(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 40), Size = UDim2.fromOffset(120, 64), BackgroundColor3 = Color3.fromRGB(15, 15, 20), BackgroundTransparency = 0.05 })
+	local centre = frame(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(120, 64), BackgroundColor3 = Color3.fromRGB(15, 15, 20), BackgroundTransparency = 0.05 })
 	corner(centre, 8)
 	self._timer = label(centre, { Size = UDim2.new(1, 0, 0, 38), Position = UDim2.fromOffset(0, 4), Font = Enum.Font.GothamBlack, Text = "0:00" })
 	local timerStroke = Instance.new("UIStroke") -- readable over bright arena signs
@@ -145,7 +158,7 @@ function CombatHUD.new(parent: Instance?)
 	local skip = Instance.new("TextButton")
 	skip.AnchorPoint = Vector2.new(1, 1)
 	skip.Position = UDim2.new(1, -16, 1, -16)
-	skip.Size = UDim2.fromOffset(96, 34)
+	skip.Size = UDim2.fromOffset(110, 44) -- big enough to tap
 	skip.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
 	skip.TextColor3 = Color3.new(1, 1, 1)
 	skip.Font = Enum.Font.GothamBold
@@ -265,7 +278,7 @@ end
 function CombatHUD:ShowResult(lines: { string }, color: Color3, onClose: (() -> ())?)
 	self._skip.Visible = false
 	local card = frame(self.Gui, {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.62), Size = UDim2.fromOffset(360, 70 + #lines * 26),
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.58), Size = UDim2.fromOffset(360, 80 + #lines * 26),
 		BackgroundColor3 = Color3.fromRGB(18, 18, 24), BackgroundTransparency = 0.1, ZIndex = 10,
 	})
 	corner(card, 10)
@@ -283,7 +296,7 @@ function CombatHUD:ShowResult(lines: { string }, color: Color3, onClose: (() -> 
 	local close = Instance.new("TextButton")
 	close.AnchorPoint = Vector2.new(0.5, 1)
 	close.Position = UDim2.new(0.5, 0, 1, -10)
-	close.Size = UDim2.fromOffset(120, 30)
+	close.Size = UDim2.fromOffset(140, 40)
 	close.BackgroundColor3 = color
 	close.TextColor3 = Color3.new(1, 1, 1)
 	close.Font = Enum.Font.GothamBold
