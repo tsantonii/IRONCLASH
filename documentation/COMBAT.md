@@ -97,7 +97,7 @@ The presenter reads ahead in the battle log, so each punch winds up before its i
 
 ## Tests
 
-`tests/Cases/Combat/*` has 87 tests using `tests/CombatTestKit.luau` (fake Core services, a controllable clock and seeds). They cover:
+`tests/Cases/Combat/*` has 121 tests using `tests/CombatTestKit.luau` (fake Core services, a controllable clock and seeds). They cover:
 
 - every category's stat, the caps, and invalid input;
 - determinism, fairness, every style, every ability and every mechanic;
@@ -125,6 +125,14 @@ Last run: **300/300 passed** (Core's 213 and combat's 87). A boss fight simulate
 - Fights happen at Person 3's arena: the nearest `RedCorner` / `BlueCorner` markers (`ArenaMarker` attribute). Without markers, the fight happens in front of the player.
 - The fight camera stops in front of anything solid between it and the robots, and stays above the floor the robots stand on, so on a raised ring it is always inside the ropes. Tune it with `CameraDistance`, `CameraHeight`, `CameraMargin` and `CameraMinDistance` in `CombatConfig.Presentation`.
 - While a fight plays, the arena's giant screens (`ArenaScreen` attribute) show the matchup on that player's screen, and go back to their own text afterwards.
+## Rings, fight screens and the tutorial fight
+
+- **Rings.** Person 3 tags each ring `Model` `CombatRing` and gives it a number attribute `RingId`; its `RedCorner` / `BlueCorner` markers go inside it. Each new battle takes the lowest free ring and plays there, so one player's fight never takes over another ring. Walking within 35 studs of a ring (`CombatConfig.Rings.WatchRadius`, or the ring's own `WatchRadius` attribute) while a public fight is on there spectates it; walking away gives the normal camera back. A player in their own fight is never pulled away.
+- **Fight screens.** `Shared.Combat.BattleFeed` keeps the server's live public fights on every client. A TV calls `BattleFeed.GetLive()` when it redraws and gets both robots' names, owners and health, the game and phase, and the winner (kept for 8 s after the end). The server sends each fight once when it starts and once when it ends; health is replayed from the fight log, so redrawing costs no network traffic.
+- **Tutorial fight.** `CombatNet.StartTutorial()` starts a private fight against a Training Dummy (PvE level 1's robot, renamed, hitting at 30%). The server simulates it until the player wins in about 20 s (12 to 28 s), so it is always won. Empty slots borrow level 1's parts, so a player with one crafted part can fight. It gives no progress, rating or rewards. When it finishes, combat's client calls `CoreClient.SetTutorialDone()`.
+- **Tournaments.** `BattleService:StartTournamentMatch(a, b, { BestOf = 1 | 3 })` starts Person 4's tournament fights: ranked stat normalisation, no rating change, both players leave the queue, and anyone can watch.
+- **Deleted presets.** Deleting preset 2 moves preset 3's robot name and style to 2 (`RobotService:OnLoadoutDeleted`, hooked to `LoadoutService.OnLoadoutDeleted`).
+
 ## Comfort settings
 
 Combat follows two of Core's existing settings (`Config.Settings`, on Person 3's Settings screen), read when each fight starts:

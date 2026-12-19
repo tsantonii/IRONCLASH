@@ -70,6 +70,20 @@ local leaderboard = Leaderboard.new()
 local battles = BattleService.new({
 	Robots = robots,
 	Send = send,
+	Broadcast = function(name, payload)
+		RemoteGuard.FireAll(name, payload)
+	end,
+	-- Person 3's rings: Models tagged CombatRing with a RingId number (CombatConfig.Rings).
+	GetRings = function()
+		local ids = {}
+		for _, ring in CollectionService:GetTagged(CombatConfig.Rings.Tag) do
+			local id = ring:GetAttribute("RingId")
+			if type(id) == "number" then
+				table.insert(ids, id)
+			end
+		end
+		return ids
+	end,
 	-- Person 3's WorldEventService has no combat modifiers yet (SHARED_CONTRACTS 13.5), so this is {} until it
 	-- offers GetActiveModifiers. A missing or failing call never breaks a battle.
 	GetWorld = function()
@@ -99,6 +113,13 @@ shared.Leaderboard = leaderboard
 CombatRemotes.BindAll(function(name, handler)
 	RemoteGuard.Bind(name, handler)
 end, { Robots = robots, Battles = battles, Players = Players, Send = send, Leaderboard = leaderboard })
+
+-- Deleting a robot preset moves the presets above it down; robot names and styles follow them.
+if type(LoadoutService.OnLoadoutDeleted) == "function" then
+	LoadoutService.OnLoadoutDeleted(function(player, deleted)
+		robots:OnLoadoutDeleted(player, deleted)
+	end)
+end
 
 PlayerDataService.OnLoaded(function(player)
 	robots:RefilterNames(player)

@@ -18,6 +18,8 @@
 -- Dependencies (BattleService.new(deps)):
 --   Robots           RobotService
 --   Send             (player, remoteName, payload)   default: no-op (wired to RemoteGuard.Fire by bootstrap)
+--   Broadcast        (remoteName, payload) to every player   default: no-op (RemoteGuard.FireAll); the battle feed
+--   GetRings         optional () -> { RingId }: Person 3's rings (CombatConfig.Rings); each battle gets a free one
 --   OnBattleFinished optional (player, outcome) for Person 4's rewards; errors are contained
 --   GetWorld         optional () -> world modifiers (Person 3's WorldEventService.GetActiveModifiers)
 --   SavedRobots      optional SavedRobots: queued players with nobody to fight get a saved robot
@@ -48,6 +50,10 @@ function BattleService.new(deps: any)
 	local self = setmetatable({}, BattleService)
 	self._robots = deps.Robots
 	self._send = deps.Send or function() end
+	self._broadcast = deps.Broadcast or function() end -- (remoteName, payload) to every player
+	self._getRings = deps.GetRings or function()
+		return {}
+	end
 	self._onFinished = deps.OnBattleFinished
 	self._getWorld = deps.GetWorld or function()
 		return {}
@@ -161,7 +167,12 @@ end
 
 function BattleService:_start(mode: string, players: any, fighters: any, options: any): any
 	local bestOf = options.BestOf or 1
-	local games, seriesWinner = self:_simulate(fighters.A, fighters.B, bestOf, options.MaxDuration or B.MaxDuration.Standard)
+	local games, seriesWinner
+	if options.Games then -- already simulated (the tutorial fight picks its own)
+		games, seriesWinner = options.Games, options.Winner
+	else
+		games, seriesWinner = self:_simulate(fighters.A, fighters.B, bestOf, options.MaxDuration or B.MaxDuration.Standard)
+	end
 	local playTime = B.IntroSeconds + B.OutroSeconds + B.SeriesGapSeconds * (#games - 1)
 	for _, g in games do
 		playTime += g.Duration
@@ -181,14 +192,62 @@ function BattleService:_start(mode: string, players: any, fighters: any, options
 		Spectators = {},
 		Pve = options.Pve,
 		Saved = options.Saved,
+		Tutorial = options.Tutorial == true,
 		Finished = false,
 	}
+	battle.RingId = self:_freeRing()
 	self._battles[battle.Id] = battle
 	for side, player in players do
 		self._byPlayer[uid(player)] = battle.Id
 		self:_send_(player, "Combat_BattleStarted", self:_packet(battle, side, 0))
 	end
+	-- The battle feed for Person 3's TVs and billboards: every public battle, once, to everyone.
+	if not battle.Private then
+		self:_broadcast_("Combat_FeedStarted", self:_packet(battle, nil, 0))
+	end
 	return battle
+end
+
+-- The lowest-numbered ring no live battle is using, or nil (no rings, or all busy).
+function BattleService:_freeRing(): number?
+	local ok, rings = pcall(self._getRings)
+	if not ok or type(rings) ~= "table" then
+		return nil
+	end
+	local used = {}
+	for _, battle in self._battles do
+		if battle.RingId and not battle.Finished then
+			used[battle.RingId] = true
+		end
+	end
+	local ids = table.clone(rings)
+	table.sort(ids)
+	for _, id in ids do
+		if type(id) == "number" and not used[id] then
+			return id
+		end
+	end
+	return nil
+end
+
+function BattleService:_broadcast_(name: string, payload: any)
+	local ok, err = pcall(self._broadcast, name, payload)
+	if not ok then
+		warn("[BattleService] broadcast failed: " .. tostring(err))
+	end
+end
+
+-- Every public battle in progress as a spectator packet (with how far it has played), for screens
+-- that start after a battle did (a player who just joined).
+function BattleService:GetFeed(): { any }
+	local list = {}
+	local now = self._now()
+	for _, battle in self._battles do
+		if not battle.Private and not battle.Finished then
+			table.insert(list, self:_packet(battle, nil, now - battle.StartedAt))
+		end
+	end
+	return list
 end
 
 function BattleService:_packet(battle: any, side: string?, elapsed: number): any
@@ -196,12 +255,14 @@ function BattleService:_packet(battle: any, side: string?, elapsed: number): any
 	local extraB = if battle.Pve
 		then { Level = battle.Pve.Level, Tier = battle.Pve.Tier, Boss = battle.Pve.Boss, Color = battle.Pve.Visual.Color }
 		elseif battle.Saved then { UserId = battle.Saved.UserId, OwnerName = battle.Saved.OwnerName, Saved = true }
+		elseif battle.Tutorial then { Tutorial = true }
 		else { UserId = battle.Players.B and uid(battle.Players.B), OwnerName = ownerName(battle.Players.B) }
 	return {
 		BattleId = battle.Id,
 		Mode = battle.Mode,
 		BestOf = battle.BestOf,
 		YourSide = side, -- nil for spectators
+		RingId = battle.RingId, -- the ring it plays in (nil: the nearest arena)
 		Elapsed = elapsed, -- seconds already played (spectators joining late)
 		Intro = B.IntroSeconds,
 		Outro = B.OutroSeconds,
@@ -238,6 +299,71 @@ function BattleService:StartPve(player: any, level: any): (any?, string?)
 	local opp = table.clone(opponentFighter)
 	opp.Visual = { Tint = opponent.Visual.Color }
 	return self:_start("Pve", { A = player }, { A = fighter, B = opp }, { Pve = opponent, MaxDuration = Opponents.MaxDuration(opponent) })
+end
+
+---------------------------------------------------------------- Tutorial
+
+-- The dummy: PvE level 1's robot, renamed, hitting softly, with no abilities.
+local function tutorialDummy(): any
+	local base = Opponents.Get(1)
+	local T = CombatConfig.Tutorial
+	local stats = table.clone(base.Stats)
+	stats.Damage *= T.DummyDamageMult
+	return {
+		Name = T.DummyName, Stats = stats, Style = base.Style, Abilities = {}, Mechanics = {},
+		PowerRating = RobotAssembler.PowerRating(stats), Visual = { Tint = Color3.fromRGB(150, 150, 160) },
+	}
+end
+
+-- Simulates the tutorial fight until the player wins in about TargetSeconds: the dummy's health is
+-- scaled toward that length, and a loss or a fight outside MinSeconds..MaxSeconds is simulated again.
+function BattleService:_tutorialGames(fighter: any): ({ any }?, any)
+	local T = CombatConfig.Tutorial
+	local dummy = tutorialDummy()
+	local world = {} -- no world modifiers: the tutorial is the same for everyone
+	local best, bestGap = nil, math.huge
+	for _ = 1, 12 do
+		local result = BattleEngine.Simulate(fighter, dummy, { Seed = self._newSeed(), MaxDuration = B.MaxDuration.Standard, World = world })
+		if result.Winner == "A" then
+			local gap = math.abs(result.Duration - T.TargetSeconds)
+			if gap < bestGap then
+				best, bestGap = result, gap
+			end
+			if result.Duration >= T.MinSeconds and result.Duration <= T.MaxSeconds then
+				break
+			end
+		end
+		-- Move the dummy's health toward the target length (a loss: make it weaker).
+		local factor = if result.Winner == "A" and result.Duration > 0 then T.TargetSeconds / result.Duration else 0.6
+		dummy.Stats.MaxHealth = math.max(20, dummy.Stats.MaxHealth * math.clamp(factor, 0.3, 3))
+		if result.Winner ~= "A" then
+			dummy.Stats.Damage *= 0.5
+		end
+	end
+	return if best then { best } else nil, dummy
+end
+
+-- Starts the tutorial fight: short, easy and always won (Person 3's tutorial calls it). Works with an
+-- unfinished robot. Private (not listed or spectated); no progress, rating or rewards.
+function BattleService:StartTutorial(player: any): (any?, string?)
+	if self:IsBusy(player) then
+		return nil, "Busy"
+	end
+	local _, level1 = Opponents.Get(1)
+	local fillers = {}
+	for category, spec in level1.Parts do
+		fillers[category] = Opponents.BuildPart(spec)
+	end
+	local fighter = self._robots:GetTutorialFighter(player, fillers)
+	if fighter == nil then
+		return nil, "NotLoaded"
+	end
+	local games, dummy = self:_tutorialGames(fighter)
+	if games == nil then
+		return nil, "TutorialFailed"
+	end
+	self:LeaveQueue(player)
+	return self:_start("Tutorial", { A = player }, { A = fighter, B = dummy }, { Games = games, Winner = "A", Private = true, Tutorial = true })
 end
 
 ---------------------------------------------------------------- Matchmaking
@@ -390,6 +516,24 @@ function BattleService:_startPvp(mode: string, playerA: any, playerB: any, optio
 	return self:_start(mode, { A = playerA, B = playerB }, { A = a, B = b }, options)
 end
 
+-- A tournament fight between two chosen players (Person 4's tournaments, SHARED_CONTRACTS 15.4).
+-- Mode "Tournament": ranked stat normalisation, no rating change, both leave the queue, spectatable.
+function BattleService:StartTournamentMatch(a: any, b: any, options: any?): (any?, string?)
+	local bestOf = if type(options) == "table" then options.BestOf else 1
+	if bestOf ~= 1 and bestOf ~= 3 then
+		return nil, "InvalidBestOf"
+	end
+	if a == nil or b == nil or a == b or uid(a) == uid(b) then
+		return nil, "InvalidTarget"
+	end
+	if self:IsBusy(a) or self:IsBusy(b) then
+		return nil, "Busy"
+	end
+	self:LeaveQueue(a)
+	self:LeaveQueue(b)
+	return self:_startPvp("Tournament", a, b, { BestOf = bestOf, Ranked = true })
+end
+
 ---------------------------------------------------------------- Challenges and private matches
 
 -- Challenges another player in this server. bestOf 1 or 3; private = nobody can spectate.
@@ -524,7 +668,11 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 	end
 	local summary: any = { BattleId = battle.Id, Mode = battle.Mode, Winner = winner, Reason = reason or "Normal" }
 
-	if battle.Mode == "Pve" then
+	if battle.Mode == "Tutorial" then
+		-- Nothing to record: no progress, rating or rewards. Person 3's tutorial (and CombatClient) mark it done.
+		summary.Tutorial = true
+		self:_notify(battle.Players.A, { BattleId = battle.Id, Mode = "Tutorial", Won = winner == "A", Draw = winner == "Draw" })
+	elseif battle.Mode == "Pve" then
 		local player = battle.Players.A
 		local won = winner == "A"
 		local firstClear = won and self._robots:RecordPveWin(player, battle.Pve.Level) or false
@@ -584,6 +732,9 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 	for _, spectator in battle.Spectators do
 		self:_send_(spectator, "Combat_BattleFinished", summary)
 	end
+	if not battle.Private then
+		self:_broadcast_("Combat_FeedFinished", summary)
+	end
 	self._battles[battle.Id] = nil
 end
 
@@ -621,7 +772,7 @@ function BattleService:RemovePlayer(player: any)
 	if battle == nil then
 		return
 	end
-	if battle.Mode == "Pve" then
+	if battle.Mode == "Pve" or battle.Mode == "Tutorial" then
 		-- Cancelled: no progress, no rewards.
 		battle.Finished = true
 		self._byPlayer[uid(player)] = nil

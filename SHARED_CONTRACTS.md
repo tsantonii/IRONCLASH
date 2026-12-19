@@ -489,6 +489,10 @@ No remotes are needed: this is server-to-client display data only.
   - `Shared.Combat.CombatPresenter.Crowd` and `.Moment` signals are available.
   - Sound ids go in `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`. Combat mutes them when the `SoundEffects` setting is off, and drops camera shake, slow motion and the banner pop when `ReducedMotion` is on.
   - Ranked leaderboard: `CombatNet.GetLeaderboard()` returns `{ Entries = { { Rank, UserId, Name, Rating, Division } }, UpdatedAt }` (top 50, cached server-side, `Combat_GetLeaderboard`). Or tag any part `RankedLeaderboard` and combat fills it with a top 10 board (attribute `LeaderboardFace` picks the face; Front by default).
+  - Deleted presets: combat listens to `LoadoutService.OnLoadoutDeleted` and moves robot names and styles down with the presets (one non-yielding update).
+  - Tutorial fight: `CombatNet.StartTutorial()` (`Combat_StartTutorial`, returns the battle id) starts a short (about 20 s), easy fight against a Training Dummy that the player always wins, even with an unfinished robot. It is private and gives no progress, rating or rewards. Its `Combat_BattleFinished` summary has `Tutorial = true`, and combat's client then calls `CoreClient.SetTutorialDone()`.
+  - Battle feed for TVs and billboards: `Shared.Combat.BattleFeed` (client). It is started by combat's client; screens call `BattleFeed.GetLive()` when they redraw: `{ { BattleId, Mode, BestOf, RingId?, Game, Phase, Winner?, Saved, A = { Name, Owner?, Health, MaxHealth }, B = {...} } }`, and can listen to `BattleFeed.Changed`. The server sends each public battle once to everyone when it starts (`Combat_FeedStarted`, a spectator packet) and when it ends (`Combat_FeedFinished`, the summary); health is replayed locally. `Combat_GetFeed` returns battles already running, for players who just joined.
+  - Rings (Person 3 places them): a `Model` tagged `CombatRing` with a number attribute `RingId`, containing that ring's `ArenaMarker` parts. Each battle gets the lowest free ring (`RingId` in its packet) and plays there. A player within `CombatConfig.Rings.WatchRadius` (35 studs, or the ring's `WatchRadius` attribute) of a ring with a live public fight spectates it; walking away gives the normal camera back. With no tagged rings, fights play at the nearest arena markers as before.
 
 ## 15. Economy and progression (Person 4) *(Built on `economy-and-progression`, needs review)*
 
@@ -519,6 +523,8 @@ BattleService:StartTournamentMatch(a, b, { BestOf = 1 | 3 }): (battle?, reason?)
 -- Mode "Tournament", ranked stat normalisation, no rating change, both removed from the queue, spectatable
 ```
 Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, and only there. Please tell Person 4 before changing `_startPvp`.
+
+**Built by Person 2** (`combat-team-tasks`): `BattleService:StartTournamentMatch(a, b, { BestOf })` exists as described. It also refuses `InvalidBestOf`, `InvalidTarget` (same player twice) and `Busy`. Its outcome has `Mode = "Tournament"`, `Ranked = false`. `Progression.TournamentCombat` already prefers it, so no change is needed there.
 
 ### 15.5 Requests to Person 1
 
@@ -553,3 +559,4 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
 | 0.8 | 2026-12-18 | `Settings.TutorialDone` (boolean, default false) for the tutorial; `CoreClient.SetTutorialDone` / `IsTutorialDone`. No schema change. |
 | 0.9 | 2026-12-18 | Daily rewards (Person 4's area, first version by Person 1): `Progression_GetDailyReward` / `Progression_ClaimDailyReward` via `Remotes.ProgressionDefinitions`; data in `Progression.DailyRewards`. No schema change. |
 | 0.9 + economy | 2026-12-18 | Person 4 adds section 15 (economy API, remotes, requests for `SaveNow`, `SaveTogether` and `StartTournamentMatch`). No schema change. Version number left for Person 1 to bump on merge. |
+| 0.8 + combat | 2026-12-18 | Person 2: deleted presets re-key `Robots`; tutorial fight (`Combat_StartTutorial`); battle feed (`Combat_FeedStarted`, `Combat_FeedFinished`, `Combat_GetFeed`, `Shared.Combat.BattleFeed`); rings (`CombatRing` tag, `RingId`). Section 14. Version number left for Person 1. |
