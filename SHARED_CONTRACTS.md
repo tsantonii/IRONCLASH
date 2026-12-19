@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v0.8.** Sections marked **Implemented** are built and covered by tests in `tests/` (362 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v0.9.** Sections marked **Implemented** are built and covered by tests in `tests/` (382 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -191,6 +191,8 @@ Combat meaning of each stat is Person 2's call (section 12).
 | `Core_ModifiersChanged` | Event S→C | | `{ [id]: EventModifier }` |
 
 Robots, Progression, Tournaments and Entitlements are **not** replicated by Core; their owners send what their UI needs.
+
+Person 4's remotes are declared in `Remotes.ProgressionDefinitions` (merged into `Definitions` like combat's): `Progression_GetDailyReward` `() -> { ok, Value = State }` and `Progression_ClaimDailyReward` `() -> { ok, Value = ClaimResult, err? }` (daily rewards; see `Progression/DailyRewardService`).
 
 ## 5. Clicking **(Implemented: `Core.ClickService`)**
 
@@ -492,6 +494,54 @@ No remotes are needed: this is server-to-client display data only.
   - Battle feed for TVs and billboards: `Shared.Combat.BattleFeed` (client). It is started by combat's client; screens call `BattleFeed.GetLive()` when they redraw: `{ { BattleId, Mode, BestOf, RingId?, Game, Phase, Winner?, Saved, A = { Name, Owner?, Health, MaxHealth }, B = {...} } }`, and can listen to `BattleFeed.Changed`. The server sends each public battle once to everyone when it starts (`Combat_FeedStarted`, a spectator packet) and when it ends (`Combat_FeedFinished`, the summary); health is replayed locally. `Combat_GetFeed` returns battles already running, for players who just joined.
   - Rings (Person 3 places them): a `Model` tagged `CombatRing` with a number attribute `RingId`, containing that ring's `ArenaMarker` parts. Each battle gets the lowest free ring (`RingId` in its packet) and plays there. A player within `CombatConfig.Rings.WatchRadius` (35 studs, or the ring's `WatchRadius` attribute) of a ring with a live public fight spectates it; walking away gives the normal camera back. With no tagged rings, fights play at the nearest arena markers as before.
 
+## 15. Economy and progression (Person 4) *(Built on `economy-and-progression`, needs review)*
+
+**Reviewers:** Person 1 (15.5, remotes), Person 2 (15.4), Person 3 (screens). Numbers, screens and data: `documentation/ECONOMY.md`.
+
+### 15.1 What it uses
+
+Core through its public APIs only. It sets `MachineService.SetUnlockCheck` and `CombatServices.Battles:SetOnFinished` (one handler each, so nobody else may set them), registers one `ModifierService` source named `"Progression"`, and owns `MarketplaceService.ProcessReceipt` for the whole game.
+
+### 15.2 Server API
+
+```lua
+local Economy = require(game.ServerScriptService.Progression.ProgressionServices).Economy  -- nil until started
+Economy.Tournaments:SetNextType("Special")     -- the next registration is this Config.Tournaments type
+Economy.Boards:AddPoints(player, points)        -- weekly board
+Economy.Store:HasPass(player, "VipWorkshop")    -- never yields
+```
+
+### 15.3 Remotes
+
+All `Progression_*`, declared in `Remotes.ProgressionDefinitions`, used through `Shared.ProgressionClient`. The worn title is the player attribute `Title`.
+
+### 15.4 Request to Person 2
+
+A public call to start a fight between two chosen players:
+```lua
+BattleService:StartTournamentMatch(a, b, { BestOf = 1 | 3 }): (battle?, reason?)
+-- Mode "Tournament", ranked stat normalisation, no rating change, both removed from the queue, spectatable
+```
+Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, and only there. Please tell Person 4 before changing `_startPvp`.
+
+**Built by Person 2** (`combat-team-tasks`): `BattleService:StartTournamentMatch(a, b, { BestOf })` exists as described. It also refuses `InvalidBestOf`, `InvalidTarget` (same player twice) and `Busy`. Its outcome has `Mode = "Tournament"`, `Ranked = false`. `Progression.TournamentCombat` already prefers it, so no change is needed there.
+
+### 15.5 Requests to Person 1
+
+| Request | Why | Until then |
+|---|---|---|
+| `PlayerDataService.SaveNow(player): boolean` (yields; true = stored) | Roblox must only be told "granted" once a purchase is saved | Developer products are hidden |
+| `PlayerDataService.SaveTogether(a, b, apply): (boolean, string?)`. `apply()` never yields and returns ok, err; store both players or restore both | Two separate saves can copy or destroy a traded part if the server crashes between them | Trading refuses to run |
+| Traded parts: skip discovery Credits and collection entries? (`NoRewardSources` has no `"Trade"`) | Passing a part between accounts pays each of them | A received part can't be traded again for 24 h |
+| Extra loadouts and inventory space from a game pass | `MaxLoadouts` and `Capacity` read only upgrades | Those passes aren't offered |
+| Luck for a single machine | Modifier sources don't know the pool | Not offered |
+| Rerolling or refining a part | Stats are Core's | Those tokens aren't offered |
+
+### 15.6 Answers
+
+- **12.2:** yes, `Cores` will be sold for Robux, so `CoreVault` stays a paid random item.
+- **Machines now have unlocks:** Foundry after 5 machines, Core Vault after PvE level 10 (`Config.MachineProgression`). A pool missing from that file is locked.
+
 ---
 
 ## Change log
@@ -507,4 +557,6 @@ No remotes are needed: this is server-to-client display data only.
 | 0.6 | 2026-12-18 | `PlayerDataService.OnReleasing(fn)`: runs before a leaving player's final save, so leave-time results (combat forfeits) are never lost. |
 | 0.7 | 2026-12-18 | Schema v3. Parts gain `Condition` (1–100), upgrade `Level` and `RolledStats`; v2 parts migrate unchanged. Part upgrades, salvage (Scrap), sell (Credits), discovery rewards and deleting loadout presets (section 7, 7.2). `Core_DeleteLoadout`, `Core_UpgradeComponent`, `Core_SalvageComponents`, `Core_SellComponents`. `LoadoutService.OnLoadoutDeleted` for combat's `Robots` keys. `Shared.PartMath`, `Config.PartEconomy`, list remote arguments. |
 | 0.8 | 2026-12-18 | `Settings.TutorialDone` (boolean, default false) for the tutorial; `CoreClient.SetTutorialDone` / `IsTutorialDone`. No schema change. |
+| 0.9 | 2026-12-18 | Daily rewards (Person 4's area, first version by Person 1): `Progression_GetDailyReward` / `Progression_ClaimDailyReward` via `Remotes.ProgressionDefinitions`; data in `Progression.DailyRewards`. No schema change. |
+| 0.9 + economy | 2026-12-18 | Person 4 adds section 15 (economy API, remotes, requests for `SaveNow`, `SaveTogether` and `StartTournamentMatch`). No schema change. Version number left for Person 1 to bump on merge. |
 | 0.8 + combat | 2026-12-18 | Person 2: deleted presets re-key `Robots`; tutorial fight (`Combat_StartTutorial`); battle feed (`Combat_FeedStarted`, `Combat_FeedFinished`, `Combat_GetFeed`, `Shared.Combat.BattleFeed`); rings (`CombatRing` tag, `RingId`). Section 14. Version number left for Person 1. |

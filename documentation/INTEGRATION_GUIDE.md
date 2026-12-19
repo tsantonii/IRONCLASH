@@ -109,6 +109,7 @@ end) -- charges only if the upgrade applied
 - Machine prices: `Config.LootPools.*.Cost` (PR to Person 1; `ConfigValidator` runs on start).
 - Trading: before `InventoryService.TransferComponent(a, b, uid, "Trade", { AllowPaidRandom = ... })`, check `PaidRandomPolicy.IsPaidTradingAllowed` for both players.
 - Selling/salvaging parts is built into Core (`InventoryService.SellComponents` / `SalvageComponents`, values in `Config.PartEconomy`, yours to tune). `ConfigValidator` refuses values that would let players profit from buying and recycling parts.
-- Daily rewards: store the last claim time in `Progression`, compare with `os.time()` on the server, then pay with `CurrencyService.Add` or `InventoryService.GrantSpecific(..., "Event")`.
+- Daily rewards are built: `Progression/DailyRewardService` (started by `ProgressionBootstrap`), rewards in `Config.DailyRewards`, saved in `Progression.DailyRewards = { LastDay, Streak, Total }`. It's yours to tune and extend. Remotes `Progression_GetDailyReward` / `Progression_ClaimDailyReward` (in `Remotes.ProgressionDefinitions`). Other server code reaches it through `Progression.ProgressionServices.DailyRewards`.
+- Person 3's tree UI uses `Shared.DailyRewardsClient`: `Get()` for the calendar (`Rewards`, `Day`, `Streak`, `CanClaim`, `NextClaimAt`), `Claim()` on the prompt. On `err == "full"`, ask the player to make room (nothing was used up). Count down with `workspace:GetServerTimeNow()`.
 - Developer product receipts: record in your `Entitlements` area inside `ProcessReceipt`, return `PurchaseGranted` only after the grant succeeded.
 - Analytics: `CurrencyService.OnChanged` gives every change with its reason.
