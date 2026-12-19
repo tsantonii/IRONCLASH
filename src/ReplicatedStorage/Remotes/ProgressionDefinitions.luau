@@ -4,11 +4,70 @@
 	Owner: Person 4 (Economy and Progression). Merged into Remotes.Definitions (Person 1's file), the single
 	list Core creates remotes from. Same format and rules as Definitions (SHARED_CONTRACTS section 4).
 	Handlers: ServerScriptService.Progression.ProgressionBootstrap, bound through Core's RemoteGuard.
+	Clients call these through Shared.ProgressionClient and Shared.DailyRewardsClient.
+
+	Every function replies { ok = true, Value } or { ok = false, err }. No remote takes a price, an amount or a result.
 ]]
 
+local ID = { Type = "string", MaxLength = 40 }
+
+local function get(args: { any }?)
+	return { Kind = "Function", From = "Client", Args = args or {}, Rate = { Capacity = 5, PerSecond = 1 } }
+end
+
+-- Something that changes data. Exclusive: a second request while one is running is dropped.
+local function act(args: { any }?, perSecond: number?)
+	return { Kind = "Function", From = "Client", Args = args or {}, Rate = { Capacity = 6, PerSecond = perSecond or 2 }, Exclusive = true }
+end
+
 return {
-	-- () -> { ok, Value = DailyRewardService State, err? }
+	-- () -> DailyRewardService State
 	Progression_GetDailyReward = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 5, PerSecond = 1 } },
-	-- () -> { ok, Value = ClaimResult, err? }  err = "not_loaded" | "already_claimed" | "full" | "failed"
+	-- () -> ClaimResult   err = "not_loaded" | "already_claimed" | "full" | "failed"
 	Progression_ClaimDailyReward = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 }, Exclusive = true },
+
+	-- () -> goals, milestones, machines, production line and active bonuses (ProgressionRoot:GetOverview)
+	Progression_GetOverview = get(),
+	-- (titleId?) -> true   nil takes the title off
+	Progression_EquipTitle = act({ { Type = "string", MaxLength = 40, Optional = true } }),
+
+	-- () -> the upgrade shop (UpgradeService:GetShop)
+	Progression_GetUpgrades = get(),
+	-- (upgradeId, the level the player is looking at) -> { Id, Level }
+	Progression_BuyUpgrade = act({ ID, { Type = "integer", Min = 0, Max = 1000 } }, 5),
+	-- (poolId?) -> Production   nil stops the production line
+	Progression_SetProduction = act({ { Type = "string", MaxLength = 40, Optional = true } }),
+
+	-- () -> the running season's shop, quests and balance (SeasonService:GetState)
+	Progression_GetSeason = get(),
+	-- (itemId) -> { Id, Bought, Granted }
+	Progression_BuySeasonItem = act({ ID }),
+
+	-- (boardId: a Config.Leaderboards board or "Global") -> entries
+	Progression_GetLeaderboard = get({ ID }),
+
+	-- () -> { View, Me } (TournamentService:GetView, :GetPlayer)
+	Progression_GetTournaments = get(),
+	Progression_JoinTournament = act(),
+	Progression_LeaveTournament = act(),
+
+	-- () -> { Passes, Products } that may be offered to this player
+	Progression_GetStore = get(),
+	-- (kind, key) -> true   opens Roblox's own purchase window
+	Progression_BuyStoreItem = act({ { Type = "enum", Values = { "Pass", "Product" } }, ID }, 0.5),
+
+	-- Trading (TradeService; closed until Config.Trading says otherwise)
+	Progression_TradeInvite = act({ { Type = "integer", Min = -(2 ^ 53), Max = 2 ^ 53 } }, 0.5), -- (userId); negative = Studio test players
+	Progression_TradeRespond = act({ { Type = "integer", Min = -(2 ^ 53), Max = 2 ^ 53 }, { Type = "boolean" } }, 1), -- (fromUserId, accept)
+	Progression_TradeSetItem = act({ { Type = "string", MaxLength = 64 }, { Type = "boolean" } }, 5), -- (uid, offered)
+	Progression_TradeConfirm = act({ { Type = "integer", Min = 1, Max = 2 ^ 31 } }), -- (the revision the player is looking at)
+	Progression_TradeCancel = act(),
+
+	-- Server -> client
+	-- ({ Type, ... }): something good happened or something stopped. Types are listed in Shared.ProgressionClient.
+	Progression_Notice = { Kind = "Event", From = "Server" },
+	-- ({ View, Event? }): to everyone in the server when a tournament changes
+	Progression_TournamentUpdate = { Kind = "Event", From = "Server" },
+	-- (View?): the player's open trade changed
+	Progression_TradeUpdate = { Kind = "Event", From = "Server" },
 }

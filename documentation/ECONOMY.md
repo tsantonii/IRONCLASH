@@ -1,0 +1,142 @@
+# Economy and progression
+
+Owner: Person 4. Code: `src/ServerScriptService/Progression`. Every number lives in `src/ReplicatedStorage/Config`; `EconomyValidator` checks all of it at startup and in the tests.
+
+**Status:** built and unit tested with combat, leaderboards and Roblox purchases faked. A first session was also played through in Studio. Not tested yet: tournaments with several real players, real DataStore leaderboards, and real purchases (no passes or products exist). All prices are first guesses for playtesting.
+
+## 1. The loop
+
+Click for Scrap → open machines → upgrade → build a robot → fight for Credits and Cores → unlock better machines → repeat. `Progression_GetOverview` always returns a next milestone per group, the next machine and the closest upgrade.
+
+Measured in one scripted Studio session (an automated clicker, so treat it as a best case): first reward after 2 s, first machine and a complete robot at 15 s, first win at 35 s.
+
+## 2. Currencies
+
+| | Comes from | Goes to |
+|---|---|---|
+| **Scrap** | clicks, Auto-Scavenger, PvE, salvage, milestones, daily rewards, season shop | Scrap Heap (250), Scrap upgrades |
+| **Credits** | PvE, PvP, tournaments, selling parts, discoveries, milestones, weekly prizes | Foundry (50), Credit upgrades, part upgrades, cup fees |
+| **Cores** | first boss clears (26 in total), milestones, weekly prizes, cups, season shop, Robux packs | Core Vault (10), Collection Bonus |
+| **Event Tokens** | battles (150 a day), season quests, Season Cup | season shop, Event Crate (switched off) |
+
+Brakes on inflation: upgrade prices grow 12% to 150% per level and stop at a maximum; PvP pays at most 40 battles a day and 5 against one opponent; sponsored cup money is paid 12 times a day; 10% of cup fees leave the game. Every change is sent to Roblox's economy analytics (Creator Dashboard), summed per minute. Use that, not opinions, to tune.
+
+## 3. Upgrade prices
+
+Price of level *L* + 1 = floor(Base × Growth^L). Levels can't be skipped or forged: the server compares the level the player saw with the real one.
+
+| Upgrade | Currency | Level 1 | Level 5 | Level 10 | Max level | At max | Needs |
+|---|---|---|---|---|---|---|---|
+| Click Power | Scrap | 40 | 62 | 110 | 100 | +100 per click | |
+| Critical Click (chance) | Scrap | 300 | 1,326 | 8,500 | 20 | +20% | |
+| Critical Click (power) | Credits | 15 | 42 | 159 | 20 | +200% | |
+| Combo | Scrap | 400 | 2,621 | 27,487 | 10 | +20% Scrap in a combo of 10+ | |
+| Overcharge | Credits | 40 | 202 | 1,537 | 10 | +50% Scrap while overcharged | |
+| Click Multiplier | Credits | 20 | 32 | 60 | 50 | +250% | |
+| Auto-Scavenger | Scrap | 100 | 207 | 515 | 50 | +50 per tick | |
+| Luck | Credits | 40 | 107 | 368 | 25 | +1.0 | 5 machines |
+| Machine Efficiency | Scrap | 600 | 1,992 | 8,936 | 20 | 8 s per open (from 20 s) | 5 machines |
+| Credit Bonus | Credits | 60 | 199 | 893 | 20 | +20% battle Credits | 3 wins |
+| Inventory Space | Scrap | 500 | 2,531 | 19,221 | 20 | +2,000 | |
+| Loadout Slots | Credits | 100 | | | 4 | +4 | |
+| Collection Bonus | Cores | 2 | 6 | 29 | 10 | +1% click Scrap per entry | 10 finds |
+
+## 4. Machines and luck
+
+| Machine | Design name | Cost | Opens after |
+|---|---|---|---|
+| Scrap Heap | Scrap Crate | 250 Scrap | always |
+| Foundry | Industrial Press | 50 Credits | 5 machines opened |
+| Core Vault | Quantum Extractor | 10 Cores | PvE level 10 |
+| Event Crate | seasonal | 100 Tokens | only in a season, and still off in `LootPools` |
+
+**This changes the live game:** the Foundry and Core Vault used to be open to everyone.
+
+A new machine (Cyber Forge, Nuclear Reactor, Omega Machine) = an entry in `LootPools` and one in `MachineProgression`. Without the second it stays locked. The production line opens one chosen machine by itself at its normal price; it never uses a paid random machine.
+
+Core rolls everything. Person 4 only adds luck through one modifier source: milestones (+0.2 in all) and the 2x Luck pass. The upgrade, boosts, weather, events and collection luck are Core's. The overview shows each part. Core caps luck at 10. Luck for one machine only isn't possible yet (contracts 15.5).
+
+## 5. Tournaments
+
+Every server opens a registration at :00, :05, :10 and so on, for two minutes. 2 to 16 players, single elimination, fought by Person 2's combat with ranked (normalised) stats.
+
+- Types: Standard and Featherweight (power 700 or less) are free; Heavyweight and Mutation cost 20 Credits, Rare Parts 40; Season Cup in a season; Special when started with `Economy.Tournaments:SetNextType("Special")`.
+- Pool = 90% of fees + 15 Credits per entrant. 1st 60%, 2nd 25%, both semi-finalists 7.5%.
+- Championships, Cores and weekly points need at least 4 entrants.
+- The fee is taken at the draw, so a cancelled cup costs nothing. A server shutdown gives it back.
+- Not ready within 60 s: you lose the match. Two draws are replayed, then a coin decides. Leaving forfeits, and the prize with it.
+- Four friends could still farm small prizes together; the daily limit caps it at 12 sponsored prizes each.
+
+## 6. Leaderboards
+
+Weekly (resets Monday 00:00 UTC, prizes 15 minutes later or on the next visit), Season, Global (Person 2's ranked rating) and five all-time boards: PvP wins, championships, collection, rarest finds, win streak. Scores come only from server code. The weekly reset never touches lifetime stats.
+
+| Weekly rank | Prize |
+|---|---|
+| 1 | 25 Cores, 1,000 Credits, title and trophy |
+| 2–3 | 15 Cores, 600 Credits, title |
+| 4–10 | 8 Cores, 400 Credits, title |
+| 11–50 | 3 Cores, 200 Credits |
+| others with 30+ points | 75 Credits |
+
+**Deleting a player's data** (right to erasure): besides Core's player data, remove the key `<UserId>` from the OrderedDataStores `Weekly_v1_<week>`, `Season_v1_<season key>`, `AllTimePvpWins_v1`, `AllTimeCups_v1`, `AllTimeFinds_v1`, `AllTimeRare_v1` and `AllTimeStreak_v1`. Trade history of other players also holds their UserId and name.
+
+## 7. Trading: built, switched off
+
+`Config.Trading.Enabled = false`, and the service refuses to run until Core offers `SaveTogether`. Each player's data is saved separately, so a crash between two saves could copy or destroy a part. No code outside Core can close that gap.
+
+Before switching it on:
+
+- [ ] Core has `PlayerDataService.SaveTogether` with its own crash tests (kill the server between the two writes).
+- [ ] All `EconomyTrading` tests pass.
+- [ ] Two accounts on a published test place: trade, cancel, leave during the countdown, full inventory, server shutdown during the countdown. Count every part before and after.
+- [ ] Both accounts rejoin on another server and still have exactly the right parts.
+- [ ] Person 1 decides whether a traded part should still pay discovery Credits and count in the collection. It does today, so passing parts between accounts earns a little.
+- [ ] The trade screen shows the one-sided warning, the full part details and the countdown.
+
+No price estimates are shown, because there is no real trade data to base them on.
+
+## 8. Robux store: built, nothing on sale
+
+Every `Id` in `Config.Store` is 0, so nothing is shown. To open it:
+
+1. Core adds `SaveNow`. Until then developer products stay hidden (game passes work without it).
+2. The project owner creates the passes and products, sets prices and pastes the ids.
+3. Keep **2x Luck** and **Luck Boost** unlisted on the dashboard: they change random odds, and the server hides them from players whose region restricts paid random items.
+4. Buy each one with a test account. Check the benefit, rejoin, and check it wasn't paid twice.
+
+Selling Cores makes the Core Vault a paid random item. Core already treats it as one and shows its exact odds.
+
+Not built, because they need changes in Core or Combat: Extra Loadouts, Premium Storage, and reroll or refinement tokens (contracts 15.5). No pass raises robot stats.
+
+## 9. Seasons
+
+Dates, names and looks are Person 3's (`Config.World.Seasons`). `Config.SeasonalEconomy` holds what each season sells and asks for, found by the season's `ShopId` and `QuestSetId`; no service mentions a season by name. Bought limits, quests and the season board restart each run. Leftover tokens are kept.
+
+New season: add it to Person 3's file, add its shop and quests here, and optionally set a `TournamentId`.
+
+## 10. For Person 3 (screens)
+
+Use `Shared.ProgressionClient`; each call returns `{ ok, Value }` or `{ ok = false, err }`. Never calculate a price on the client.
+
+| Screen | Call | `Value` |
+|---|---|---|
+| Home | `GetOverview()` | `Next = { Milestones, Machine?, Upgrade? }`, `Progress`, `Machines`, `Production`, `Luck`, `Boosts`, `Week` |
+| Upgrades | `GetUpgrades()`, `BuyUpgrade(id, level)` | list of `Id, DisplayName, Description, Unit, Level, MaxLevel, Value, NextValue?, Currency, Cost?, Unlocked, Requires, CanAfford` |
+| Machines | `GetOverview().Machines`, `SetProduction(poolId?)` | `PoolId, Cost, Unlocked, Requires`; production `Unlocked, Seconds, PoolId, NextIn` |
+| Milestones, titles | `GetOverview().Progress`, `EquipTitle(id?)` | `Milestones, Goals, Collection, Unlocks, Title`. Worn title: the player attribute `Title` |
+| Season | `GetSeason()`, `BuySeasonItem(id)` | `Active, DisplayName, CurrencyName, EndsAt, Balance, Shop, Quests` |
+| Leaderboards | `GetLeaderboard(id)` | `DisplayName, ValueName, Entries = { { Rank, UserId, Name, Value } }, EndsAt?` |
+| Tournaments | `GetTournaments()`, `JoinTournament()`, `LeaveTournament()`, `OnTournament(fn)` | `View = { Registration?, NextOpensAt, Running, History }`, `Me`. Spectate with `CombatNet.Spectate(match.BattleId)` |
+| Store | `GetStore()`, `BuyStoreItem(kind, key)`, `GetPrice(kind, id)` | `Passes`, `Products`. Show nothing when both are empty |
+| Trade | `TradeInvite` … `TradeCancel`, `OnTrade(fn)` | `Mine, Theirs, MyConfirmed, TheirConfirmed, Revision, ReviewEndsAt?, OneSided` |
+
+Show `OnNotice` as pop-ups (types are listed in `ProgressionClient`). "stale" means: reload the shop and let the player press again.
+
+## 11. Data
+
+In Core's `Progression` area: `DailyReward` (existing), `Milestones, Mutations, Variants, Unlocks, Title, Counters, PvpDay, Weekly, Boards, Season, Trades`. In `Tournaments`: `Wins, Played, LastPaid, Day, Sponsored, History`. In `Entitlements`: `Receipts`. In `Upgrades`: five new ids. No schema change. Ids in configs are save data: never rename one.
+
+## 12. Tests
+
+`require(game.ServerStorage.UnitTest.RunUnitTest)("Economy", 15)` during Play. `tests/ProgressionTestKit.luau` builds the real wiring on an isolated Core.
