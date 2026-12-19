@@ -254,6 +254,25 @@ CombatConfig.Pvp = table.freeze({
 	SavedRobotCasualRatingWindow = 1000, -- casual matches on power, so look at a wide rating range
 })
 
+-- The tutorial fight (Person 3's tutorial starts it): short, easy and always won. Works with an
+-- unfinished robot; empty slots borrow level 1's parts. No progress, rating or rewards.
+CombatConfig.Tutorial = table.freeze({
+	TargetSeconds = 20, -- the fight's length is tuned toward this
+	MinSeconds = 12, MaxSeconds = 28, -- a fight outside this is simulated again
+	DummyName = "Training Dummy",
+	DummyDamageMult = 0.3, -- the dummy hits back softly, so the fight still looks like a fight
+})
+
+-- Rings (Person 3 places them): a Model tagged "CombatRing" with a number attribute RingId, holding
+-- the ArenaMarker parts. Each battle gets a free ring and plays there; walking within WatchRadius of a
+-- ring with a live battle spectates it (optional WatchRadius attribute on the ring overrides this).
+-- With no tagged rings, battles play at the nearest arena markers as before.
+CombatConfig.Rings = table.freeze({
+	Tag = "CombatRing",
+	WatchRadius = 35, -- studs from the ring's centre
+	CheckSeconds = 0.5, -- how often the client checks which ring it is near
+})
+
 -- Ranked leaderboard (top players by rating across all servers).
 CombatConfig.Leaderboard = table.freeze({
 	Size = 50, -- entries kept and sent to clients

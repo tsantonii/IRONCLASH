@@ -7,7 +7,7 @@ Status at the time of writing (2026-12-18): **not ready to publish.** Open items
 ## 1. Code is finished and merged
 
 - [ ] Every teammate's work for this release is merged into `main`. Nothing that should ship is only on a branch or only in the place.
-- [ ] **[OPEN]** Combat handles deleted presets: `LoadoutService.OnLoadoutDeleted` re-keys combat's `Robots` names and styles (Person 2; snippet in INTEGRATION_GUIDE). Without it, deleting a middle preset shows the wrong robot names on the presets after it.
+- [x] Combat handles deleted presets: `LoadoutService.OnLoadoutDeleted` re-keys combat's `Robots` names and styles (Person 2, done; `RobotService:OnLoadoutDeleted`).
 - [ ] **[OPEN]** Decide whether `Cores` can be bought with Robux and set `Config.Currencies` to match (Person 4). Paid-random rules (`PaidRandomPolicy`) restrict CoreVault in some regions only if it can.
 - [ ] Tester grants: delete the entries in `src/ServerScriptService/Core/TesterGrants.luau` you don't want in the live game (currently 5,000 Scrap for drslater2000). Grants already paid stay paid.
 - [ ] Seasonal content has end dates (Christmas decorations remove themselves; Person 3).

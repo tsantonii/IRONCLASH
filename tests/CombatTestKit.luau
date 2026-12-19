@@ -43,7 +43,7 @@ end
 
 function CombatTestKit.new(opts: any?)
 	opts = opts or {}
-	local self = setmetatable({ clock = 1000, seed = 0, sent = {}, finished = {}, data = {}, loadouts = {}, nextUserId = 100 }, CombatTestKit)
+	local self = setmetatable({ clock = 1000, seed = 0, sent = {}, broadcasts = {}, rings = {}, finished = {}, data = {}, loadouts = {}, nextUserId = 100 }, CombatTestKit)
 	local kit = self
 	self.playerData = {
 		WaitForData = function(player)
@@ -113,6 +113,12 @@ function CombatTestKit.new(opts: any?)
 		end,
 		Send = function(player, name, payload)
 			table.insert(kit.sent, { player = player, name = name, payload = payload })
+		end,
+		Broadcast = function(name, payload)
+			table.insert(kit.broadcasts, { name = name, payload = payload })
+		end,
+		GetRings = function()
+			return kit.rings
 		end,
 		OnBattleFinished = function(player, outcome)
 			table.insert(kit.finished, { player = player, outcome = outcome })

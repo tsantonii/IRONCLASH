@@ -42,6 +42,10 @@ return {
 	Combat_StopSpectating = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 1 } },
 	-- () -> { ok, Value = { Entries = { { Rank, UserId, Name, Rating, Division } }, UpdatedAt } }  cached, top 50
 	Combat_GetLeaderboard = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 } },
+	-- () -> { ok, Value = battleId }  the tutorial fight: short, easy, always won; works with an unfinished robot
+	Combat_StartTutorial = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 2, PerSecond = 0.2 } },
+	-- () -> { ok, Value = { packet } }  every public battle in progress (spectator packets with Elapsed), for screens
+	Combat_GetFeed = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 } },
 
 	---------------------------------------------------------------- Combat: server -> client
 	Combat_BattleStarted = { Kind = "Event", From = "Server" }, -- (packet) the whole battle, once
@@ -49,4 +53,6 @@ return {
 	Combat_ChallengeReceived = { Kind = "Event", From = "Server" }, -- (challenge)
 	Combat_ChallengeAnswered = { Kind = "Event", From = "Server" }, -- ({ ChallengeId, Accepted, Reason? })
 	Combat_ProfileChanged = { Kind = "Event", From = "Server" }, -- (profile)
+	Combat_FeedStarted = { Kind = "Event", From = "Server" }, -- (packet) every public battle, to everyone (TVs and billboards)
+	Combat_FeedFinished = { Kind = "Event", From = "Server" }, -- (summary) when a public battle ends
 }

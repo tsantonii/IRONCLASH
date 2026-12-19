@@ -59,6 +59,8 @@ function CombatNet.ListBattles() return invoke("Combat_ListBattles") end
 function CombatNet.Spectate(battleId: string) return invoke("Combat_Spectate", battleId) end
 function CombatNet.StopSpectating() return invoke("Combat_StopSpectating") end
 function CombatNet.GetLeaderboard() return invoke("Combat_GetLeaderboard") end
+function CombatNet.StartTutorial() return invoke("Combat_StartTutorial") end
+function CombatNet.GetFeed() return invoke("Combat_GetFeed") end
 
 -- Connects to a server -> client combat event, waiting as long as needed for it to exist (yields).
 -- Returns the connection, or nil if it exists but isn't an event.

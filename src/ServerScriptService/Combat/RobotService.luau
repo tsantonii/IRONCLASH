@@ -376,6 +376,64 @@ function RobotService:GetProfile(player: any): any?
 	}
 end
 
+-- The fighter for the tutorial fight: the active robot as it is, with any empty slot filled by the
+-- matching part of PvE level 1, so a player with one crafted part can still fight. nil if not loaded.
+function RobotService:GetTutorialFighter(player: any, fillers: { [string]: any }): any?
+	local loadouts, active = self:_loadoutsOf(player)
+	if loadouts == nil or active == nil then
+		return nil
+	end
+	local equipped = self._loadouts.GetActiveLoadout(player)
+	local parts = {}
+	for _, category in CombatConfig.Categories do
+		local part = type(equipped) == "table" and equipped[category] or nil
+		parts[category] = if type(part) == "table" and type(part.Stats) == "table" then part else fillers[category]
+	end
+	local stats = RobotAssembler.Build(parts)
+	if stats == nil then
+		return nil
+	end
+	local robot = self:GetRobot(player, active)
+	local abilities = {}
+	for _, id in (robot and robot.Abilities or {}) do
+		if self._abilityUnlocked(player, id) then
+			table.insert(abilities, id)
+		end
+	end
+	return {
+		Name = robot and robot.Name or (CombatConfig.Robots.DefaultName .. " " .. active),
+		Stats = stats,
+		Style = robot and robot.Style or CombatConfig.DefaultStyle,
+		Abilities = abilities,
+		Mechanics = {},
+		PowerRating = RobotAssembler.PowerRating(stats),
+		Visual = visualOf(parts),
+		LoadoutIndex = active,
+	}
+end
+
+-- Core deleted robot preset `deleted` and moved every preset above it down by one
+-- (LoadoutService.OnLoadoutDeleted). Robots are keyed by preset index, so do the same: drop the
+-- deleted robot's name and style, and move each one above it down. One quick update; never yields.
+function RobotService:OnLoadoutDeleted(player: any, deleted: number): (boolean?, string?)
+	if type(deleted) ~= "number" or deleted < 1 or deleted % 1 ~= 0 then
+		return nil, "InvalidIndex"
+	end
+	return self:_update(player, function(area)
+		local moved = {}
+		for k, robot in area.Robots do
+			local index = tonumber(k)
+			if index == nil or index < deleted then
+				moved[k] = robot
+			elseif index > deleted then
+				moved[key(index - 1)] = robot
+			end
+		end
+		area.Robots = moved
+		return nil
+	end)
+end
+
 function RobotService:RemovePlayer(player: any)
 	self._lastName[player.UserId] = nil
 end
