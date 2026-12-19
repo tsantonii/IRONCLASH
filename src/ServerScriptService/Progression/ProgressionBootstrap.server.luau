@@ -2,53 +2,80 @@
 -- ProgressionBootstrap
 -- Owner: Person 4 (Economy and Progression). First version written by Person 1 for Person 4.
 --
--- Starts Person 4's server systems on top of Core. Today: daily rewards at the giant tree
--- (DailyRewardService, Config.DailyRewards). Remotes are declared in Remotes.ProgressionDefinitions and
--- bound through Core's RemoteGuard, which checks argument types and rate limits first.
+-- Starts Person 4's server systems on top of Core:
+--   1. daily rewards at the giant tree (DailyRewardService, Config.DailyRewards)
+--   2. the economy: upgrades, machine unlocks, battle rewards, milestones, seasons, leaderboards, tournaments,
+--      trading and the Robux store (ProgressionRoot)
+-- Remotes are declared in Remotes.ProgressionDefinitions and bound through Core's RemoteGuard, which checks
+-- argument types and rate limits first. This file only connects real services; the rules are in the modules.
 
+local AnalyticsService = game:GetService("AnalyticsService")
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
+local UserService = game:GetService("UserService")
 
 local Core = ServerScriptService:WaitForChild("Core")
 local PlayerDataService = require(Core:WaitForChild("PlayerDataService")) :: any
 local CurrencyService = require(Core:WaitForChild("CurrencyService")) :: any
 local InventoryService = require(Core:WaitForChild("InventoryService")) :: any
+local LoadoutService = require(Core:WaitForChild("LoadoutService")) :: any
+local BoostService = require(Core:WaitForChild("BoostService")) :: any
+local ModifierService = require(Core:WaitForChild("ModifierService")) :: any
+local MachineService = require(Core:WaitForChild("MachineService")) :: any
+local ClickService = require(Core:WaitForChild("ClickService")) :: any
+local PaidRandomPolicy = require(Core:WaitForChild("PaidRandomPolicy")) :: any
 local RemoteGuard = require(Core:WaitForChild("RemoteGuard")) :: any
 
 local DailyRewardService = require(script.Parent.DailyRewardService)
 local DailyRewardsConfig = require(ReplicatedStorage.Config.DailyRewards)
+local EconomyLog = require(script.Parent.EconomyLog)
+local EconomyValidator = require(script.Parent.EconomyValidator)
+local ProgressionRoot = require(script.Parent.ProgressionRoot)
+local SeasonClock = require(script.Parent.SeasonClock)
+local TournamentCombat = require(script.Parent.TournamentCombat)
+local shared = require(script.Parent.ProgressionServices) :: any
 
-local problems = DailyRewardService.validate(DailyRewardsConfig)
-if #problems > 0 then
-	error("[Progression] Config.DailyRewards is invalid, daily rewards NOT started:\n  " .. table.concat(problems, "\n  "))
-end
-
--- The active season's LoginRewardsId, worked out from Person 3's season dates (UTC). Uses their pure
--- Scheduler module when it's present; without it, every day uses the Default set.
-local function makeSeasonLookup(): (number) -> string?
+-- Person 3's seasons, worked out from their dates (UTC) with their pure Scheduler module when it's present.
+local function makeSeasonClock(): (number) -> any?
 	local services = ServerScriptService:FindFirstChild("Services")
 	local world = services and services:FindFirstChild("WorldEventService")
 	local schedulerModule = world and world:FindFirstChild("Scheduler")
-	local seasonsModule = ReplicatedStorage.Config:FindFirstChild("World") and ReplicatedStorage.Config.World:FindFirstChild("Seasons")
+	local worldConfig = ReplicatedStorage.Config:FindFirstChild("World")
+	local seasonsModule = worldConfig and worldConfig:FindFirstChild("Seasons")
 	if not (schedulerModule and seasonsModule) then
-		return function()
-			return nil
-		end
+		return SeasonClock.new(nil, nil)
 	end
-	local Scheduler = require(schedulerModule) :: any
-	local Seasons = require(seasonsModule) :: any
-	return function(now: number): string?
-		local d = os.date("!*t", math.floor(now)) :: any
-		local ok, season = pcall(Scheduler.PickSeason, Seasons.List, { year = d.year, month = d.month, day = d.day })
-		return if ok and season then season.LoginRewardsId else nil
+	return SeasonClock.new(require(schedulerModule) :: any, require(seasonsModule) :: any)
+end
+local season = makeSeasonClock()
+
+local function reply(value: any, err: string?): any
+	if value == nil or value == false then
+		return { ok = false, err = err or "failed" }
 	end
+	return { ok = true, Value = value }
+end
+
+---------------------------------------------------------------- Daily rewards
+
+local dailyProblems = DailyRewardService.validate(DailyRewardsConfig)
+if #dailyProblems > 0 then
+	error("[Progression] Config.DailyRewards is invalid, progression NOT started:\n  " .. table.concat(dailyProblems, "\n  "))
 end
 
 local daily = DailyRewardService.new({
 	config = DailyRewardsConfig,
 	now = os.time,
 	rng = Random.new(),
-	rewardSetId = makeSeasonLookup(),
+	rewardSetId = function(now)
+		local current = season(now)
+		return current and current.Def.LoginRewardsId
+	end,
 	isLoaded = function(player)
 		return PlayerDataService.IsLoaded(player)
 	end,
@@ -69,20 +96,334 @@ local daily = DailyRewardService.new({
 	end,
 })
 
-local function reply(value: any, err: string?): any
-	if value == nil then
-		return { ok = false, err = err or "failed" }
-	end
-	return { ok = true, Value = value }
-end
-
 RemoteGuard.Bind("Progression_GetDailyReward", function(player)
 	return reply(daily:GetState(player), "not_loaded")
 end)
 RemoteGuard.Bind("Progression_ClaimDailyReward", function(player)
 	return reply(daily:Claim(player))
 end)
-
--- Other server code (Person 3's tree, quests) can reach the service through this shared table.
-local shared = require(script.Parent.ProgressionServices) :: any
 shared.DailyRewards = daily
+
+---------------------------------------------------------------- The economy
+
+local configs = ProgressionRoot.configs()
+local problems = EconomyValidator.check(configs)
+if #problems > 0 then
+	error("[Progression] The economy config is invalid, the economy is NOT started:\n  " .. table.concat(problems, "\n  "))
+end
+
+-- Everything the economy uses from Core, in one place (see ProgressionRoot).
+local core = {
+	rng = Random.new(),
+	now = os.time,
+	log = function(message: string)
+		warn(message)
+	end,
+	isLoaded = PlayerDataService.IsLoaded,
+	area = PlayerDataService.GetArea,
+	update = PlayerDataService.Update,
+	get = CurrencyService.Get,
+	add = CurrencyService.Add,
+	spend = CurrencyService.Spend,
+	canAfford = CurrencyService.CanAfford,
+	purchase = CurrencyService.Purchase,
+	components = InventoryService.GetComponents,
+	component = InventoryService.GetComponent,
+	count = InventoryService.Count,
+	capacity = InventoryService.Capacity,
+	isEquipped = LoadoutService.IsEquipped,
+	grantPart = InventoryService.GrantSpecific,
+	transfer = InventoryService.TransferComponent,
+	boosts = BoostService.GetActive,
+	addBoost = BoostService.AddTimed,
+	luck = ModifierService.GetLuck,
+	clickState = ClickService.GetState,
+	openMachine = MachineService.OpenMachine,
+	isRestricted = PaidRandomPolicy.IsRestricted,
+	isPaidTradingAllowed = PaidRandomPolicy.IsPaidTradingAllowed,
+}
+
+-- Shared boards. Studio uses its own stores, so tests never reach live boards.
+local function boardStore(name: string): any?
+	local ok, store = pcall(function()
+		return DataStoreService:GetOrderedDataStore(if RunService:IsStudio() then "Studio_" .. name else name)
+	end)
+	if not ok then
+		return nil
+	end
+	return {
+		Raise = function(userId: number, value: number)
+			store:UpdateAsync(tostring(userId), function(old: any)
+				return if type(old) == "number" and old >= value then nil else value
+			end)
+		end,
+		Top = function(count: number): { any }
+			local list = {}
+			for _, item in store:GetSortedAsync(false, count):GetCurrentPage() do
+				local userId = tonumber(item.key)
+				if userId then
+					table.insert(list, { UserId = userId, Value = item.value })
+				end
+			end
+			return list
+		end,
+	}
+end
+
+-- In Studio without API access every call would fail: turn shared boards off once instead of warning forever.
+local boardsAvailable = true
+if RunService:IsStudio() then
+	local probe = boardStore("Probe")
+	boardsAvailable = probe ~= nil and (pcall(probe.Top, 1))
+	if not boardsAvailable then
+		warn("[Progression] DataStores unavailable in Studio: leaderboards stay empty and weekly prizes wait.")
+	end
+end
+
+local function getNames(userIds: { number }): { [number]: string }
+	local names = {}
+	for _, info in UserService:GetUserInfosByUserIdsAsync(userIds) :: any do
+		names[info.Id] = info.DisplayName
+	end
+	return names
+end
+
+-- Filled in by CombatBootstrap when combat has started.
+local combatFolder = ServerScriptService:WaitForChild("Combat", 10)
+local combatServices = if combatFolder then require(combatFolder:WaitForChild("CombatServices")) :: any else {}
+
+-- Proposed to Person 1 in SHARED_CONTRACTS 15.5; used as soon as Core has them.
+local saveNow = PlayerDataService.SaveNow
+local saveTogether = PlayerDataService.SaveTogether
+
+local economy = ProgressionRoot.build({
+	core = core,
+	configs = configs,
+	clock = os.clock,
+	season = season,
+	send = function(player, name, payload)
+		RemoteGuard.Fire(player, name, payload)
+	end,
+	broadcast = function(name, payload)
+		RemoteGuard.FireAll(name, payload)
+	end,
+	setTitle = function(player, text)
+		player:SetAttribute("Title", text)
+	end,
+	getPlayer = function(userId)
+		return Players:GetPlayerByUserId(userId)
+	end,
+	boardStore = function(name)
+		return if boardsAvailable then boardStore(name) else nil
+	end,
+	getNames = getNames,
+	rankedBoard = function()
+		return combatServices.Leaderboard and combatServices.Leaderboard:Get()
+	end,
+	combat = TournamentCombat.new(function()
+		return combatServices
+	end),
+	market = {
+		OwnsPass = function(userId: number, passId: number): boolean
+			return MarketplaceService:UserOwnsGamePassAsync(userId, passId)
+		end,
+		PromptPass = function(player: Player, passId: number)
+			MarketplaceService:PromptGamePassPurchase(player, passId)
+		end,
+		PromptProduct = function(player: Player, productId: number)
+			MarketplaceService:PromptProductPurchase(player, productId)
+		end,
+	},
+	saveNow = if type(saveNow) == "function" then saveNow else nil,
+	commitTogether = if type(saveTogether) == "function" then saveTogether else nil,
+	newId = function()
+		return HttpService:GenerateGUID(false)
+	end,
+})
+
+local log = EconomyLog.new(function(player, isSource, currency, amount, balance, transactionType, sku)
+	if not RunService:IsStudio() then
+		AnalyticsService:LogEconomyEvent(
+			player,
+			if isSource then Enum.AnalyticsEconomyFlowType.Source else Enum.AnalyticsEconomyFlowType.Sink,
+			currency, amount, balance, transactionType, sku
+		)
+	end
+end, core.log)
+
+-- Rules and bonuses Core asks for.
+MachineService.SetUnlockCheck(function(player, poolId)
+	return economy.Machines:IsUnlocked(player, poolId)
+end)
+ModifierService.RegisterSource("Progression", function(player, kind)
+	return economy:Modifier(player, kind)
+end)
+
+-- Events.
+PlayerDataService.OnChanged(function(player, area)
+	economy:DataChanged(player, area)
+end)
+CurrencyService.OnChanged(function(player, currency, delta, balance, reason)
+	log:Record(player, currency, delta, balance, reason)
+	economy:CurrencyChanged(player, currency, delta, balance, reason)
+end)
+InventoryService.OnChanged(function(player, change)
+	economy:InventoryChanged(player, change)
+end)
+task.spawn(function()
+	for _ = 1, 120 do
+		if combatServices.Battles then
+			combatServices.Battles:SetOnFinished(function(player, outcome)
+				economy:BattleFinished(player, outcome)
+			end)
+			return
+		end
+		task.wait(0.5)
+	end
+	warn("[Progression] Combat never started: no battle rewards or tournaments.")
+end)
+
+local function playerLoaded(player: Player)
+	economy:PlayerLoaded(player)
+	economy.Store:RefreshPasses(player)
+	economy.Boards:Settle(player)
+end
+PlayerDataService.OnLoaded(playerLoaded)
+for _, player in Players:GetPlayers() do
+	if PlayerDataService.IsLoaded(player) then
+		task.spawn(playerLoaded, player)
+	end
+end
+
+local closing = false
+PlayerDataService.OnReleasing(function(player)
+	economy:PlayerReleasing(player)
+	task.wait() -- on shutdown Core's handler can run just before ours below; one frame settles which it is
+	if closing then
+		economy.Tournaments:RefundUnfinished(player)
+	end
+	log:Flush(player)
+end)
+Players.PlayerRemoving:Connect(function(player)
+	-- Late on purpose: their last battle result and final save arrive after this event.
+	task.delay(30, function()
+		economy:Forget(player)
+	end)
+end)
+game:BindToClose(function()
+	closing = true
+	economy.Boards:Flush(true)
+end)
+
+-- Robux purchases. ProcessReceipt can have only one handler in the whole game, and this is it.
+for _, product in configs.Store.Products do
+	if product.Id > 0 then
+		MarketplaceService.ProcessReceipt = function(info)
+			return if economy.Store:OnReceipt(info)
+				then Enum.ProductPurchaseDecision.PurchaseGranted
+				else Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		break
+	end
+end
+-- A closed purchase window is only a reason to ask Roblox again, never proof of a purchase.
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player)
+	economy.Store:RefreshPasses(player)
+end)
+
+---------------------------------------------------------------- Loops
+
+local function every(seconds: number, name: string, fn: () -> ())
+	task.spawn(function()
+		while not closing do
+			task.wait(seconds)
+			local ok, err = pcall(fn)
+			if not ok then
+				warn(`[Progression] {name} failed: {tostring(err)}`)
+			end
+		end
+	end)
+end
+
+every(1, "tick", function()
+	economy:Tick()
+end)
+every(configs.Leaderboards.FlushSeconds, "leaderboard save", function()
+	economy.Boards:Flush()
+end)
+every(configs.Leaderboards.RefreshSeconds, "leaderboard refresh", function()
+	economy.Boards:RefreshNext()
+end)
+every(60, "weekly prizes and analytics", function()
+	log:Flush()
+	for _, player in Players:GetPlayers() do
+		economy.Boards:Settle(player)
+	end
+end)
+every(configs.Store.PassRefreshSeconds, "pass check", function()
+	for _, player in Players:GetPlayers() do
+		economy.Store:RefreshPasses(player)
+	end
+end)
+
+---------------------------------------------------------------- Remotes
+
+local bind = RemoteGuard.Bind
+
+bind("Progression_GetOverview", function(player)
+	return reply(economy:GetOverview(player), "not_loaded")
+end)
+bind("Progression_EquipTitle", function(player, id)
+	return reply(economy.Milestones:EquipTitle(player, id))
+end)
+bind("Progression_GetUpgrades", function(player)
+	return reply(economy.Upgrades:GetShop(player), "not_loaded")
+end)
+bind("Progression_BuyUpgrade", function(player, id, level)
+	return reply(economy.Upgrades:Buy(player, id, level))
+end)
+bind("Progression_SetProduction", function(player, poolId)
+	return reply(economy.Machines:SetProduction(player, poolId))
+end)
+bind("Progression_GetSeason", function(player)
+	return reply(economy.Seasons:GetState(player), "not_loaded")
+end)
+bind("Progression_BuySeasonItem", function(player, itemId)
+	return reply(economy.Seasons:Buy(player, itemId))
+end)
+bind("Progression_GetLeaderboard", function(_player, boardId)
+	return reply(economy.Boards:Get(boardId), "bad_board")
+end)
+bind("Progression_GetTournaments", function(player)
+	return reply({ View = economy.Tournaments:GetView(), Me = economy.Tournaments:GetPlayer(player) })
+end)
+bind("Progression_JoinTournament", function(player)
+	return reply(economy.Tournaments:Join(player))
+end)
+bind("Progression_LeaveTournament", function(player)
+	return reply(economy.Tournaments:Leave(player))
+end)
+bind("Progression_GetStore", function(player)
+	return reply(economy.Store:GetStore(player))
+end)
+bind("Progression_BuyStoreItem", function(player, kind, key)
+	return reply(economy.Store:Buy(player, kind, key))
+end)
+bind("Progression_TradeInvite", function(player, userId)
+	return reply(economy.Trades:Invite(player, Players:GetPlayerByUserId(userId)))
+end)
+bind("Progression_TradeRespond", function(player, fromUserId, accept)
+	return reply(economy.Trades:Respond(player, fromUserId, accept))
+end)
+bind("Progression_TradeSetItem", function(player, uid, offered)
+	return reply(economy.Trades:SetItem(player, uid, offered))
+end)
+bind("Progression_TradeConfirm", function(player, revision)
+	return reply(economy.Trades:Confirm(player, revision))
+end)
+bind("Progression_TradeCancel", function(player)
+	return reply(economy.Trades:Cancel(player))
+end)
+
+-- Other server code (Person 3's world, live events) can reach the economy through this shared table.
+shared.Economy = economy
