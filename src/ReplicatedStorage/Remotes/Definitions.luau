@@ -111,4 +111,10 @@ for name, definition in require(script.Parent.CombatDefinitions) :: any do
 	Definitions[name] = definition
 end
 
+-- Person 4 (Economy and Progression): declared in Remotes.ProgressionDefinitions.
+for name, definition in require(script.Parent.ProgressionDefinitions) :: any do
+	assert(Definitions[name] == nil, "duplicate remote name: " .. name)
+	Definitions[name] = definition
+end
+
 return Definitions

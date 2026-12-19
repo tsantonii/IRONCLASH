@@ -4,6 +4,8 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-18 · `progression-daily-rewards` · Daily rewards at the giant tree (Person 4's area, first version by Person 1): `Progression/DailyRewardService` + `ProgressionBootstrap`, `Config.DailyRewards` (Default set, plus `WinterAdvent` picked automatically during the Winter season), `Shared.DailyRewardsClient`, remotes `Progression_GetDailyReward` / `Progression_ClaimDailyReward`. One claim per UTC day, 7-day streak that resets after a missed day, a failed claim (full inventory) uses nothing up. SHARED_CONTRACTS v0.9. 382 tests passing in Studio, plus a live client claim.
+
 - 2026-12-18 · `core-systems` · `documentation/LAUNCH_CHECKLIST.md`: what to check before, during and after every public publish (open items, tests, syncing the place safely, dashboard settings, shutting down old servers, never rolling back past schema v3).
 
 - 2026-12-18 · `core-systems` · Tester grants: `Core/TesterGrants` (server-only) lists one-time currency gifts by UserId, paid when the tester's data loads, audited, and marked in `Audit.TesterGrants` so each is paid once per account. First entry: 5,000 Scrap for Person 1's test account. Remove entries before launch if unwanted.

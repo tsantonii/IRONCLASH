@@ -84,6 +84,6 @@ The game takes inspiration from gritty robot boxing: underground arenas, spotlig
 
 ## Person 4: Economy and progression
 
-1. **Daily rewards at the Christmas tree.** Give a themed reward once per day (a streak is optional), paid with `CurrencyService.Add` or `InventoryService.GrantSpecific(..., "Event")`. Store the claim time in `Progression`, and check the claim on the server with `os.time()`.
+1. **Daily rewards at the Christmas tree.** *Server side built by Person 1 for you (branch `progression-daily-rewards`): `Progression/DailyRewardService`, `Config.DailyRewards`, `Shared.DailyRewardsClient`.* One claim per UTC day, a 7-day streak that resets after a missed day, and a themed set per season (`WinterAdvent` during Winter). It's yours now: tune the rewards in `Config.DailyRewards`. Person 3 still builds the tree, its prompt and the calendar UI.
 2. **Tune the part economy numbers** in `Config.PartEconomy` if you want different values. `ConfigValidator` blocks any change that would let players profit from buying and recycling parts.
 3. Confirm whether `Cores` is bought with Robux (still open from contracts section 12.2).
