@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v0.8.** Sections marked **Implemented** are built and covered by tests in `tests/` (362 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v0.9.** Sections marked **Implemented** are built and covered by tests in `tests/` (382 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -191,6 +191,8 @@ Combat meaning of each stat is Person 2's call (section 12).
 | `Core_ModifiersChanged` | Event S→C | | `{ [id]: EventModifier }` |
 
 Robots, Progression, Tournaments and Entitlements are **not** replicated by Core; their owners send what their UI needs.
+
+Person 4's remotes are declared in `Remotes.ProgressionDefinitions` (merged into `Definitions` like combat's): `Progression_GetDailyReward` `() -> { ok, Value = State }` and `Progression_ClaimDailyReward` `() -> { ok, Value = ClaimResult, err? }` (daily rewards; see `Progression/DailyRewardService`).
 
 ## 5. Clicking **(Implemented: `Core.ClickService`)**
 
@@ -503,3 +505,4 @@ No remotes are needed: this is server-to-client display data only.
 | 0.6 | 2026-12-18 | `PlayerDataService.OnReleasing(fn)`: runs before a leaving player's final save, so leave-time results (combat forfeits) are never lost. |
 | 0.7 | 2026-12-18 | Schema v3. Parts gain `Condition` (1–100), upgrade `Level` and `RolledStats`; v2 parts migrate unchanged. Part upgrades, salvage (Scrap), sell (Credits), discovery rewards and deleting loadout presets (section 7, 7.2). `Core_DeleteLoadout`, `Core_UpgradeComponent`, `Core_SalvageComponents`, `Core_SellComponents`. `LoadoutService.OnLoadoutDeleted` for combat's `Robots` keys. `Shared.PartMath`, `Config.PartEconomy`, list remote arguments. |
 | 0.8 | 2026-12-18 | `Settings.TutorialDone` (boolean, default false) for the tutorial; `CoreClient.SetTutorialDone` / `IsTutorialDone`. No schema change. |
+| 0.9 | 2026-12-18 | Daily rewards (Person 4's area, first version by Person 1): `Progression_GetDailyReward` / `Progression_ClaimDailyReward` via `Remotes.ProgressionDefinitions`; data in `Progression.DailyRewards`. No schema change. |
