@@ -490,6 +490,52 @@ No remotes are needed: this is server-to-client display data only.
   - Sound ids go in `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`. Combat mutes them when the `SoundEffects` setting is off, and drops camera shake, slow motion and the banner pop when `ReducedMotion` is on.
   - Ranked leaderboard: `CombatNet.GetLeaderboard()` returns `{ Entries = { { Rank, UserId, Name, Rating, Division } }, UpdatedAt }` (top 50, cached server-side, `Combat_GetLeaderboard`). Or tag any part `RankedLeaderboard` and combat fills it with a top 10 board (attribute `LeaderboardFace` picks the face; Front by default).
 
+## 15. Economy and progression (Person 4) *(Built on `economy-and-progression`, needs review)*
+
+**Reviewers:** Person 1 (15.5, remotes), Person 2 (15.4), Person 3 (screens). Numbers, screens and data: `documentation/ECONOMY.md`.
+
+### 15.1 What it uses
+
+Core through its public APIs only. It sets `MachineService.SetUnlockCheck` and `CombatServices.Battles:SetOnFinished` (one handler each, so nobody else may set them), registers one `ModifierService` source named `"Progression"`, and owns `MarketplaceService.ProcessReceipt` for the whole game.
+
+### 15.2 Server API
+
+```lua
+local Economy = require(game.ServerScriptService.Progression.ProgressionServices).Economy  -- nil until started
+Economy.Tournaments:SetNextType("Special")     -- the next registration is this Config.Tournaments type
+Economy.Boards:AddPoints(player, points)        -- weekly board
+Economy.Store:HasPass(player, "VipWorkshop")    -- never yields
+```
+
+### 15.3 Remotes
+
+All `Progression_*`, declared in `Remotes.ProgressionDefinitions`, used through `Shared.ProgressionClient`. The worn title is the player attribute `Title`.
+
+### 15.4 Request to Person 2
+
+A public call to start a fight between two chosen players:
+```lua
+BattleService:StartTournamentMatch(a, b, { BestOf = 1 | 3 }): (battle?, reason?)
+-- Mode "Tournament", ranked stat normalisation, no rating change, both removed from the queue, spectatable
+```
+Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, and only there. Please tell Person 4 before changing `_startPvp`.
+
+### 15.5 Requests to Person 1
+
+| Request | Why | Until then |
+|---|---|---|
+| `PlayerDataService.SaveNow(player): boolean` (yields; true = stored) | Roblox must only be told "granted" once a purchase is saved | Developer products are hidden |
+| `PlayerDataService.SaveTogether(a, b, apply): (boolean, string?)`. `apply()` never yields and returns ok, err; store both players or restore both | Two separate saves can copy or destroy a traded part if the server crashes between them | Trading refuses to run |
+| Traded parts: skip discovery Credits and collection entries? (`NoRewardSources` has no `"Trade"`) | Passing a part between accounts pays each of them | A received part can't be traded again for 24 h |
+| Extra loadouts and inventory space from a game pass | `MaxLoadouts` and `Capacity` read only upgrades | Those passes aren't offered |
+| Luck for a single machine | Modifier sources don't know the pool | Not offered |
+| Rerolling or refining a part | Stats are Core's | Those tokens aren't offered |
+
+### 15.6 Answers
+
+- **12.2:** yes, `Cores` will be sold for Robux, so `CoreVault` stays a paid random item.
+- **Machines now have unlocks:** Foundry after 5 machines, Core Vault after PvE level 10 (`Config.MachineProgression`). A pool missing from that file is locked.
+
 ---
 
 ## Change log
@@ -506,3 +552,4 @@ No remotes are needed: this is server-to-client display data only.
 | 0.7 | 2026-12-18 | Schema v3. Parts gain `Condition` (1–100), upgrade `Level` and `RolledStats`; v2 parts migrate unchanged. Part upgrades, salvage (Scrap), sell (Credits), discovery rewards and deleting loadout presets (section 7, 7.2). `Core_DeleteLoadout`, `Core_UpgradeComponent`, `Core_SalvageComponents`, `Core_SellComponents`. `LoadoutService.OnLoadoutDeleted` for combat's `Robots` keys. `Shared.PartMath`, `Config.PartEconomy`, list remote arguments. |
 | 0.8 | 2026-12-18 | `Settings.TutorialDone` (boolean, default false) for the tutorial; `CoreClient.SetTutorialDone` / `IsTutorialDone`. No schema change. |
 | 0.9 | 2026-12-18 | Daily rewards (Person 4's area, first version by Person 1): `Progression_GetDailyReward` / `Progression_ClaimDailyReward` via `Remotes.ProgressionDefinitions`; data in `Progression.DailyRewards`. No schema change. |
+| 0.9 + economy | 2026-12-18 | Person 4 adds section 15 (economy API, remotes, requests for `SaveNow`, `SaveTogether` and `StartTournamentMatch`). No schema change. Version number left for Person 1 to bump on merge. |
