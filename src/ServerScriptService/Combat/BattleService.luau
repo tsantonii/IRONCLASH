@@ -516,6 +516,24 @@ function BattleService:_startPvp(mode: string, playerA: any, playerB: any, optio
 	return self:_start(mode, { A = playerA, B = playerB }, { A = a, B = b }, options)
 end
 
+-- A tournament fight between two chosen players (Person 4's tournaments, SHARED_CONTRACTS 15.4).
+-- Mode "Tournament": ranked stat normalisation, no rating change, both leave the queue, spectatable.
+function BattleService:StartTournamentMatch(a: any, b: any, options: any?): (any?, string?)
+	local bestOf = if type(options) == "table" then options.BestOf else 1
+	if bestOf ~= 1 and bestOf ~= 3 then
+		return nil, "InvalidBestOf"
+	end
+	if a == nil or b == nil or a == b or uid(a) == uid(b) then
+		return nil, "InvalidTarget"
+	end
+	if self:IsBusy(a) or self:IsBusy(b) then
+		return nil, "Busy"
+	end
+	self:LeaveQueue(a)
+	self:LeaveQueue(b)
+	return self:_startPvp("Tournament", a, b, { BestOf = bestOf, Ranked = true })
+end
+
 ---------------------------------------------------------------- Challenges and private matches
 
 -- Challenges another player in this server. bestOf 1 or 3; private = nobody can spectate.
