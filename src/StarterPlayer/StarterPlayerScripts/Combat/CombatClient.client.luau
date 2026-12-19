@@ -65,6 +65,11 @@ local function finished(summary: any)
 	if type(summary) ~= "table" then
 		return
 	end
+	-- The tutorial fight is the tutorial's last step: finishing it finishes the tutorial (saved by Core;
+	-- Person 3's tutorial may also call this, which is harmless).
+	if summary.Tutorial then
+		pcall(CoreClient.SetTutorialDone)
+	end
 	if current and current.Packet.BattleId == summary.BattleId then
 		current:ShowSummary(summary)
 	else
@@ -129,3 +134,80 @@ end
 task.spawn(CombatNet.On, "Combat_BattleStarted", play)
 task.spawn(CombatNet.On, "Combat_BattleFinished", finished)
 task.spawn(CombatNet.On, "Combat_ChallengeReceived", challengePrompt)
+
+-- The battle feed for TVs and billboards (Shared.Combat.BattleFeed): always running, so any screen can read it.
+local BattleFeed = require(Combat:WaitForChild("BattleFeed")) :: any
+BattleFeed.Start()
+
+---------------------------------------------------------------- Watching a ring
+-- Walking up to one of Person 3's rings (CombatConfig.Rings) while a fight is on there spectates it;
+-- walking away gives the normal camera back. Never while the player is in a fight of their own.
+local CollectionService = game:GetService("CollectionService")
+local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
+local R = CombatConfig.Rings
+local watching: string? = nil -- battle id this script started spectating
+
+local function ringNear(position: Vector3): number?
+	local best, bestDistance = nil, math.huge
+	for _, ring in CollectionService:GetTagged(R.Tag) do
+		local id = ring:GetAttribute("RingId")
+		if type(id) == "number" and (ring:IsA("Model") or ring:IsA("BasePart")) then
+			local centre = if ring:IsA("Model") then ring:GetPivot().Position else (ring :: BasePart).Position
+			local radius = ring:GetAttribute("WatchRadius")
+			local distance = (centre - position).Magnitude
+			if distance <= (if type(radius) == "number" then radius else R.WatchRadius) and distance < bestDistance then
+				best, bestDistance = id, distance
+			end
+		end
+	end
+	return best
+end
+
+local function stopWatching()
+	if watching == nil then
+		return
+	end
+	local id = watching
+	watching = nil
+	task.spawn(CombatNet.StopSpectating)
+	if current and current.YourSide == nil and current.Packet.BattleId == id then
+		current:Destroy()
+		current = nil
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(R.CheckSeconds)
+		local ownFight = current ~= nil and current.YourSide ~= nil
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if ownFight or root == nil then
+			if ownFight then
+				watching = nil -- the server stops spectating when a fight of your own starts
+			end
+			continue
+		end
+		local ringId = ringNear(root.Position)
+		local target = nil
+		if ringId then
+			for _, b in BattleFeed.GetLive() do
+				if b.RingId == ringId and b.Winner == nil then
+					target = b.BattleId
+				end
+			end
+		end
+		if target == nil then
+			-- Walked away (or the fight ended): give the camera back once its result card is gone.
+			if watching and (ringId == nil or not (current and current.Packet.BattleId == watching)) then
+				stopWatching()
+			end
+		elseif target ~= watching then
+			stopWatching()
+			local ok = CombatNet.Spectate(target)
+			if ok then
+				watching = target
+			end
+		end
+	end
+end)

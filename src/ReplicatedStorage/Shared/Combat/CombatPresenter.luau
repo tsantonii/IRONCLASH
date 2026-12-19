@@ -20,6 +20,7 @@
 --   presenter.Finished:Connect(fn)    after the player closes the result (or it times out)
 --   presenter:Destroy()
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -71,9 +72,25 @@ end
 
 ---------------------------------------------------------------- Arena
 
-local function findArena(near: Vector3?): { [string]: BasePart }
+local function findArena(near: Vector3?, ringId: number?): { [string]: BasePart }
 	local sets: { [Instance]: { [string]: BasePart } } = {}
-	for _, inst in workspace:GetDescendants() do
+	-- A battle given a ring (Person 3's CombatRing models) plays in that ring's markers.
+	local searchIn: { Instance } = { workspace }
+	if ringId then
+		for _, ring in CollectionService:GetTagged(CombatConfig.Rings.Tag) do
+			if ring:GetAttribute("RingId") == ringId then
+				searchIn = { ring }
+				break
+			end
+		end
+	end
+	local descendants = {}
+	for _, root in searchIn do
+		for _, d in root:GetDescendants() do
+			table.insert(descendants, d)
+		end
+	end
+	for _, inst in descendants do
 		if inst:IsA("BasePart") then
 			local marker = inst:GetAttribute("ArenaMarker")
 			if type(marker) == "string" then
@@ -138,7 +155,7 @@ function CombatPresenter.new(packet: any, options: any?)
 	end
 
 	-- Where the fight happens.
-	local arena = opts.Arena or findArena(root and root.Position)
+	local arena = opts.Arena or findArena(root and root.Position, if type(packet.RingId) == "number" then packet.RingId else nil)
 	local red, blue
 	if arena.RedCorner and arena.BlueCorner then
 		red, blue = arena.RedCorner.Position, arena.BlueCorner.Position
@@ -790,6 +807,9 @@ function CombatPresenter:ShowSummary(summary: any)
 		table.insert(lines, if winner == "Draw" then "DRAW" elseif won then "VICTORY" else "DEFEAT")
 		if summary.Reason == "Forfeit" then
 			table.insert(lines, if won then "Your opponent left the battle." else "You left the battle.")
+		end
+		if summary.Tutorial then
+			table.insert(lines, "Tutorial fight complete!")
 		end
 		if summary.Saved then
 			local other = self.Packet.Fighters[if self.YourSide == "A" then "B" else "A"]
