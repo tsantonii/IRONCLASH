@@ -19,7 +19,8 @@
 	  RngService.RollRarity(player, poolId, pityCounters?) -> (rarity, pityTriggered: boolean)
 	  RngService.RollDefinition(poolId, rarity) -> definitionId
 	  RngService.NextPity(poolId, pityCounters, rolledRarity) -> new pityCounters
-	  RngService.GetLuck(player) -> number   (ModifierService luck, exposed here for convenience)
+	  RngService.GetLuck(player, poolId?) -> number   (ModifierService luck, exposed here for convenience)
+	  Odds and rolls for a pool use that pool's luck, one-machine boosts included.
 
 	Machine openings (cost, pity persistence, granting) are done by MachineService.
 ]]
@@ -52,11 +53,12 @@ function Class._pool(self: any, poolId: string): any
 	return pool
 end
 
-function Class.GetLuck(self: any, player: any): number
+-- poolId: the machine, so its one-machine bonuses count. nil = luck everywhere.
+function Class.GetLuck(self: any, player: any, poolId: string?): number
 	if player == nil or self._deps.modifiers == nil then
 		return 1
 	end
-	return (self._deps.modifiers:GetLuck(player))
+	return (self._deps.modifiers:GetLuck(player, poolId))
 end
 
 -- Luck-adjusted rarity weights for a pool.
@@ -87,7 +89,7 @@ function Class.GetOdds(self: any, player: any, poolId: string): any
 	if type(poolId) ~= "string" or pool == nil then
 		return nil
 	end
-	local weights, luck = self:_weights(pool, self:GetLuck(player))
+	local weights, luck = self:_weights(pool, self:GetLuck(player, poolId))
 	local probs = Probability.normalize(weights, Rarities.Order)
 	local items = {}
 	for _, rarity in Rarities.Order do
@@ -129,7 +131,7 @@ end
 
 function Class.RollRarity(self: any, player: any, poolId: string, pityCounters: { [string]: number }?): (string, boolean)
 	local pool = self:_pool(poolId)
-	local weights = self:_weights(pool, self:GetLuck(player))
+	local weights = self:_weights(pool, self:GetLuck(player, poolId))
 	local floor = self:_pityFloor(pool, pityCounters)
 	if floor then
 		local guaranteed = Probability.atLeast(weights, Rarities.Tiers, floor)
@@ -185,8 +187,8 @@ end
 function RngService.RollDefinition(poolId: string, rarity: string)
 	return shared():RollDefinition(poolId, rarity)
 end
-function RngService.GetLuck(player: Player)
-	return shared():GetLuck(player)
+function RngService.GetLuck(player: Player, poolId: string?)
+	return shared():GetLuck(player, poolId)
 end
 
 return RngService

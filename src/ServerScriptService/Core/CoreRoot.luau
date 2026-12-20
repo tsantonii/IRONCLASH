@@ -77,8 +77,8 @@ function CoreRoot.build(deps: BuildDeps)
 		suspicion = s.suspicion,
 		isPlayer = deps.isPlayer,
 	})
-	s.events = EventModifierService.new({ now = deps.now })
-	s.boosts = BoostService.new({ data = deps.data, now = deps.now })
+	s.events = EventModifierService.new({ now = deps.now, pools = pools })
+	s.boosts = BoostService.new({ data = deps.data, now = deps.now, pools = pools })
 	s.modifiers = ModifierService.new({
 		data = deps.data,
 		events = s.events,

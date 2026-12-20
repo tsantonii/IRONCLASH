@@ -54,7 +54,7 @@ Price of level *L* + 1 = floor(Base × Growth^L). Levels can't be skipped or for
 
 A new machine (Cyber Forge, Nuclear Reactor, Omega Machine) = an entry in `LootPools` and one in `MachineProgression`. Without the second it stays locked. The production line opens one chosen machine by itself at its normal price; it never uses a paid random machine.
 
-Core rolls everything. Person 4 only adds luck through one modifier source: milestones (+0.2 in all) and the 2x Luck pass. The upgrade, boosts, weather, events and collection luck are Core's. The overview shows each part. Core caps luck at 10. Luck for one machine only isn't possible yet (contracts 15.5).
+Core rolls everything. Person 4 only adds luck through one modifier source: milestones (+0.2 in all) and the 2x Luck pass. The upgrade, boosts, weather, events and collection luck are Core's. The overview shows each part. Core caps luck at 10. Luck for one machine only is now possible (contracts 15.5 and section 8): a boost or event modifier with a `Pool`, or a source that returns a bonus only for one pool. Nothing in the store uses it yet.
 
 ## 5. Tournaments
 

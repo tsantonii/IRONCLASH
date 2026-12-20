@@ -6,16 +6,20 @@
 	Timed, per-player boosts saved in the `Boosts` area. They run on real time
 	(os.time), so they keep counting down while the player is offline.
 
-	  BoostService.AddTimed(player, boostId, kind, value, seconds, source) -> (ok, err?)
+	  BoostService.AddTimed(player, boostId, kind, value, seconds, source, opts?) -> (ok, err?)
+	      opts = { Pool: string? }: one machine only (a Config.LootPools id), for Luck / MutationChance.
+	             e.g. AddTimed(p, "FoundryLuck", "Luck", 1, 1800, "Store", { Pool = "Foundry" })
 	      boostId: your id, e.g. "LuckPotion". Adding the same id again EXTENDS it:
 	               ExpiresAt += seconds (capped at now + Config.Inventory.MaxBoostSeconds)
 	               and Value becomes the larger of the two. A different kind under the same id is refused.
 	      kind: "Luck" | "ClickScrap" | "MutationChance" | "AutoScavenge"  (always additive)
 	      value: 0 < value <= Config.Inventory.ModifierLimits[kind].Add
-	  BoostService.GetActive(player) -> { [boostId]: { Kind, Value, ExpiresAt, Source } }
-	  BoostService.Aggregate(player, kind) -> number (sum of active values)
+	      The same id with a different Pool is refused ("pool_mismatch").
+	  BoostService.GetActive(player) -> { [boostId]: { Kind, Value, ExpiresAt, Source, Pool? } }
+	  BoostService.Aggregate(player, kind, poolId?) -> number (sum of active values)
+	      poolId = the machine being rolled; one-machine boosts count only there.
 
-	Errors: "not_loaded", "bad_id", "bad_kind", "bad_value", "bad_duration", "kind_mismatch"
+	Errors: "not_loaded", "bad_id", "bad_kind", "bad_value", "bad_duration", "bad_pool", "kind_mismatch", "pool_mismatch"
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,7 +29,7 @@ local EventModifierService = require(script.Parent.EventModifierService)
 local Class = {}
 Class.__index = Class
 
-function Class.new(deps: { data: any, now: () -> number })
+function Class.new(deps: { data: any, now: () -> number, pools: { [string]: any }? })
 	return setmetatable({ _deps = deps }, Class)
 end
 
@@ -36,7 +40,8 @@ function Class.AddTimed(
 	kind: string,
 	value: number,
 	seconds: number,
-	source: string?
+	source: string?,
+	opts: { Pool: string? }?
 ): (boolean, string?)
 	local data = self._deps.data
 	if not data:IsLoaded(player) then
@@ -46,6 +51,14 @@ function Class.AddTimed(
 		return false, "bad_id"
 	end
 	local ok, err = EventModifierService.Class.validateModifier(kind, "Add", value)
+	if not ok then
+		return false, err
+	end
+	if opts ~= nil and type(opts) ~= "table" then
+		return false, "bad_pool"
+	end
+	local pool = opts and opts.Pool
+	ok, err = EventModifierService.Class.validatePool(kind, pool, self._deps.pools)
 	if not ok then
 		return false, err
 	end
@@ -67,6 +80,10 @@ function Class.AddTimed(
 				failure = "kind_mismatch"
 				return boosts
 			end
+			if existing.Pool ~= pool then
+				failure = "pool_mismatch"
+				return boosts
+			end
 			existing.ExpiresAt = math.min(existing.ExpiresAt + seconds, now + InventoryConfig.MaxBoostSeconds)
 			existing.Value = math.max(existing.Value, value)
 		else
@@ -75,6 +92,7 @@ function Class.AddTimed(
 				Value = value,
 				ExpiresAt = now + seconds,
 				Source = if type(source) == "string" then string.sub(source, 1, 64) else boostId,
+				Pool = pool,
 			}
 		end
 		return boosts
@@ -100,10 +118,11 @@ function Class.GetActive(self: any, player: any): { [string]: any }
 	return result
 end
 
-function Class.Aggregate(self: any, player: any, kind: string): number
+-- poolId: the machine being rolled; nil leaves out every one-machine boost.
+function Class.Aggregate(self: any, player: any, kind: string, poolId: string?): number
 	local total = 0
 	for _, boost in self:GetActive(player) do
-		if boost.Kind == kind and type(boost.Value) == "number" then
+		if boost.Kind == kind and type(boost.Value) == "number" and EventModifierService.Class.appliesTo(boost.Pool, poolId) then
 			local limit = InventoryConfig.ModifierLimits[kind]
 			total += math.clamp(boost.Value, 0, if limit then limit.Add else 0)
 		end
@@ -119,14 +138,14 @@ local function shared()
 	return (require(script.Parent.CoreRoot) :: any).get().boosts
 end
 
-function BoostService.AddTimed(player: Player, boostId: string, kind: string, value: number, seconds: number, source: string?)
-	return shared():AddTimed(player, boostId, kind, value, seconds, source)
+function BoostService.AddTimed(player: Player, boostId: string, kind: string, value: number, seconds: number, source: string?, opts: { Pool: string? }?)
+	return shared():AddTimed(player, boostId, kind, value, seconds, source, opts)
 end
 function BoostService.GetActive(player: Player)
 	return shared():GetActive(player)
 end
-function BoostService.Aggregate(player: Player, kind: string)
-	return shared():Aggregate(player, kind)
+function BoostService.Aggregate(player: Player, kind: string, poolId: string?)
+	return shared():Aggregate(player, kind, poolId)
 end
 
 return BoostService

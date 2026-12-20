@@ -66,7 +66,7 @@ local reply = CoreClient.GetOdds("Foundry") -- show reply.Odds.Rarities / Items 
 ```
 
 - Show odds (`Core_GetOdds`) before every machine open, including luck. Show pity rules too.
-- Weather/events (server): `EventModifierService.Set("Weather", { Kind = "Luck", Mode = "Add", Value = 0.25, Source = "Weather:Thunderstorm" })`, and `Clear("Weather")` when it ends. Clients get `Core_ModifiersChanged`.
+- Weather/events (server): `EventModifierService.Set("Weather", { Kind = "Luck", Mode = "Add", Value = 0.25, Source = "Weather:Thunderstorm" })`, and `Clear("Weather")` when it ends. Add `Pool = "Foundry"` to a Luck or MutationChance modifier to boost one machine only. Clients get `Core_ModifiersChanged`.
 - Visuals: `Rarity`, `Mutation`, `Variant`, `Visual.Seed` on each component; colour placeholders in `Config.Rarities`.
 - Tutorial: after `CoreClient.Ready`, start the tutorial only if `CoreClient.IsTutorialDone()` is false. Call `CoreClient.SetTutorialDone()` when the player finishes it or presses Skip. The flag is saved (`profile.Settings.TutorialDone`), so the tutorial never repeats on rejoin or on another device. Don't add it to the Settings screen.
 - Accessibility auto-click toggle: show it only if `profile.Click.AutoClick` exists. `CoreClient.SetAutoClick(true/false)`. It switches itself off after `profile.Click.AutoClick.MaxSessionSeconds`, so keep the toggle in sync with `profile.Settings.AutoClick` (updated through `DataChanged("Settings")`). Auto-click results arrive on `ClickConfirmed` with `result.Auto == true`; show the same numbers as a manual click. Put the toggle where a player using a switch or keyboard can reach it easily.
@@ -103,8 +103,8 @@ end) -- charges only if the upgrade applied
 ```
 
 - Upgrade effects Core uses are in `Config.CoreUpgrades` (ids and per-level effects); you own prices, max-level checks in your shop, and the purchase flow. Core clamps levels anyway.
-- Timed boosts from products/codes: `BoostService.AddTimed(player, "LuckPotion", "Luck", 0.5, 900, "Product:LuckPotion")`.
-- Permanent bonuses (game passes): `ModifierService.RegisterSource("GamePasses", function(player, kind) ... return add, mult end)` (must not yield; cache ownership yourself).
+- Timed boosts from products/codes: `BoostService.AddTimed(player, "LuckPotion", "Luck", 0.5, 900, "Product:LuckPotion")`. One machine only: add `{ Pool = "Foundry" }` as the last argument (Luck and MutationChance only).
+- Permanent bonuses (game passes): `ModifierService.RegisterSource("GamePasses", function(player, kind, poolId) ... return add, mult end)` (must not yield; cache ownership yourself). `poolId` is the machine being rolled (nil elsewhere): return a bonus only when it matches to make a one-machine pass.
 - Machine unlocks: `MachineService.SetUnlockCheck(function(player, poolId) return ... end)`.
 - Machine prices: `Config.LootPools.*.Cost` (PR to Person 1; `ConfigValidator` runs on start).
 - Trading: before `InventoryService.TransferComponent(a, b, uid, "Trade", { AllowPaidRandom = ... })`, check `PaidRandomPolicy.IsPaidTradingAllowed` for both players.

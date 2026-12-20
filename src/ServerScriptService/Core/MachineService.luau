@@ -117,8 +117,8 @@ function Class.OpenMachine(self: any, player: any, poolId: string): (any?, strin
 		Source = "Machine",
 		SourceId = poolId,
 		PaidRandom = pool.PaidRandom == true,
-		Luck = deps.modifiers:GetLuck(player),
-		MutationChanceMultiplier = deps.modifiers:GetMutationChanceMultiplier(player),
+		Luck = deps.modifiers:GetLuck(player, poolId),
+		MutationChanceMultiplier = deps.modifiers:GetMutationChanceMultiplier(player, poolId),
 		Serial = serial,
 	})
 
