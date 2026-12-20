@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v1.1.** Sections marked **Implemented** are built and covered by tests in `tests/` (531 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v1.2.** Sections marked **Implemented** are built and covered by tests in `tests/` (537 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -231,7 +231,7 @@ type Odds = {
 	Pity: { { Rarity: Rarity, Threshold: number } }?,
 }
 RngService.GetOdds(player?, poolId): Odds?
-RngService.GetLuck(player): number
+RngService.GetLuck(player, poolId?): number
 MachineService.OpenMachine(player, poolId): (result?, err?)  -- result = { Component, IsNewDiscovery, DiscoveryReward, PityTriggered }
 MachineService.SetUnlockCheck(fn(player, poolId) -> boolean)   -- Person 4; must not yield
 PaidRandomPolicy.IsRestricted(player): boolean                 -- yields first call; fail-closed
@@ -324,21 +324,23 @@ Salvaging and selling skip nothing: a locked, equipped or unowned part in the ba
 ## 8. Event modifiers, boosts and modifier sources **(Implemented)**
 
 ```lua
-type EventModifier = { Kind: ModifierKind, Mode: "Add" | "Multiply", Value: number, ExpiresAt: number?, Source: string? }
+type EventModifier = { Kind: ModifierKind, Mode: "Add" | "Multiply", Value: number, ExpiresAt: number?, Source: string?, Pool: string? }
 EventModifierService.Set(id, modifier): (ok, err?)   -- server-wide (this server); same id replaces
 EventModifierService.Clear(id)
 EventModifierService.GetActive(): { [id]: EventModifier }
-EventModifierService.Aggregate(kind): (add, mult)
+EventModifierService.Aggregate(kind, poolId?): (add, mult)
 EventModifierService.OnChanged(fn(active))
 
-BoostService.AddTimed(player, boostId, kind, value, seconds, source): (ok, err?)  -- per player, saved, real-time expiry
-BoostService.GetActive(player) / Aggregate(player, kind)
+BoostService.AddTimed(player, boostId, kind, value, seconds, source, opts?): (ok, err?)  -- per player, saved, real-time expiry
+BoostService.GetActive(player) / Aggregate(player, kind, poolId?)
 
-ModifierService.GetLuck(player): (luck, breakdown)
+ModifierService.GetLuck(player, poolId?): (luck, breakdown)
 ModifierService.GetClick(player): { BaseScrap, Multiplier, CritChance, CritMultiplier }
-ModifierService.GetMutationChanceMultiplier(player) / GetAutoScavengePerTick(player, permanentOnly?)
-ModifierService.RegisterSource(name, fn(player, kind) -> (add?, mult?))  -- permanent bonuses (game passes); must not yield
+ModifierService.GetMutationChanceMultiplier(player, poolId?) / GetAutoScavengePerTick(player, permanentOnly?)
+ModifierService.RegisterSource(name, fn(player, kind, poolId?) -> (add?, mult?))  -- permanent bonuses (game passes); must not yield
 ```
+
+**One-machine luck (v1.2).** A boost (`opts = { Pool = "Foundry" }`) or event modifier (`Pool = "Foundry"`) with a `Pool` (a `Config.LootPools` id) counts only when that machine is rolled. Only `Luck` and `MutationChance` may have a Pool (`Config.Inventory.PoolModifierKinds`); others are refused with `bad_pool`, as is an unknown pool. Extending a boost id with a different Pool is refused (`pool_mismatch`). Sources get the machine as a third argument (`nil` away from machines), so a pass can return a bonus only for one pool. Machine opens and `Core_GetOdds` use that machine's luck; `GetLuck(player)` without a pool (the profile's `Luck`) leaves one-machine bonuses out. The same caps apply (`ModifierLimits`, `Config.Luck.MaxLuck`).
 
 Limits per kind: `Config.Inventory.ModifierLimits` (e.g. Luck Add ≤ 5, Multiply ≤ 3). Weather (Person 3) uses id `"Weather"`; events use `"Event:<Name>"`.
 
@@ -553,7 +555,8 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
   - Crash tests: `tests/Cases/PlayerDataJoint_Test.luau` kills the server after the first write, before the commit and after the commit.
 - **Traded parts: no first-find rewards.** A part with `Source = "Trade"` adds no `Collection` entry and pays no discovery Credits (`"Trade"` is also in `NoRewardSources`). It still counts in `Stats.ComponentsObtained`. Person 4 may drop the 24 h hold if it was only there for this.
 - **Extra loadouts and inventory space: built (v1.1).** `LoadoutService.SetBonusLoadouts(player, source, amount)` and `InventoryService.SetBonusCapacity(player, source, amount)` (section 7.1 list above). Call them with your pass key as the source while Roblox says the player owns the pass, and with 0 when it doesn't; Core forgets them when the player leaves. Totals are capped by `Config.Inventory.MaxBonus` (2 presets, 2000 parts). `Config.Inventory.MaxLoadouts` rose from 8 to 10 so 3 base + 4 upgrades + 2 bonus fits.
-- **Still open:** luck for a single machine, and rerolling or refining parts. Not built yet.
+- **Luck for a single machine: built (v1.2).** Give a boost or event modifier a `Pool`, or return a bonus from your source only when its third argument is that pool (section 8, "One-machine luck"). E.g. a "Foundry Luck" product: `Rewards` → `BoostService.AddTimed(player, "ShopFoundryLuck", "Luck", 1, 1800, "Store", { Pool = "Foundry" })`. It still changes random odds, so it is a paid random item like Luck Boost.
+- **Still open:** rerolling or refining parts. Needs rules agreed first (cost, which parts, limits).
 
 ### 15.6 Answers
 
@@ -580,3 +583,4 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
 | 0.8 + combat | 2026-12-18 | Person 2: deleted presets re-key `Robots`; tutorial fight (`Combat_StartTutorial`); battle feed (`Combat_FeedStarted`, `Combat_FeedFinished`, `Combat_GetFeed`, `Shared.Combat.BattleFeed`); rings (`CombatRing` tag, `RingId`). Section 14. Version number left for Person 1. |
 | 1.0 | 2026-12-20 | Takes in "0.9 + economy" and "0.8 + combat". Answers 15.5: `PlayerDataService.SaveNow` and `SaveTogether` (crash-safe joint save, new `PlayerDataTx` store, saved records may carry `Pending` until their next save); traded parts add no collection entry and pay no discovery Credits. No schema change. |
 | 1.1 | 2026-12-20 | Live limit bonuses for game passes: `InventoryService.SetBonusCapacity`, `LoadoutService.SetBonusLoadouts`, `Config.Inventory.MaxBonus`; `MaxLoadouts` hard cap 8 → 10. `Core_DataChanged("Limits", …)` keeps the client's `MaxLoadouts` / `Capacity` current. No schema change. |
+| 1.2 | 2026-12-20 | One-machine luck: boosts (`AddTimed` opts `{ Pool }`) and event modifiers (`Pool`) for one `Config.LootPools` id; `poolId` argument on `GetLuck`, `GetMutationChanceMultiplier`, `Aggregate`, and as the third argument to sources. Machine opens and odds use the machine's luck. Saved boosts may carry `Pool`. No schema version change. |

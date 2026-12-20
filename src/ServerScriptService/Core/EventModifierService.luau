@@ -14,11 +14,14 @@
 	          Value: number,           -- Add: 0 < Value <= limit.Add ; Multiply: 0 < Value <= limit.Multiply
 	          ExpiresAt: number?,      -- os.time(); nil = until cleared
 	          Source: string?,         -- for logs/UI, e.g. "Weather:Thunderstorm"
+	          Pool: string?,           -- one machine only (a Config.LootPools id), for Luck / MutationChance
 	      }
-	      Limits: Config.Inventory.ModifierLimits.
+	      Limits: Config.Inventory.ModifierLimits. Errors: bad_id, bad_modifier, bad_kind, bad_mode, bad_value,
+	      bad_pool, bad_expiry.
 	  EventModifierService.Clear(id)
 	  EventModifierService.GetActive(): { [id]: modifier }   (expired ones removed)
-	  EventModifierService.Aggregate(kind): (add: number, mult: number)
+	  EventModifierService.Aggregate(kind, poolId?): (add: number, mult: number)
+	      poolId = the machine being rolled; one-machine modifiers count only there.
 	  EventModifierService.OnChanged(fn(active))
 
 	Cross-server (global) events: not handled here yet; see SHARED_CONTRACTS.md "Known gaps".
@@ -35,8 +38,27 @@ local function isFinite(n: any): boolean
 	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
 end
 
-function Class.new(deps: { now: () -> number })
+function Class.new(deps: { now: () -> number, pools: { [string]: any }? })
 	return setmetatable({ _deps = deps, _active = {} :: { [string]: any }, Changed = Signal.new() }, Class)
+end
+
+-- Shared validation of a modifier's Pool (one machine only). nil = every machine.
+function Class.validatePool(kind: string, pool: any, pools: { [string]: any }?): (boolean, string?)
+	if pool == nil then
+		return true
+	end
+	if type(pool) ~= "string" or table.find(InventoryConfig.PoolModifierKinds, kind) == nil then
+		return false, "bad_pool"
+	end
+	if pools ~= nil and pools[pool] == nil then
+		return false, "bad_pool"
+	end
+	return true
+end
+
+-- True if a modifier for `modifierPool` applies when rolling in `poolId` (nil = not at a machine).
+function Class.appliesTo(modifierPool: any, poolId: string?): boolean
+	return modifierPool == nil or (poolId ~= nil and modifierPool == poolId)
 end
 
 -- Shared validation for event modifiers and timed boosts.
@@ -65,6 +87,10 @@ function Class.Set(self: any, id: string, modifier: any): (boolean, string?)
 	if not ok then
 		return false, err
 	end
+	ok, err = Class.validatePool(modifier.Kind, modifier.Pool, self._deps.pools)
+	if not ok then
+		return false, err
+	end
 	if modifier.ExpiresAt ~= nil and (not isFinite(modifier.ExpiresAt) or modifier.ExpiresAt <= self._deps.now()) then
 		return false, "bad_expiry"
 	end
@@ -72,6 +98,7 @@ function Class.Set(self: any, id: string, modifier: any): (boolean, string?)
 		Kind = modifier.Kind,
 		Mode = modifier.Mode,
 		Value = modifier.Value,
+		Pool = modifier.Pool,
 		ExpiresAt = modifier.ExpiresAt,
 		Source = if type(modifier.Source) == "string" then string.sub(modifier.Source, 1, 64) else id,
 	})
@@ -99,10 +126,11 @@ function Class.GetActive(self: any): { [string]: any }
 	return table.freeze(result)
 end
 
-function Class.Aggregate(self: any, kind: string): (number, number)
+-- poolId: the machine being rolled; nil leaves out every one-machine modifier.
+function Class.Aggregate(self: any, kind: string, poolId: string?): (number, number)
 	local add, mult = 0, 1
 	for _, modifier in self:GetActive() do
-		if modifier.Kind == kind then
+		if modifier.Kind == kind and Class.appliesTo(modifier.Pool, poolId) then
 			if modifier.Mode == "Add" then
 				add += modifier.Value
 			else
@@ -130,8 +158,8 @@ end
 function EventModifierService.GetActive()
 	return shared():GetActive()
 end
-function EventModifierService.Aggregate(kind: string)
-	return shared():Aggregate(kind)
+function EventModifierService.Aggregate(kind: string, poolId: string?)
+	return shared():Aggregate(kind, poolId)
 end
 function EventModifierService.OnChanged(fn: (any) -> ())
 	return shared().Changed:Connect(fn)

@@ -7,14 +7,18 @@
 	event/weather modifiers and registered sources into the numbers the server uses.
 	No other script should compute luck or click multipliers itself.
 
-	  ModifierService.GetLuck(player) -> (luck: number, breakdown)
+	  ModifierService.GetLuck(player, poolId?) -> (luck: number, breakdown)
 	      luck = clamp((1 + additive) * multipliers, 1, Config.Luck.MaxLuck)
+	      poolId = a machine (Config.LootPools id): adds that machine's own boosts, event modifiers and
+	      source bonuses. nil = the luck that applies at every machine. Machines always pass their pool.
 	  ModifierService.GetClick(player) -> { BaseScrap, Multiplier, CritChance, CritMultiplier }
-	  ModifierService.GetMutationChanceMultiplier(player) -> number
+	  ModifierService.GetMutationChanceMultiplier(player, poolId?) -> number
 	  ModifierService.GetAutoScavengePerTick(player, permanentOnly?) -> number (scrap per tick, before rounding)
 	      permanentOnly = true leaves out timed boosts and event modifiers.
-	  ModifierService.RegisterSource(name, fn(player, kind) -> (add: number?, mult: number?))
+	  ModifierService.RegisterSource(name, fn(player, kind, poolId?) -> (add: number?, mult: number?))
 	      For game passes and other permanent bonuses (Person 4). fn must not yield.
+	      poolId is the machine being rolled (nil when not at a machine): return a bonus only for
+	      that pool to make a one-machine bonus. Existing two-argument sources keep working.
 	      Results are clamped to Config.Inventory.ModifierLimits; errors are ignored and logged.
 ]]
 
@@ -44,17 +48,18 @@ function Class.new(deps: Deps)
 	return setmetatable({ _deps = deps, _sources = {} :: { [string]: any } }, Class)
 end
 
-function Class.RegisterSource(self: any, name: string, fn: (any, string) -> (number?, number?))
+function Class.RegisterSource(self: any, name: string, fn: (any, string, string?) -> (number?, number?))
 	assert(type(name) == "string" and type(fn) == "function", "RegisterSource(name, fn)")
 	self._sources[name] = fn
 end
 
 -- Sum of registered sources for a kind: (add, mult), each clamped to the kind's limits.
-function Class._sourceTotals(self: any, player: any, kind: string): (number, number)
+-- poolId (the machine being rolled, or nil) is passed on so a source can give one machine more.
+function Class._sourceTotals(self: any, player: any, kind: string, poolId: string?): (number, number)
 	local limits = InventoryConfig.ModifierLimits[kind]
 	local add, mult = 0, 1
 	for name, fn in self._sources do
-		local ok, a, m = pcall(fn, player, kind)
+		local ok, a, m = pcall(fn, player, kind, poolId)
 		if not ok then
 			self._deps.log(`[ModifierService] source {name} errored: {tostring(a)}`)
 		else
@@ -73,10 +78,12 @@ function Class._upgrades(self: any, player: any): any
 	return self._deps.data:_peek(player, "Upgrades") or {}
 end
 
-function Class.GetLuck(self: any, player: any): (number, { [string]: number })
+-- poolId: the machine being rolled. Adds that machine's own boosts, event modifiers and sources;
+-- nil gives the luck that applies everywhere.
+function Class.GetLuck(self: any, player: any, poolId: string?): (number, { [string]: any })
 	local upgrades = self:_upgrades(player)
 	local upgradeBonus = CoreUpgrades.level(upgrades, "Luck") * CoreUpgrades.Luck.PerLevel
-	local boostBonus = self._deps.boosts:Aggregate(player, "Luck")
+	local boostBonus = self._deps.boosts:Aggregate(player, "Luck", poolId)
 
 	local discovered = 0
 	local collection = self._deps.data:_peek(player, "Collection")
@@ -87,8 +94,8 @@ function Class.GetLuck(self: any, player: any): (number, { [string]: number })
 	end
 	local collectionBonus = math.min(discovered * LuckConfig.Collection.PerDiscovery, LuckConfig.Collection.MaxBonus)
 
-	local eventAdd, eventMult = self._deps.events:Aggregate("Luck")
-	local sourceAdd, sourceMult = self:_sourceTotals(player, "Luck")
+	local eventAdd, eventMult = self._deps.events:Aggregate("Luck", poolId)
+	local sourceAdd, sourceMult = self:_sourceTotals(player, "Luck", poolId)
 
 	local raw = (1 + upgradeBonus + boostBonus + collectionBonus + eventAdd + sourceAdd) * eventMult * sourceMult
 	local luck = math.clamp(if isFinite(raw) then raw else 1, 1, LuckConfig.MaxLuck)
@@ -102,6 +109,7 @@ function Class.GetLuck(self: any, player: any): (number, { [string]: number })
 			SourcesAdd = sourceAdd,
 			SourcesMultiply = sourceMult,
 			Total = luck,
+			PoolId = poolId, -- nil = luck everywhere (one-machine bonuses left out)
 		}
 end
 
@@ -136,10 +144,10 @@ function Class.GetClick(self: any, player: any): { BaseScrap: number, Multiplier
 	}
 end
 
-function Class.GetMutationChanceMultiplier(self: any, player: any): number
-	local eventAdd, eventMult = self._deps.events:Aggregate("MutationChance")
-	local sourceAdd, sourceMult = self:_sourceTotals(player, "MutationChance")
-	local m = (1 + self._deps.boosts:Aggregate(player, "MutationChance") + eventAdd + sourceAdd) * eventMult * sourceMult
+function Class.GetMutationChanceMultiplier(self: any, player: any, poolId: string?): number
+	local eventAdd, eventMult = self._deps.events:Aggregate("MutationChance", poolId)
+	local sourceAdd, sourceMult = self:_sourceTotals(player, "MutationChance", poolId)
+	local m = (1 + self._deps.boosts:Aggregate(player, "MutationChance", poolId) + eventAdd + sourceAdd) * eventMult * sourceMult
 	return if isFinite(m) and m > 0 then m else 1
 end
 
@@ -169,19 +177,19 @@ local function shared()
 	return (require(script.Parent.CoreRoot) :: any).get().modifiers
 end
 
-function ModifierService.GetLuck(player: Player)
-	return shared():GetLuck(player)
+function ModifierService.GetLuck(player: Player, poolId: string?)
+	return shared():GetLuck(player, poolId)
 end
 function ModifierService.GetClick(player: Player)
 	return shared():GetClick(player)
 end
-function ModifierService.GetMutationChanceMultiplier(player: Player)
-	return shared():GetMutationChanceMultiplier(player)
+function ModifierService.GetMutationChanceMultiplier(player: Player, poolId: string?)
+	return shared():GetMutationChanceMultiplier(player, poolId)
 end
 function ModifierService.GetAutoScavengePerTick(player: Player, permanentOnly: boolean?)
 	return shared():GetAutoScavengePerTick(player, permanentOnly)
 end
-function ModifierService.RegisterSource(name: string, fn: (Player, string) -> (number?, number?))
+function ModifierService.RegisterSource(name: string, fn: (Player, string, string?) -> (number?, number?))
 	shared():RegisterSource(name, fn)
 end
 
