@@ -13,7 +13,12 @@
 	  LoadoutService.GetActiveLoadout(player) -> { [Category]: ComponentInstance }?   (resolved, read-only)
 	  LoadoutService.IsComplete(player, index?) -> boolean   (all five slots filled; default = active)
 	  LoadoutService.IsEquipped(player, uid) -> boolean       (in ANY saved loadout)
-	  LoadoutService.MaxLoadouts(player) -> number
+	  LoadoutService.MaxLoadouts(player) -> number   (base + upgrades + live bonus, at most Config.Inventory.MaxLoadouts)
+	  LoadoutService.SetBonusLoadouts(player, source, amount) -> (ok, err?)
+	      Live extra slots from one source, e.g. SetBonusLoadouts(p, "Pass:ExtraLoadouts", 2). Not saved: set it
+	      while the benefit applies and 0 when it ends. All sources together are capped by
+	      Config.Inventory.MaxBonus.Loadouts. Losing it never deletes presets; the player just can't create more.
+	      Errors: "bad_kind", "bad_source", "bad_amount".
 	  LoadoutService.Equip(player, index, uid) -> (ok, err?)
 	  LoadoutService.Unequip(player, index, category) -> (ok, err?)
 	  LoadoutService.SetActive(player, index) -> (ok, err?)
@@ -44,6 +49,7 @@ Class.__index = Class
 export type Deps = {
 	data: any,
 	inventory: any, -- InventoryService instance (set after construction by CoreRoot)
+	bonuses: any?, -- LimitBonuses: live extra loadout slots (game passes)
 }
 
 local function isIndex(n: any): boolean
@@ -60,8 +66,14 @@ end
 
 function Class.MaxLoadouts(self: any, player: any): number
 	local upgrades = self._deps.data:_peek(player, "Upgrades")
-	local n = InventoryConfig.BaseLoadouts + CoreUpgrades.level(upgrades, "LoadoutSlots") * CoreUpgrades.LoadoutSlots.PerLevel
+	local bonus = if self._deps.bonuses then self._deps.bonuses:Get(player, "Loadouts") else 0
+	local n = InventoryConfig.BaseLoadouts + CoreUpgrades.level(upgrades, "LoadoutSlots") * CoreUpgrades.LoadoutSlots.PerLevel + bonus
 	return math.min(n, InventoryConfig.MaxLoadouts)
+end
+
+-- Live extra loadout slots from `source` (e.g. a game pass). Not saved; set 0 when it ends. See LimitBonuses.
+function Class.SetBonusLoadouts(self: any, player: any, source: string, amount: number): (boolean, string?)
+	return self._deps.bonuses:Set(player, "Loadouts", source, amount)
 end
 
 function Class.GetLoadouts(self: any, player: any): any
@@ -287,6 +299,9 @@ function LoadoutService.IsEquipped(player: Player, uid: string)
 end
 function LoadoutService.MaxLoadouts(player: Player)
 	return shared():MaxLoadouts(player)
+end
+function LoadoutService.SetBonusLoadouts(player: Player, source: string, amount: number)
+	return shared():SetBonusLoadouts(player, source, amount)
 end
 function LoadoutService.Equip(player: Player, index: number, uid: string)
 	return shared():Equip(player, index, uid)

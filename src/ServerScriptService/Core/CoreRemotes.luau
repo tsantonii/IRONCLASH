@@ -5,7 +5,8 @@
 
 	Binds Core's client -> server remotes to the services (through RemoteGuard)
 	and replicates Core data to each player's client:
-	  * Core_DataChanged(area, snapshot) for REPLICATED_AREAS, coalesced to once per frame per area
+	  * Core_DataChanged(area, snapshot) for REPLICATED_AREAS, coalesced to once per frame per area,
+	    plus area "Limits" = { MaxLoadouts, Capacity } when upgrades or live bonuses change them
 	  * Core_InventoryChanged({ Added, Removed }) from InventoryService
 	  * Core_ModifiersChanged(active) from EventModifierService
 
@@ -31,6 +32,11 @@ CoreRemotes.REPLICATED_AREAS = {
 
 local function result(ok: boolean, err: string?)
 	return { ok = ok, err = err }
+end
+
+-- The player's current limits (upgrades + live bonuses).
+function CoreRemotes.limitsView(s: any, player: any): any
+	return { MaxLoadouts = s.loadouts:MaxLoadouts(player), Capacity = s.inventory:Capacity(player) }
 end
 
 -- Everything the client needs on join, read-only. `s` = services table from CoreRoot.
@@ -180,15 +186,15 @@ function CoreRemotes.replicate(s: any)
 			return
 		end
 		for area in areas do
-			local snapshot = if area == "Settings" then s.settings:Get(player) else s.data:GetArea(player, area)
+			local snapshot = if area == "Settings"
+				then s.settings:Get(player)
+				elseif area == "Limits" then CoreRemotes.limitsView(s, player)
+				else s.data:GetArea(player, area)
 			guard:Fire(player, "Core_DataChanged", area, snapshot)
 		end
 	end
 
-	s.data.Changed:Connect(function(player, area)
-		if not CoreRemotes.REPLICATED_AREAS[area] then
-			return
-		end
+	local function queue(player: any, area: string)
 		local areas = pending[player]
 		if areas == nil then
 			areas = {}
@@ -196,6 +202,21 @@ function CoreRemotes.replicate(s: any)
 			task.defer(flush, player)
 		end
 		areas[area] = true
+	end
+
+	-- "Limits" is not a saved area: { MaxLoadouts, Capacity }, sent when upgrades or live bonuses change them.
+	s.bonuses.Changed:Connect(function(player)
+		queue(player, "Limits")
+	end)
+
+	s.data.Changed:Connect(function(player, area)
+		if not CoreRemotes.REPLICATED_AREAS[area] then
+			return
+		end
+		queue(player, area)
+		if area == "Upgrades" then
+			queue(player, "Limits")
+		end
 	end)
 
 	s.inventory.Changed:Connect(function(player, delta)

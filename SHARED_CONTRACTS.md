@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v1.0.** Sections marked **Implemented** are built and covered by tests in `tests/` (525 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v1.1.** Sections marked **Implemented** are built and covered by tests in `tests/` (531 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -263,6 +263,7 @@ InventoryService.UpgradeComponent(player, uid): (ok, ComponentInstance | err)   
 InventoryService.SalvageComponents(player, { uid }): (ok, { Scrap, Count } | err)    -- all or nothing, max 50
 InventoryService.SellComponents(player, { uid }): (ok, { Credits, Count } | err)     -- all or nothing, max 50
 InventoryService.OnChanged(fn(player, { Added, Removed }))   -- upgrades arrive as Added with the same Uid
+InventoryService.SetBonusCapacity(player, source, amount): (ok, err?)   -- live extra space (game pass); not saved, 0 ends it
 -- errors: not_loaded, not_owned, locked, equipped, full, bad_definition, bad_rarity, bad_mutation, bad_condition,
 --         sold_out, unavailable, paid_item, same_player, max_level, insufficient, invalid, bad_request
 
@@ -272,6 +273,9 @@ LoadoutService.IsComplete(player, index?) / IsEquipped(player, uid) / MaxLoadout
 LoadoutService.Equip(player, index, uid) / Unequip(player, index, category) / SetActive(player, index) / CreateLoadout(player)
 LoadoutService.DeleteLoadout(player, index): (ok, err?)       -- later presets move down one place
 LoadoutService.OnLoadoutDeleted(fn(player, deletedIndex))     -- re-key anything stored by loadout index
+LoadoutService.SetBonusLoadouts(player, source, amount): (ok, err?)   -- live extra slots (game pass); not saved, 0 ends it
+-- Bonuses: each source sets its own whole amount; all sources add up, capped by Config.Inventory.MaxBonus
+-- (Capacity 2000, Loadouts 2). Losing one never removes parts or presets. Errors: bad_kind, bad_source, bad_amount.
 -- errors: not_loaded, bad_index, not_owned, invalid_component, bad_category, max_loadouts, last_loadout
 ```
 
@@ -356,7 +360,7 @@ CoreClient.UpgradeComponent(uid) / SalvageComponents({ uid }) / SellComponents({
 CoreClient.DataChanged: Signal(area, snapshot)   CoreClient.InventoryChanged: Signal(delta)   CoreClient.ModifiersChanged: Signal(active)
 ```
 
-`ProfileView` = `{ Currencies, Components, QuarantinedCount, Loadouts, Collection, Boosts, Settings, Stats, Upgrades, Rng, MaxLoadouts, Capacity, Luck, EventModifiers, Click = { Interval, JitterTolerance, AutoClick = { IntervalSeconds, MaxSessionSeconds }? } }`.
+`ProfileView` = `{ Currencies, Components, QuarantinedCount, Loadouts, Collection, Boosts, Settings, Stats, Upgrades, Rng, MaxLoadouts, Capacity, Luck, EventModifiers, Click = { Interval, JitterTolerance, AutoClick = { IntervalSeconds, MaxSessionSeconds }? } }`. `MaxLoadouts` and `Capacity` stay current: when upgrades or live bonuses change them, the server sends `Core_DataChanged("Limits", { MaxLoadouts, Capacity })` and `CoreClient` updates the profile.
 
 ## 10. Starting gameplay for a player
 
@@ -548,7 +552,8 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
   - If the outcome can't be written either way, both players are kicked without saving, and their next load settles it.
   - Crash tests: `tests/Cases/PlayerDataJoint_Test.luau` kills the server after the first write, before the commit and after the commit.
 - **Traded parts: no first-find rewards.** A part with `Source = "Trade"` adds no `Collection` entry and pays no discovery Credits (`"Trade"` is also in `NoRewardSources`). It still counts in `Stats.ComponentsObtained`. Person 4 may drop the 24 h hold if it was only there for this.
-- **Still open:** extra loadouts and inventory space from a game pass, luck for a single machine, and rerolling or refining parts. Not built yet.
+- **Extra loadouts and inventory space: built (v1.1).** `LoadoutService.SetBonusLoadouts(player, source, amount)` and `InventoryService.SetBonusCapacity(player, source, amount)` (section 7.1 list above). Call them with your pass key as the source while Roblox says the player owns the pass, and with 0 when it doesn't; Core forgets them when the player leaves. Totals are capped by `Config.Inventory.MaxBonus` (2 presets, 2000 parts). `Config.Inventory.MaxLoadouts` rose from 8 to 10 so 3 base + 4 upgrades + 2 bonus fits.
+- **Still open:** luck for a single machine, and rerolling or refining parts. Not built yet.
 
 ### 15.6 Answers
 
@@ -574,3 +579,4 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
 | 0.9 + economy | 2026-12-18 | Person 4 adds section 15 (economy API, remotes, requests for `SaveNow`, `SaveTogether` and `StartTournamentMatch`). No schema change. Version number left for Person 1 to bump on merge. |
 | 0.8 + combat | 2026-12-18 | Person 2: deleted presets re-key `Robots`; tutorial fight (`Combat_StartTutorial`); battle feed (`Combat_FeedStarted`, `Combat_FeedFinished`, `Combat_GetFeed`, `Shared.Combat.BattleFeed`); rings (`CombatRing` tag, `RingId`). Section 14. Version number left for Person 1. |
 | 1.0 | 2026-12-20 | Takes in "0.9 + economy" and "0.8 + combat". Answers 15.5: `PlayerDataService.SaveNow` and `SaveTogether` (crash-safe joint save, new `PlayerDataTx` store, saved records may carry `Pending` until their next save); traded parts add no collection entry and pay no discovery Credits. No schema change. |
+| 1.1 | 2026-12-20 | Live limit bonuses for game passes: `InventoryService.SetBonusCapacity`, `LoadoutService.SetBonusLoadouts`, `Config.Inventory.MaxBonus`; `MaxLoadouts` hard cap 8 → 10. `Core_DataChanged("Limits", …)` keeps the client's `MaxLoadouts` / `Capacity` current. No schema change. |

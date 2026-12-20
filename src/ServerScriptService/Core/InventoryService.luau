@@ -11,7 +11,12 @@
 	  InventoryService.GetComponent(player, uid) -> ComponentInstance?           (read-only)
 	  InventoryService.Owns(player, uid) -> boolean
 	  InventoryService.Count(player) -> number
-	  InventoryService.Capacity(player) -> number
+	  InventoryService.Capacity(player) -> number   (base + upgrades + live bonus)
+	  InventoryService.SetBonusCapacity(player, source, amount) -> (ok, err?)
+	      Live extra space from one source, e.g. SetBonusCapacity(p, "Pass:Storage", 500). Not saved: set it
+	      while the benefit applies and 0 when it ends. All sources together are capped by
+	      Config.Inventory.MaxBonus.Capacity. Losing it never removes parts; the player just can't add more.
+	      Errors: "bad_kind", "bad_source", "bad_amount".
 	  InventoryService.GrantSpecific(player, definitionId, rarity, source, opts?) -> (ComponentInstance?, isNewOrErr, discoveryReward?)
 	      For rewards/events (Person 4, Person 3): a specific definition at a specific rarity.
 	      opts = { SourceId: string?, Mutation: string?, Condition: number? }. YIELDS if the item is serialized.
@@ -58,6 +63,7 @@ export type Deps = {
 	factory: any,
 	serials: any,
 	currency: any, -- CurrencyService instance: discovery rewards, upgrades, salvage, sell
+	bonuses: any?, -- LimitBonuses: live extra capacity (game passes)
 	isEquipped: (player: any, uid: string) -> boolean,
 	now: () -> number,
 	log: (string) -> (),
@@ -115,7 +121,13 @@ end
 
 function Class.Capacity(self: any, player: any): number
 	local upgrades = self._deps.data:_peek(player, "Upgrades")
-	return InventoryConfig.BaseCapacity + CoreUpgrades.level(upgrades, "InventorySpace") * CoreUpgrades.InventorySpace.PerLevel
+	local bonus = if self._deps.bonuses then self._deps.bonuses:Get(player, "Capacity") else 0
+	return InventoryConfig.BaseCapacity + CoreUpgrades.level(upgrades, "InventorySpace") * CoreUpgrades.InventorySpace.PerLevel + bonus
+end
+
+-- Live extra space from `source` (e.g. a game pass). Not saved; set 0 when it ends. See LimitBonuses.
+function Class.SetBonusCapacity(self: any, player: any, source: string, amount: number): (boolean, string?)
+	return self._deps.bonuses:Set(player, "Capacity", source, amount)
 end
 
 function Class.HasSpace(self: any, player: any, count: number?): boolean
@@ -491,6 +503,9 @@ function InventoryService.Count(player: Player)
 end
 function InventoryService.Capacity(player: Player)
 	return shared():Capacity(player)
+end
+function InventoryService.SetBonusCapacity(player: Player, source: string, amount: number)
+	return shared():SetBonusCapacity(player, source, amount)
 end
 function InventoryService.GrantSpecific(player: Player, definitionId: string, rarity: string, source: string, opts: any?)
 	return shared():GrantSpecific(player, definitionId, rarity, source, opts)

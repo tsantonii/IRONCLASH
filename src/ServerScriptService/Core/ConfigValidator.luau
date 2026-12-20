@@ -31,6 +31,8 @@ function ConfigValidator.defaults()
 		Click = require(Config.Click),
 		PartEconomy = require(Config.PartEconomy),
 		Luck = require(Config.Luck),
+		Inventory = require(Config.Inventory),
+		CoreUpgrades = require(Config.CoreUpgrades),
 	}
 end
 
@@ -337,6 +339,23 @@ function ConfigValidator.check(configs: any?): { string }
 		end
 		if not isFinite(O.MinSeconds) or O.MinSeconds < 0 or not isFinite(O.MaxSeconds) or O.MaxSeconds < O.MinSeconds then
 			fail("Click.AutoScavenge.Offline: need 0 <= MinSeconds <= MaxSeconds")
+		end
+	end
+
+	-- Limits: live bonuses (game passes) must fit under the hard cap with every upgrade bought,
+	-- or a pass would promise slots the player can never get.
+	local Inv, U = c.Inventory, c.CoreUpgrades
+	if Inv and U then
+		local bonus = Inv.MaxBonus or {}
+		for _, kind in { "Capacity", "Loadouts" } do
+			local b = bonus[kind]
+			if b == nil or not isFinite(b) or b < 0 or b ~= math.floor(b) then
+				fail(`Inventory.MaxBonus.{kind} must be a whole number >= 0`)
+			end
+		end
+		local slots = U.LoadoutSlots
+		if isFinite(bonus.Loadouts) and slots and Inv.BaseLoadouts + slots.MaxLevel * slots.PerLevel + bonus.Loadouts > Inv.MaxLoadouts then
+			fail("Inventory: BaseLoadouts + all LoadoutSlots upgrades + MaxBonus.Loadouts is over MaxLoadouts")
 		end
 	end
 

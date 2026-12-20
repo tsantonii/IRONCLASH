@@ -107,7 +107,7 @@ Every `Id` in `Config.Store` is 0, so nothing is shown. To open it:
 
 Selling Cores makes the Core Vault a paid random item. Core already treats it as one and shows its exact odds.
 
-Not built, because they need changes in Core or Combat: Extra Loadouts, Premium Storage, and reroll or refinement tokens (contracts 15.5). No pass raises robot stats.
+Not built yet: Extra Loadouts and Premium Storage (Core's hooks now exist: `LoadoutService.SetBonusLoadouts` and `InventoryService.SetBonusCapacity`, contracts 15.5, so only the pass entries and StoreService wiring are left), and reroll or refinement tokens (still need Core). No pass raises robot stats.
 
 ## 9. Seasons
 
