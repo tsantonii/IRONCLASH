@@ -4,6 +4,8 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-20 · `core-systems` · Game-pass hooks for more space (Person 4's request, contracts 15.5): `InventoryService.SetBonusCapacity` and `LoadoutService.SetBonusLoadouts` add live, unsaved extra parts space and robot presets on top of upgrades (capped by `Config.Inventory.MaxBonus`; losing one never removes anything). Preset hard cap 8 → 10. The client's preset and space limits now update live after upgrades too. SHARED_CONTRACTS v1.1. 531 tests passing in Studio.
+
 - 2026-12-20 · `core-systems` · Saves for purchases and trades (Person 4's requests, contracts 15.5):
   - `PlayerDataService.SaveNow(player)`: saves now, true only once stored.
   - `PlayerDataService.SaveTogether(a, b, apply)`: changes two players and stores both or neither, safe against a server crash at any point (new `PlayerDataTx` store). A failed joint save undoes only what the trade changed and updates the client's inventory.

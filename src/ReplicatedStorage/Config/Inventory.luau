@@ -11,8 +11,15 @@ Inventory.BaseCapacity = 500
 
 -- Saved loadouts before upgrades (CoreUpgrades.LoadoutSlots adds more).
 Inventory.BaseLoadouts = 3
--- Absolute maximum saved loadouts, whatever upgrades say.
-Inventory.MaxLoadouts = 8
+-- Absolute maximum saved loadouts, whatever upgrades and bonuses say.
+Inventory.MaxLoadouts = 10
+
+-- Largest live bonus (all sources together, e.g. game passes) on top of upgrades. Not saved.
+-- Loadouts: 3 base + 4 upgrade levels + 2 = 9, still under MaxLoadouts.
+Inventory.MaxBonus = {
+	Capacity = 2000,
+	Loadouts = 2,
+}
 
 -- Timed boosts
 Inventory.MaxBoostSeconds = 24 * 60 * 60 -- a stacked boost can't run longer than this

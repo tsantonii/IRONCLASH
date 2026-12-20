@@ -172,7 +172,15 @@ function CoreClient.Start()
 	end)
 	;(Net.client("Core_DataChanged") :: any).OnClientEvent:Connect(function(area, snapshot)
 		if profile then
-			profile[area] = snapshot
+			if area == "Limits" then
+				-- Not a saved area: updates the profile's MaxLoadouts and Capacity (upgrades, game passes).
+				if type(snapshot) == "table" then
+					profile.MaxLoadouts = snapshot.MaxLoadouts
+					profile.Capacity = snapshot.Capacity
+				end
+			else
+				profile[area] = snapshot
+			end
 		end
 		CoreClient.DataChanged:Fire(area, snapshot)
 	end)

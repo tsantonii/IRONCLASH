@@ -18,6 +18,7 @@ local Config = ReplicatedStorage.Config
 local PlayerDataService = require(script.Parent.PlayerDataService)
 local Schema = require(script.Parent.PlayerDataService.Schema)
 local SuspicionLog = require(script.Parent.SuspicionLog)
+local LimitBonuses = require(script.Parent.LimitBonuses)
 local RemoteGuard = require(script.Parent.RemoteGuard)
 local EventModifierService = require(script.Parent.EventModifierService)
 local BoostService = require(script.Parent.BoostService)
@@ -90,12 +91,14 @@ function CoreRoot.build(deps: BuildDeps)
 	s.factory = ComponentFactory.new({ rng = deps.rng, uid = deps.uid, now = deps.now })
 	s.serials = SerialService.new({ store = deps.serialStore, wait = deps.wait, log = deps.log, attempts = 3 })
 	s.policy = PaidRandomPolicy.new({ getPolicy = deps.getPolicy, log = deps.log })
-	s.loadouts = LoadoutService.new({ data = deps.data, inventory = nil :: any })
+	s.bonuses = LimitBonuses.new()
+	s.loadouts = LoadoutService.new({ data = deps.data, inventory = nil :: any, bonuses = s.bonuses })
 	s.inventory = InventoryService.new({
 		data = deps.data,
 		factory = s.factory,
 		serials = s.serials,
 		currency = s.currency,
+		bonuses = s.bonuses,
 		isEquipped = function(player, uid)
 			return s.loadouts:IsEquipped(player, uid)
 		end,
@@ -268,6 +271,7 @@ function CoreRoot.start()
 		s.auto:Forget(player)
 		s.suspicion:Forget(player)
 		s.policy:Forget(player)
+		s.bonuses:Forget(player)
 	end)
 
 	local clickConfig = require(Config.Click)
