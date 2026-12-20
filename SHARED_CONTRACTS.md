@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v1.2.** Sections marked **Implemented** are built and covered by tests in `tests/` (537 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v1.3.** Sections marked **Implemented** are built and covered by tests in `tests/` (537 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -556,12 +556,66 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
 - **Traded parts: no first-find rewards.** A part with `Source = "Trade"` adds no `Collection` entry and pays no discovery Credits (`"Trade"` is also in `NoRewardSources`). It still counts in `Stats.ComponentsObtained`. Person 4 may drop the 24 h hold if it was only there for this.
 - **Extra loadouts and inventory space: built (v1.1).** `LoadoutService.SetBonusLoadouts(player, source, amount)` and `InventoryService.SetBonusCapacity(player, source, amount)` (section 7.1 list above). Call them with your pass key as the source while Roblox says the player owns the pass, and with 0 when it doesn't; Core forgets them when the player leaves. Totals are capped by `Config.Inventory.MaxBonus` (2 presets, 2000 parts). `Config.Inventory.MaxLoadouts` rose from 8 to 10 so 3 base + 4 upgrades + 2 bonus fits.
 - **Luck for a single machine: built (v1.2).** Give a boost or event modifier a `Pool`, or return a bonus from your source only when its third argument is that pool (section 8, "One-machine luck"). E.g. a "Foundry Luck" product: `Rewards` → `BoostService.AddTimed(player, "ShopFoundryLuck", "Luck", 1, 1800, "Store", { Pool = "Foundry" })`. It still changes random odds, so it is a paid random item like Luck Boost.
-- **Still open:** rerolling or refining parts. Needs rules agreed first (cost, which parts, limits).
+- **Still open:** rerolling or refining parts. Proposed in 15.7; built once Person 4 agrees the rules.
 
 ### 15.6 Answers
 
 - **12.2:** yes, `Cores` will be sold for Robux, so `CoreVault` stays a paid random item.
 - **Machines now have unlocks:** Foundry after 5 machines, Core Vault after PvE level 10 (`Config.MachineProgression`). A pool missing from that file is locked.
+
+### 15.7 Rerolling and refining parts *(Proposed by Person 1, needs Person 4's answers)*
+
+Two ways to improve a part you already own, as asked in 15.5. Core would build and own both (stats are Core's). Person 4 decides prices, where the currency comes from, and whether to offer them at all. Numbers below are starting points; every one lives in `Config.PartEconomy` and can change without code.
+
+**Ground rules (proposed as fixed):**
+
+1. **Nothing beyond a perfect roll.** Rerolling and refining only move a stat within the range a lucky machine roll can already give. A free player can get the same part by opening machines, so PvP stays fair (ECONOMY.md: "No pass raises robot stats").
+2. **Never paid for with Robux, directly or through Cores.** Cores are sold for Robux (15.6), and rerolling is random, so paying with Cores would make it a paid random item (region checks, unlisted products, shown odds). Paying with Credits and Scrap, which are only earned in play, avoids that. No developer product or pass may sell rerolls, refines or their currency.
+3. **What never changes:** `Uid`, `DefinitionId`, `Rarity`, `Mutation`, `Variant`, `Serial`, `Condition`, `Level`, `Source`, `PaidRandom`, `Visual`. Only the stat rolls move. Condition stays the part's wear, not something you can buy back.
+4. **No profit loop.** Core's `ConfigValidator` refuses prices where a refine costs less than the salvage or sell value it adds, so refining then selling can never make money.
+5. **Locked parts are refused** (a lock means "don't touch"). Equipped parts are allowed, like upgrades; Person 2 to confirm battles read stats when a match starts.
+
+**Reroll** (random, keep the better one):
+
+```lua
+InventoryService.RerollComponent(player, uid): (ok, { Old: ComponentInstance, New: ComponentInstance } | err)
+InventoryService.ResolveReroll(player, uid, keep: "New" | "Old"): (ok, ComponentInstance | err)
+-- errors: not_loaded, not_owned, locked, pending (a reroll already waits for an answer),
+--         no_pending, max_rerolls, insufficient, bad_request
+```
+
+- Rolls every stat's quality again, exactly as a machine does (uniform 0–1 per stat), and shows the result next to the old one. The cost is paid when rolling. The player then keeps either version; nothing else is possible in between.
+- An unanswered reroll is kept in memory only. If the player leaves or the server stops, the old version stays. So a reroll can never lose a part, and leaving can't be used to dodge the cost.
+- The odds are simple and shown before paying: "each stat is rolled again anywhere in its range, every value equally likely".
+- Cost: Credits, rising with each reroll of the same part. Proposed: `round(RerollBase × rarity factor × RerollGrowth ^ Rerolls)` with `RerollBase = 40` and `RerollGrowth = 1.5`, the same rarity factors as upgrades. `MaxRerolls` per part = 10.
+
+**Refine** (no luck, one stat at a time):
+
+```lua
+InventoryService.RefineComponent(player, uid, stat): (ok, ComponentInstance | err)
+-- errors: not_loaded, not_owned, locked, bad_stat, max_refines, perfect (stat already at the top), insufficient
+```
+
+- Raises one stat's quality by `RefineStep = 0.1` (a tenth of its range), up to 1.0, the perfect roll.
+- Cost: Credits plus Scrap, rising with each refine of the same part. Proposed: `round(RefineBase × rarity factor × RefineGrowth ^ Refines)` Credits with `RefineBase = 60` and `RefineGrowth = 1.6`, plus `RefineScrap = 500 × rarity factor`. `MaxRefines` per part = 5, so refining alone can't max a weak part.
+
+**Data changes (schema v4, migrates on load):**
+
+- Parts gain `StatQuality = { [StatId]: 0..1 }`, `Rerolls = 0` and `Refines = 0`. Today only the average `Quality` is saved, so refine has nothing per stat to raise.
+- Old parts get `StatQuality` worked back from `RolledStats`. This is exact enough, because the roll is a straight line between Min and Max. Every stat stays the same on load.
+- `RolledStats` stops being "never changes": reroll and refine rewrite it with the same formula (section 2.3), then `Stats` follows the part's `Level` as now. `Quality` stays the average of `StatQuality`, so salvage and sell values follow.
+
+**Remotes and client:** `Core_RerollComponent(uid)`, `Core_ResolveReroll(uid, keep)` and `Core_RefineComponent(uid, stat)`, rate-limited like upgrades. `CoreClient` gets the matching calls, and the reroll prices come from `Shared.PartMath` so the screen shows them before paying. Screens are Person 3's.
+
+**Questions for Person 4:**
+
+1. Credits and Scrap as above, or a separate earned currency (e.g. "Tune-Up Kits" from milestones and the season shop)? A separate one is easier to balance, but it's one more thing to show.
+2. Are the starting prices and limits roughly right for your economy (Credits from battles vs. upgrade costs)?
+3. Reroll with "keep old or new" (proposed), or always replace (cheaper, but harsher)?
+4. Should reroll and refine unlock with progression (e.g. after a milestone), through `MachineService.SetUnlockCheck`-style hooks?
+5. Anything you want left out of the first version?
+
+When the answers are in, Core builds it with tests, raises the schema to v4 and marks this section **Implemented**.
 
 ---
 
@@ -584,3 +638,4 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
 | 1.0 | 2026-12-20 | Takes in "0.9 + economy" and "0.8 + combat". Answers 15.5: `PlayerDataService.SaveNow` and `SaveTogether` (crash-safe joint save, new `PlayerDataTx` store, saved records may carry `Pending` until their next save); traded parts add no collection entry and pay no discovery Credits. No schema change. |
 | 1.1 | 2026-12-20 | Live limit bonuses for game passes: `InventoryService.SetBonusCapacity`, `LoadoutService.SetBonusLoadouts`, `Config.Inventory.MaxBonus`; `MaxLoadouts` hard cap 8 → 10. `Core_DataChanged("Limits", …)` keeps the client's `MaxLoadouts` / `Capacity` current. No schema change. |
 | 1.2 | 2026-12-20 | One-machine luck: boosts (`AddTimed` opts `{ Pool }`) and event modifiers (`Pool`) for one `Config.LootPools` id; `poolId` argument on `GetLuck`, `GetMutationChanceMultiplier`, `Aggregate`, and as the third argument to sources. Machine opens and odds use the machine's luck. Saved boosts may carry `Pool`. No schema version change. |
+| 1.3 | 2026-12-20 | Section 15.7 *proposed*: rerolling and refining parts (rules, API, schema v4 plan, questions for Person 4). Nothing built yet. |
