@@ -16,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = ReplicatedStorage.Config
 
 local PlayerDataService = require(script.Parent.PlayerDataService)
+local Schema = require(script.Parent.PlayerDataService.Schema)
 local SuspicionLog = require(script.Parent.SuspicionLog)
 local RemoteGuard = require(script.Parent.RemoteGuard)
 local EventModifierService = require(script.Parent.EventModifierService)
@@ -142,6 +143,30 @@ function CoreRoot.build(deps: BuildDeps)
 		now = deps.now,
 		log = deps.log,
 	})
+
+	-- A failed joint save (SaveTogether) put an inventory back: send the client the difference.
+	if deps.data.Restored then
+		deps.data.Restored:Connect(function(player, area, before, after)
+			if area ~= "Inventory" or type(before) ~= "table" or type(after) ~= "table" then
+				return
+			end
+			local oldParts, newParts = before.Components or {}, after.Components or {}
+			local added, removed = {}, {}
+			for uid, component in newParts do
+				if oldParts[uid] == nil then
+					table.insert(added, Schema.frozenCopy(component))
+				end
+			end
+			for uid in oldParts do
+				if newParts[uid] == nil then
+					table.insert(removed, uid)
+				end
+			end
+			if #added > 0 or #removed > 0 then
+				s.inventory.Changed:Fire(player, { Added = added, Removed = removed })
+			end
+		end)
+	end
 
 	-- Validate and repair each player's data as it loads, then pay offline earnings.
 	deps.data.Loaded:Connect(function(player)

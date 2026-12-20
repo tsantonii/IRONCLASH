@@ -119,8 +119,9 @@ PartEconomy.Discovery = {
 		Secret = 15000,
 		Exclusive = 10000,
 	},
-	-- Sources that never pay a discovery reward (support grants and tests).
-	NoRewardSources = { Admin = true, Test = true },
+	-- Sources that never pay a discovery reward (support grants and tests). Trade is listed for clarity:
+	-- InventoryService skips the collection entirely for traded parts, so they never pay anyway.
+	NoRewardSources = { Admin = true, Test = true, Trade = true },
 }
 
 return PartEconomy

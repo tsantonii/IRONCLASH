@@ -83,15 +83,15 @@ Weekly (resets Monday 00:00 UTC, prizes 15 minutes later or on the next visit), 
 
 ## 7. Trading: built, switched off
 
-`Config.Trading.Enabled = false`, and the service refuses to run until Core offers `SaveTogether`. Each player's data is saved separately, so a crash between two saves could copy or destroy a part. No code outside Core can close that gap.
+`Config.Trading.Enabled = false`. Core now offers `SaveTogether` (contracts 15.5), so the only thing keeping trading closed is this switch and the checks below.
 
 Before switching it on:
 
-- [ ] Core has `PlayerDataService.SaveTogether` with its own crash tests (kill the server between the two writes).
+- [x] Core has `PlayerDataService.SaveTogether` with its own crash tests (`PlayerDataJoint_Test`: server killed after the first write, before the commit and after it).
 - [ ] All `EconomyTrading` tests pass.
 - [ ] Two accounts on a published test place: trade, cancel, leave during the countdown, full inventory, server shutdown during the countdown. Count every part before and after.
 - [ ] Both accounts rejoin on another server and still have exactly the right parts.
-- [ ] Person 1 decides whether a traded part should still pay discovery Credits and count in the collection. It does today, so passing parts between accounts earns a little.
+- [x] Person 1 decided: a traded part adds no collection entry and pays no discovery Credits.
 - [ ] The trade screen shows the one-sided warning, the full part details and the countdown.
 
 No price estimates are shown, because there is no real trade data to base them on.
@@ -100,7 +100,7 @@ No price estimates are shown, because there is no real trade data to base them o
 
 Every `Id` in `Config.Store` is 0, so nothing is shown. To open it:
 
-1. Core adds `SaveNow`. Until then developer products stay hidden (game passes work without it).
+1. ~~Core adds `SaveNow`.~~ Done: developer products can now be shown once they have ids. In Studio without API access `SaveNow` is always false, so test purchases there are never confirmed to Roblox.
 2. The project owner creates the passes and products, sets prices and pastes the ids.
 3. Keep **2x Luck** and **Luck Boost** unlisted on the dashboard: they change random odds, and the server hides them from players whose region restricts paid random items.
 4. Buy each one with a test account. Check the benefit, rejoin, and check it wasn't paid twice.

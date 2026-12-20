@@ -26,6 +26,16 @@
 
 	  PlayerDataService.IsLoaded(player): boolean
 
+	  PlayerDataService.SaveNow(player): boolean
+	      Saves now and yields until done. True only once the data is known to be stored (false in
+	      memory-only mode). For Robux purchases: say "granted" to Roblox only after true.
+
+	  PlayerDataService.SaveTogether(a, b, apply): (ok, err?)
+	      For trades. Runs apply() (must not yield; returns true, or false and a reason having changed
+	      nothing), then stores both players with the change, or puts both back as they were. Survives a
+	      server crash at any point: the next load finishes or undoes it the same way for both
+	      (transaction store "PlayerDataTx"). See Service.SaveTogether for how.
+
 	  PlayerDataService.OnLoaded(fn(player)) / OnChanged(fn(player, area)): Connection
 	      Fired after a player's data loads / after every successful Update.
 
@@ -55,6 +65,7 @@ type PlayerLike = any
 
 export type Deps = {
 	store: any?, -- a DataStore (or test stub) with UpdateAsync; nil = memory-only mode
+	txStore: any?, -- where SaveTogether records each joint save's outcome; nil = SaveTogether unavailable
 	sessionId: string,
 	now: () -> number,
 	wait: (seconds: number) -> (),
@@ -78,6 +89,7 @@ type Profile = {
 
 local KICK_LOAD_FAILED = "IRONCLASH couldn't load your data safely. Please rejoin in a minute."
 local KICK_LOCK_LOST = "Your IRONCLASH data was opened on another server. Please rejoin."
+local KICK_SAVE_UNSURE = "IRONCLASH couldn't confirm your last save. Please rejoin; your items are safe."
 
 local Service = {}
 Service.__index = Service
@@ -97,6 +109,10 @@ local function new(deps: Deps)
 		_releasingHooks = {} :: { { fn: (PlayerLike) -> () } },
 		Loaded = Signal.new(), -- (player)
 		Changed = Signal.new(), -- (player, area)
+		-- (player, area, before, after): an area was put back by a failed SaveTogether. CoreRoot uses it
+		-- to send the inventory difference to the client.
+		Restored = Signal.new(),
+		_txCounter = 0,
 	}, Service)
 	return self
 end
@@ -168,10 +184,13 @@ function Service._load(self: any, player: PlayerLike)
 	if deps.store == nil then
 		loaded = Schema.default(deps.now())
 	else
+		-- Outcomes of unfinished joint saves (SaveTogether) found in this player's record: [txId] = decision.
+		local resolved: { [string]: string } = {}
 		for attempt = 1, deps.loadAttempts do
 			local outcome = "error"
 			local reason: string? = nil
 			local result: PlayerData? = nil
+			local pendingId: string? = nil
 
 			local ok, callErr = pcall(function()
 				deps.store:UpdateAsync(key, function(old: any)
@@ -185,11 +204,25 @@ function Service._load(self: any, player: PlayerLike)
 						return nil
 					end
 
+					-- A joint save that didn't finish (server crashed): keep the new data if it was committed,
+					-- otherwise go back to the data from before it. Never both, never neither.
+					local source = old and old.Data
+					if old ~= nil and type(old.Pending) == "table" and type(old.Pending.Id) == "string" then
+						local decision = resolved[old.Pending.Id]
+						if decision == nil then
+							outcome, pendingId = "pending", old.Pending.Id
+							return nil
+						end
+						if decision ~= "committed" then
+							source = old.Pending.Prev
+						end
+					end
+
 					local data: PlayerData
-					if old == nil or old.Data == nil then
+					if old == nil or source == nil then
 						data = Schema.default(now)
 					else
-						local migrated, migrateErr = Schema.migrate(Schema.deepCopy(old.Data))
+						local migrated, migrateErr = Schema.migrate(Schema.deepCopy(source))
 						if not migrated then
 							outcome, reason = "invalid", migrateErr
 							return nil
@@ -207,6 +240,16 @@ function Service._load(self: any, player: PlayerLike)
 				outcome, reason = "error", tostring(callErr)
 			end
 
+			if outcome == "pending" and pendingId then
+				-- Settle the unfinished joint save once (aborting it unless it was committed), then retry now.
+				local decision = self:_decide(pendingId, "aborted", { player.UserId })
+				if decision then
+					resolved[pendingId] = decision
+					deps.log(`[PlayerDataService] {key}: settled unfinished joint save {pendingId}: {decision}`)
+					continue
+				end
+				outcome, reason = "error", "couldn't read joint save " .. pendingId
+			end
 			if outcome == "ok" then
 				loaded = result
 				break
@@ -406,6 +449,279 @@ function Service.Update(self: any, player: PlayerLike, area: string, fn: (any) -
 	self.Changed:Fire(player, area)
 end
 
+--------------------------------------------------------------------------------
+-- SaveNow / SaveTogether
+--------------------------------------------------------------------------------
+
+local function deepEqual(a: any, b: any): boolean
+	if a == b then
+		return true
+	end
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return false
+	end
+	for k, v in a do
+		if not deepEqual(v, b[k]) then
+			return false
+		end
+	end
+	for k in b do
+		if a[k] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- Saves this player's data now and waits for it. True only once it is known to be stored.
+-- False in memory-only mode (nothing is ever stored there), if not loaded, or if the save failed.
+function Service.SaveNow(self: any, player: PlayerLike): boolean
+	local profile = self._profiles[player]
+	if profile == nil or not self:IsLoaded(player) or self._deps.store == nil then
+		return false
+	end
+	return self:_save(profile, false)
+end
+
+-- Records the outcome of joint save `txId` in the transaction store, unless one is already there.
+-- Returns the outcome that stands ("committed" or "aborted"), or nil if the store couldn't be reached.
+function Service._decide(self: any, txId: string, want: string, userIds: { number }): string?
+	local deps: Deps = self._deps
+	if deps.txStore == nil then
+		return nil
+	end
+	for attempt = 1, deps.saveAttempts do
+		local decision: string? = nil
+		local ok, err = pcall(function()
+			deps.txStore:UpdateAsync("Tx_" .. txId, function(old: any)
+				if old == "committed" or old == "aborted" then
+					decision = old
+					return nil
+				end
+				decision = want
+				return want, userIds
+			end)
+		end)
+		if ok and decision then
+			return decision
+		end
+		deps.log(`[PlayerDataService] joint save {txId}: recording "{want}" failed (attempt {attempt}): {tostring(err)}`)
+		if attempt < deps.saveAttempts then
+			deps.wait(deps.saveRetryDelay)
+		end
+	end
+	return nil
+end
+
+-- Undoes what changed from `pre` to `post`, keeping anything else changed since (`current`).
+-- Numbers changed both ways keep the other change: current - (post - pre).
+local function revert(current: any, pre: any, post: any): any
+	if deepEqual(pre, post) then
+		return current
+	end
+	if type(pre) == "number" and type(post) == "number" and type(current) == "number" then
+		return current - (post - pre)
+	end
+	if type(pre) == "table" and type(post) == "table" and type(current) == "table" then
+		for k in post do
+			current[k] = revert(current[k], pre[k], post[k])
+		end
+		for k in pre do
+			if post[k] == nil then
+				current[k] = revert(current[k], pre[k], nil)
+			end
+		end
+		return current
+	end
+	return Schema.deepCopy(pre)
+end
+
+-- Undoes apply()'s changes (pre -> post) in each area, telling listeners (the client view follows).
+function Service._restoreChanged(self: any, profile: Profile, pre: PlayerData, post: PlayerData)
+	for area, value in pre do
+		if not deepEqual(post[area], value) then
+			local before = profile.data[area]
+			profile.data[area] = revert(Schema.deepCopy(before), value, post[area])
+			self.Changed:Fire(profile.player, area)
+			self.Restored:Fire(profile.player, area, before, profile.data[area])
+		end
+	end
+end
+
+-- Writes one player's new data together with the data from before the joint save. "ok" | "lost" | "error".
+function Service._prepare(self: any, profile: Profile, pre: PlayerData, txId: string, otherUserId: number): string
+	local deps: Deps = self._deps
+	local snapshot = Schema.deepCopy(profile.data)
+	for attempt = 1, deps.saveAttempts do
+		local lost = false
+		local ok, err = pcall(function()
+			deps.store:UpdateAsync(profile.key, function(old: any)
+				if type(old) ~= "table" or not SessionLock.stillOwns(old.Session, deps.sessionId) then
+					lost = true
+					return nil
+				end
+				lost = false
+				return {
+					Data = snapshot,
+					Session = SessionLock.new(deps.sessionId, deps.now()),
+					Pending = { Id = txId, Prev = pre, With = otherUserId },
+				},
+					{ profile.player.UserId }
+			end)
+		end)
+		if ok then
+			return if lost then "lost" else "ok"
+		end
+		deps.log(`[PlayerDataService] {profile.key}: joint save {txId} write failed (attempt {attempt}): {tostring(err)}`)
+		if attempt < deps.saveAttempts then
+			deps.wait(deps.saveRetryDelay)
+		end
+	end
+	return "error"
+end
+
+--[[
+	Changes two players' data together and stores both, or neither. For trades.
+
+	apply() makes the changes through the normal services (it must not yield) and returns true, or
+	false and a reason having changed nothing. Returns (true) once both players are stored with the
+	change, or (false, reason) with both players' data as before ("not_loaded", "same_player",
+	"apply_yielded", "unavailable", "save_failed", or apply's reason).
+
+	How it survives a crash: each player's record is first written with the new data AND the data
+	from before (Pending). Then one key in the transaction store is set to "committed": that single
+	write is the moment the change happens. A server that later loads a record with Pending looks the
+	key up; if it isn't "committed", it marks it "aborted" and loads the data from before. Either way
+	both players end up on the same side. Pending is cleared by the next normal save.
+]]
+function Service.SaveTogether(self: any, a: PlayerLike, b: PlayerLike, apply: () -> (boolean, string?)): (boolean, string?)
+	local deps: Deps = self._deps
+	if a == b then
+		return false, "same_player"
+	end
+	local function usable(player: PlayerLike): Profile?
+		local profile = self._profiles[player]
+		if profile == nil or not self:IsLoaded(player) or profile.lockLost or profile.releasing then
+			return nil
+		end
+		return profile
+	end
+	local pa, pb = usable(a), usable(b)
+	if pa == nil or pb == nil then
+		return false, "not_loaded"
+	end
+	-- Hold both saves (autosave, SaveNow) until this is settled. Taken together, without a yield in between.
+	while pa.saving or pb.saving do
+		deps.wait(0.05)
+	end
+	if usable(a) ~= pa or usable(b) ~= pb then
+		return false, "not_loaded"
+	end
+	pa.saving, pb.saving = true, true
+	local function unlock()
+		pa.saving, pb.saving = false, false
+	end
+
+	local preA, preB = Schema.deepCopy(pa.data), Schema.deepCopy(pb.data)
+	local postA, postB = preA, preB
+	-- Undo only what apply() changed, so anything else that happens while the stores are written is kept.
+	local function undo()
+		self:_restoreChanged(pa, preA, postA)
+		self:_restoreChanged(pb, preB, postB)
+	end
+	local function measure()
+		postA, postB = Schema.deepCopy(pa.data), Schema.deepCopy(pb.data)
+	end
+
+	local thread = coroutine.create(apply)
+	local ran, applied, why = coroutine.resume(thread)
+	measure()
+	if coroutine.status(thread) ~= "dead" then
+		pcall(task.cancel, thread)
+		undo()
+		unlock()
+		deps.log("[PlayerDataService] SaveTogether: apply yielded; nothing changed")
+		return false, "apply_yielded"
+	end
+	if not ran or applied ~= true then
+		undo()
+		unlock()
+		if not ran then
+			deps.log(`[PlayerDataService] SaveTogether: apply errored: {tostring(applied)}`)
+			return false, "failed"
+		end
+		return false, if type(why) == "string" then why else "failed"
+	end
+
+	if deps.store == nil then
+		-- Memory-only mode: nothing is stored, so there is nothing to keep in step.
+		unlock()
+		return true, nil
+	end
+	if deps.txStore == nil then
+		undo()
+		unlock()
+		return false, "unavailable"
+	end
+
+	self._txCounter += 1
+	local txId = `{deps.sessionId}-{self._txCounter}`
+	local userIds = { pa.player.UserId, pb.player.UserId }
+	local stepA = self:_prepare(pa, preA, txId, pb.player.UserId)
+	local stepB = if stepA == "ok" then self:_prepare(pb, preB, txId, pa.player.UserId) else "skipped"
+
+	local decision: string? = nil
+	if stepA == "ok" and stepB == "ok" then
+		decision = self:_decide(txId, "committed", userIds)
+	end
+	if decision == nil then
+		decision = self:_decide(txId, "aborted", userIds)
+	end
+	if decision == nil and stepA ~= "ok" then
+		-- Nothing was prepared for A, and B was never written: aborting is safe without a record.
+		decision = "aborted"
+	end
+
+	if decision == "committed" then
+		unlock()
+		-- Clear Pending. If this fails, the next save (or a load elsewhere) settles it as committed.
+		self:_save(pa, false)
+		self:_save(pb, false)
+		return true, nil
+	end
+
+	if decision == "aborted" then
+		undo()
+		for _, pair in { { pa, stepA }, { pb, stepB } } do
+			local profile = pair[1]
+			if pair[2] == "lost" then
+				profile.lockLost = true
+				deps.log(`[PlayerDataService] {profile.key}: session lock lost during joint save {txId}`)
+				if not self._left[profile.player] then
+					profile.player:Kick(KICK_LOCK_LOST)
+				end
+			end
+		end
+		unlock()
+		-- Store the data from before (clears Pending). Kicks anyone whose lock was lost.
+		self:_save(pa, false)
+		self:_save(pb, false)
+		return false, "save_failed"
+	end
+
+	-- The outcome couldn't be recorded either way. Stop both sessions WITHOUT saving: the saved records
+	-- still carry Pending, and the next load settles them the same way for both players.
+	unlock()
+	for _, profile in { pa, pb } do
+		profile.lockLost = true
+		if not self._left[profile.player] then
+			profile.player:Kick(KICK_SAVE_UNSURE)
+		end
+	end
+	deps.log(`[PlayerDataService] joint save {txId}: outcome unknown; both players stopped without saving`)
+	return false, "save_failed"
+end
+
 function Service.IsLoaded(self: any, player: PlayerLike): boolean
 	return self._profiles[player] ~= nil and self._status[player] == "loaded" and not self._left[player]
 end
@@ -483,6 +799,8 @@ PlayerDataService.AUTOSAVE_INTERVAL = 60
 
 local STORE_NAME = "PlayerData"
 local STUDIO_STORE_NAME = "PlayerData_Studio" -- Studio tests never touch live player data
+local TX_STORE_NAME = "PlayerDataTx" -- outcomes of joint saves (SaveTogether)
+local STUDIO_TX_STORE_NAME = "PlayerDataTx_Studio"
 
 -- Returns the DataStore, or nil if DataStores can't be used here (e.g. Studio without API access).
 local function resolveStore(): any?
@@ -542,7 +860,25 @@ function PlayerDataService.Start()
 		return
 	end
 	service._deps.store = resolveStore()
+	if service._deps.store ~= nil then
+		local ok, txStore = pcall(function()
+			local RunService = game:GetService("RunService")
+			return game:GetService("DataStoreService"):GetDataStore(if RunService:IsStudio() then STUDIO_TX_STORE_NAME else TX_STORE_NAME)
+		end)
+		service._deps.txStore = if ok then txStore else nil
+	end
 	service:Start(game:GetService("Players"), PlayerDataService.AUTOSAVE_INTERVAL)
+end
+
+-- Saves the player's data now (yields). True only once it is known to be stored. For Robux purchases:
+-- tell Roblox "granted" only after this returns true. Always false in memory-only mode.
+function PlayerDataService.SaveNow(player: Player): boolean
+	return getShared():SaveNow(player)
+end
+
+-- Changes two players' data together and stores both or neither (yields). For trades: see Service.SaveTogether.
+function PlayerDataService.SaveTogether(a: Player, b: Player, apply: () -> (boolean, string?)): (boolean, string?)
+	return getShared():SaveTogether(a, b, apply)
 end
 
 function PlayerDataService.WaitForData(player: Player): PlayerData?
