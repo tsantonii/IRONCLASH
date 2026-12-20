@@ -147,6 +147,16 @@ function Class._insert(self: any, player: any, component: any): (boolean, any, n
 	end)
 	local isNew, isNewRarity = false, false
 	local now = self._deps.now()
+	-- A part received in a trade was already found by someone else: it adds no collection entry and pays
+	-- no discovery Credits, so passing parts between accounts earns nothing.
+	if component.Source == "Trade" then
+		data:Update(player, "Stats", function(stats)
+			stats.ComponentsObtained = (stats.ComponentsObtained or 0) + 1
+			return stats
+		end)
+		self.Changed:Fire(player, { Added = { frozen(component) }, Removed = {} })
+		return true, false, 0
+	end
 	data:Update(player, "Collection", function(collection)
 		local entry = collection.Discovered[component.DefinitionId]
 		if entry == nil then

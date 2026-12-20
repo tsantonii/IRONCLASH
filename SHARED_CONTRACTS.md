@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v0.9.** Sections marked **Implemented** are built and covered by tests in `tests/` (382 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v1.0.** Sections marked **Implemented** are built and covered by tests in `tests/` (525 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -537,6 +537,19 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
 | Luck for a single machine | Modifier sources don't know the pool | Not offered |
 | Rerolling or refining a part | Stats are Core's | Those tokens aren't offered |
 
+**Person 1's answers (v1.0):**
+
+- **`SaveNow`: built.** `PlayerDataService.SaveNow(player): boolean` saves now and yields. It returns true only once the data is known to be stored. It returns false if the player isn't loaded, the save failed or the lock was lost, and always false in memory-only mode (Studio without API access), where nothing is ever stored. While a `SaveTogether` for that player is running, it waits for it to finish first.
+- **`SaveTogether`: built.** `PlayerDataService.SaveTogether(a, b, apply): (boolean, string?)`.
+  - `apply()` runs first. It must not yield, and it returns true, or false and a reason having changed nothing.
+  - Then both players are stored with the change, or both are put back. Only what `apply()` changed is undone: anything else that happens while the writes are out (a click, a purchase) is kept.
+  - Errors: `"same_player"`, `"not_loaded"`, `"apply_yielded"`, `"failed"` (apply errored), `"unavailable"` (no transaction store), `"save_failed"`, or apply's own reason.
+  - Crash-safe at every step. Each player's record is first written with the new data AND the data from before (`Pending`). Then one key in the `PlayerDataTx` store (`PlayerDataTx_Studio` in Studio) is set to `"committed"`; that single write is when the trade happens. A server that later loads a record carrying `Pending` looks that key up. If it isn't `"committed"`, the server marks it `"aborted"` and loads the data from before. Both players always land on the same side.
+  - If the outcome can't be written either way, both players are kicked without saving, and their next load settles it.
+  - Crash tests: `tests/Cases/PlayerDataJoint_Test.luau` kills the server after the first write, before the commit and after the commit.
+- **Traded parts: no first-find rewards.** A part with `Source = "Trade"` adds no `Collection` entry and pays no discovery Credits (`"Trade"` is also in `NoRewardSources`). It still counts in `Stats.ComponentsObtained`. Person 4 may drop the 24 h hold if it was only there for this.
+- **Still open:** extra loadouts and inventory space from a game pass, luck for a single machine, and rerolling or refining parts. Not built yet.
+
 ### 15.6 Answers
 
 - **12.2:** yes, `Cores` will be sold for Robux, so `CoreVault` stays a paid random item.
@@ -560,3 +573,4 @@ Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, a
 | 0.9 | 2026-12-18 | Daily rewards (Person 4's area, first version by Person 1): `Progression_GetDailyReward` / `Progression_ClaimDailyReward` via `Remotes.ProgressionDefinitions`; data in `Progression.DailyRewards`. No schema change. |
 | 0.9 + economy | 2026-12-18 | Person 4 adds section 15 (economy API, remotes, requests for `SaveNow`, `SaveTogether` and `StartTournamentMatch`). No schema change. Version number left for Person 1 to bump on merge. |
 | 0.8 + combat | 2026-12-18 | Person 2: deleted presets re-key `Robots`; tutorial fight (`Combat_StartTutorial`); battle feed (`Combat_FeedStarted`, `Combat_FeedFinished`, `Combat_GetFeed`, `Shared.Combat.BattleFeed`); rings (`CombatRing` tag, `RingId`). Section 14. Version number left for Person 1. |
+| 1.0 | 2026-12-20 | Takes in "0.9 + economy" and "0.8 + combat". Answers 15.5: `PlayerDataService.SaveNow` and `SaveTogether` (crash-safe joint save, new `PlayerDataTx` store, saved records may carry `Pending` until their next save); traded parts add no collection entry and pay no discovery Credits. No schema change. |
