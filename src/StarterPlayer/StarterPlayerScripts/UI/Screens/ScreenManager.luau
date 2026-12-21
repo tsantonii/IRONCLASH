@@ -137,6 +137,13 @@ function ScreenManager.Open(name: string)
 	end
 	container.Visible = true
 	titleLabel.Text = string.upper(def.Title)
+	if window.Visible then
+		-- Switching screens: the new one slides and fades in.
+		container.Position = UDim2.fromOffset(0, 14)
+		Ui.tween(container, Theme.TweenNormal, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
+	else
+		container.Position = UDim2.fromOffset(0, 0)
+	end
 
 	if not window.Visible then
 		dim.Visible = true

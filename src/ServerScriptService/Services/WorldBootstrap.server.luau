@@ -2,13 +2,15 @@
 	WorldBootstrap
 	Owner: Person 3 (World, UI and Events)
 
-	Starts the world services: weather, global events, seasons, and seasonal decorations.
+	Starts the world services: weather, global events, seasons, seasonal decorations, and the
+	movement speed check.
 ]]
 
 local WorldEventService = require(script.Parent.WorldEventService)
 local DecorationService = require(script.Parent.WorldEventService.DecorationService)
 
 WorldEventService.Start()
+require(script.Parent.MovementGuard).Start()
 
 local function applyDecor(state)
 	DecorationService.Apply(if state and state.Season then state.Season.Id else nil)

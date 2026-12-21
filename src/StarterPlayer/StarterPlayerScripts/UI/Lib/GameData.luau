@@ -28,6 +28,7 @@ local CoreClient = require(ReplicatedStorage.Shared.CoreClient)
 local Components = require(ReplicatedStorage.Config.Components)
 local LootPools = require(ReplicatedStorage.Config.LootPools)
 local Currencies = require(ReplicatedStorage.Config.Currencies)
+local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
 
 local GameData = {}
 
@@ -52,6 +53,9 @@ export type Item = {
 	EditionCap: number?,
 	Locked: boolean,
 	AcquiredAt: number,
+	Condition: number, -- 1..100 (PartMath.conditionLabel)
+	Level: number, -- upgrade level, 0..Config.PartEconomy.Upgrade.MaxLevel
+	Raw: any, -- Core's component, for PartMath prices
 }
 export type Robot = { Id: number, Name: string, Parts: { [string]: string }, Active: boolean }
 export type Machine = {
@@ -76,11 +80,15 @@ local ERRORS = {
 	max_loadouts = "No free robot slots",
 	not_owned = "You don't own that part",
 	invalid_component = "That part can't be used",
+	last_loadout = "You need at least one robot",
+	locked = "That part is locked",
+	equipped = "Take it off your robot first",
+	max_level = "Already at max level",
 }
 
 function GameData.ErrorText(err: string?, currency: string?): string
 	local template = err and ERRORS[err] or "Something went wrong"
-	local name = currency and Currencies[currency] and Currencies[currency].DisplayName or currency or ""
+	local name = currency and Currencies.Info[currency] and Currencies.Info[currency].DisplayName or currency or ""
 	return (string.format(template, name))
 end
 
@@ -130,6 +138,9 @@ local function toItem(c: any): Item?
 		EditionCap = c.EditionCap,
 		Locked = c.Locked == true,
 		AcquiredAt = c.AcquiredAt or 0,
+		Condition = if type(c.Condition) == "number" then c.Condition else 50,
+		Level = if type(c.Level) == "number" then c.Level else 0,
+		Raw = c,
 	}
 end
 GameData.ToItem = toItem
@@ -266,13 +277,43 @@ function GameData.RequestNewRobot(): (boolean, string?)
 	return reply.ok == true, reply.err
 end
 
+function GameData.RequestDeleteRobot(robotId: number): (boolean, string?)
+	local reply = CoreClient.DeleteLoadout(robotId)
+	return reply.ok == true, reply.err
+end
+
+function GameData.RequestLock(uid: string, locked: boolean): (boolean, string?)
+	local reply = CoreClient.SetLocked(uid, locked)
+	return reply.ok == true, reply.err
+end
+
+function GameData.RequestUpgrade(uid: string): (boolean, string?)
+	local reply = CoreClient.UpgradeComponent(uid)
+	return reply.ok == true, reply.err
+end
+
+-- Salvage ("Salvage") or sell ("Sell") parts, in batches the server accepts. Returns ok, total paid, err.
+function GameData.RequestRecycle(kind: string, uids: { string }): (boolean, number, string?)
+	local batch = PartEconomy.Value.MaxBatch or 50
+	local total = 0
+	for i = 1, #uids, batch do
+		local chunk = table.move(uids, i, math.min(i + batch - 1, #uids), 1, {})
+		local reply = if kind == "Sell" then CoreClient.SellComponents(chunk) else CoreClient.SalvageComponents(chunk)
+		if not reply.ok then
+			return false, total, reply.err
+		end
+		total += (if kind == "Sell" then reply.Credits else reply.Scrap) or 0
+	end
+	return true, total, nil
+end
+
 -- Yields until the server answers. On success returns the component the server ACTUALLY granted.
-function GameData.RequestOpenMachine(machineId: string): (boolean, Item?, string?, boolean?)
+function GameData.RequestOpenMachine(machineId: string): (boolean, Item?, string?, boolean?, number?)
 	local reply = CoreClient.OpenMachine(machineId)
 	if not reply.ok then
-		return false, nil, reply.err, nil
+		return false, nil, reply.err, nil, nil
 	end
-	return true, toItem(reply.Component), nil, reply.IsNewDiscovery == true
+	return true, toItem(reply.Component), nil, reply.IsNewDiscovery == true, tonumber(reply.DiscoveryReward) or 0
 end
 
 ----------------------------------------------------------------------
@@ -302,6 +343,8 @@ function GameData.Start()
 			changed:Fire("Robots")
 		elseif area == "Collection" then
 			changed:Fire("Collection")
+		elseif area == "Settings" then
+			changed:Fire("Settings")
 		end
 	end)
 	CoreClient.Start()

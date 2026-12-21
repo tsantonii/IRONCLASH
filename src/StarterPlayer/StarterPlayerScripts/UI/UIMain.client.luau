@@ -17,13 +17,19 @@ local Reveal = require(UI.Reveal)
 local ScreenManager = require(UI.Screens.ScreenManager)
 local GameData = require(UI.Lib.GameData)
 local WorldState = require(UI.Lib.WorldState)
-local WeatherPresenter = require(UI.Parent:WaitForChild("World"):WaitForChild("WeatherPresenter"))
+local WorldFolder = UI.Parent:WaitForChild("World")
+local WeatherPresenter = require(WorldFolder:WaitForChild("WeatherPresenter"))
+local FightScreens = require(WorldFolder:WaitForChild("FightScreens"))
+local Crowd = require(WorldFolder:WaitForChild("Crowd"))
+local Sprint = require(WorldFolder:WaitForChild("Sprint"))
+local Tutorial = require(UI.Tutorial)
+local Daily = require(UI.Screens.Daily)
 
 ScreenManager.Init()
-ScreenManager.Register("Inventory", require(UI.Screens.Inventory))
-ScreenManager.Register("Assembly", require(UI.Screens.Assembly))
+ScreenManager.Register("Robots", require(UI.Screens.Robots))
+ScreenManager.Register("Craft", require(UI.Screens.Craft))
 ScreenManager.Register("Fight", require(UI.Screens.Fight))
-ScreenManager.Register("Machines", require(UI.Screens.Machines))
+ScreenManager.Register("Daily", Daily)
 ScreenManager.Register("Collection", require(UI.Screens.Collection))
 ScreenManager.Register("Events", require(UI.Screens.Events))
 ScreenManager.Register("Settings", require(UI.Screens.SettingsScreen))
@@ -32,6 +38,13 @@ Announcer.Init()
 Reveal.Init()
 Hud.Init()
 WeatherPresenter.Init()
+-- These look after the world, so one failing never stops the rest of the interface.
+for name, mod in { FightScreens = FightScreens, Crowd = Crowd, Sprint = Sprint } do
+	local ok, err = pcall(mod.Init)
+	if not ok then
+		warn("[UIMain] " .. name .. " failed: " .. tostring(err))
+	end
+end
 
 -- World stations: a ProximityPrompt with an "OpensScreen" attribute opens that screen.
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -47,16 +60,37 @@ end)
 -- Data changes refresh whichever screen is open.
 GameData.Changed:Connect(function(what)
 	if what == "Inventory" or what == "Robots" or what == "Ready" then
-		ScreenManager.RefreshIfOpen("Inventory")
-		ScreenManager.RefreshIfOpen("Assembly")
+		ScreenManager.RefreshIfOpen("Robots")
 		ScreenManager.RefreshIfOpen("Fight") -- power and completeness follow the equipped parts
 	end
 	if what == "Collection" or what == "Ready" then
 		ScreenManager.RefreshIfOpen("Collection")
 	end
 end)
+-- The HUD's gift chip follows the daily gift.
+Daily.Changed:Connect(function()
+	Hud.SetDailyReady(Daily.CanClaim() == true)
+end)
+GameData.Changed:Connect(function(what)
+	if what == "Ready" then
+		Daily.Load()
+	end
+end)
+
 -- Connect to Core (CoreClient) after the listeners above exist, so the first profile is not missed.
 GameData.Start()
+
+Tutorial.Start({ GetButton = Hud.GetButton, OpenScreen = ScreenManager.Open, Opened = ScreenManager.Opened })
+
+-- Check the daily gift now and then, so the chip appears when a new day starts.
+task.spawn(function()
+	while true do
+		task.wait(60)
+		if Daily.CanClaim() == false then
+			Daily.Load()
+		end
+	end
+end)
 
 -- Announce what started since the last snapshot.
 local last = WorldState.Get()

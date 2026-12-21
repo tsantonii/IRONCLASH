@@ -266,7 +266,7 @@ local function renderRobotCard()
 	})
 	local parts = Ui.button({ Text = "Change parts", Size = UDim2.fromOffset(160, 40), LayoutOrder = 2, Parent = robotCard }, "Ghost")
 	parts.Activated:Connect(function()
-		manager.Open("Assembly")
+		manager.Open("Robots")
 	end)
 end
 

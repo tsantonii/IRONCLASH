@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Machines screen: odds, purchase confirmation, reveal
+	Craft screen (was Machines): odds, purchase confirmation, reveal, collection reward pop-up
 	Owner: Person 3 (World, UI and Events)
 
 	For each machine (Core's enabled Config.LootPools):
@@ -15,12 +15,13 @@
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local GameData = require(script.Parent.Parent.Lib.GameData)
 local Reveal = require(script.Parent.Parent.Reveal)
+local Announcer = require(script.Parent.Parent.Announcer)
 local Currencies = require(game:GetService("ReplicatedStorage").Config.Currencies)
 
 local Theme = Ui.Theme
 local P = Ui.P
 
-local Screen = { Title = "Machines" }
+local Screen = { Title = "Craft" }
 
 local root: Frame
 local busy = false
@@ -54,7 +55,7 @@ local function percentText(p: number): string
 end
 
 local function currencyName(id: string): string
-	local c = Currencies[id]
+	local c = Currencies.Info[id]
 	return if c then c.DisplayName else id
 end
 
@@ -175,11 +176,18 @@ local function render()
 		confirmDialog(root, string.format("Open %s for %s?", machine.DisplayName, price), function()
 			busy = true
 			open.Text = "..."
-			local ok, item, err = GameData.RequestOpenMachine(machine.Id)
+			local ok, item, err, _isNew, reward = GameData.RequestOpenMachine(machine.Id)
 			busy = false
 			open.Text = "OPEN"
 			if ok and item then
 				Reveal.Play({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look })
+				if reward and reward > 0 then
+					-- A first find at a new rarity pays Credits once (Core's discovery reward).
+					local found = item
+					task.delay(2.5, function()
+						Announcer.Show({ Title = "Collection reward!", Subtitle = string.format("First %s %s: +%s Credits", found.Rarity, found.DisplayName, Ui.formatNumber(reward)), Accent = P.Gold, Icon = "★" })
+					end)
+				end
 				render() -- odds can change (pity, luck)
 			else
 				open.Text = GameData.ErrorText(err, machine.Price.Currency)

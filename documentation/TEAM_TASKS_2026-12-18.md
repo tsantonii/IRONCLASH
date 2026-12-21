@@ -40,6 +40,11 @@ The game takes inspiration from gritty robot boxing: underground arenas, spotlig
 
 ## Person 3: World, UI, assets
 
+**Built by Person 1 on 2026-12-20 (`core-systems`), at the owner's request.** Everything below is in
+the code; see `documentation/WORLD_UI_INTEGRATION.md` for how it fits together. Still to do by hand:
+set Max Players to 10 on the Creator Dashboard (item 2). Person 3: please review the screens and the
+map, and change anything you want; it's your area.
+
 ### Map
 1. **Make it compact, in one area.** Remove the bridge between the ring and the hub; everything sits on one connected floor that is easy to walk around.
 2. **Ten rings around the edge, one per player.** Set the server size to 10 (Creator Dashboard → the place → Max Players; Person 1 or the owner can do it). Each ring is its own fight space, so one player's fight never takes over the whole screen.

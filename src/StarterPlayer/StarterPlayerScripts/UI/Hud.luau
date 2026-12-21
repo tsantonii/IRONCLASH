@@ -7,7 +7,9 @@
 	  - currency pills (top left)
 	  - world status chips: weather, global events, season, with live countdowns (top centre)
 	  - the FORGE click button (bottom centre)
-	  - navigation (right column on desktop/gamepad, bottom row on touch)
+	  - navigation: five big buttons (right column on desktop/gamepad, bottom row on touch), every
+	    screen one tap away; Settings is the small gear at the top right
+	  - a gift chip when the daily gift is ready (opens the Daily screen)
 ]]
 
 local UserInputService = game:GetService("UserInputService")
@@ -29,14 +31,15 @@ local countdowns: { { label: TextLabel, endsAt: number, prefix: string } } = {}
 local nav: Frame
 
 local NAV = {
-	{ Screen = "Inventory", Text = "Inventory", Icon = "▦", Key = Enum.KeyCode.I },
-	{ Screen = "Assembly", Text = "Robots", Icon = "🤖", Key = Enum.KeyCode.R },
+	{ Screen = "Robots", Text = "Robots", Icon = "🤖", Key = Enum.KeyCode.R },
+	{ Screen = "Craft", Text = "Craft", Icon = "⚙", Key = Enum.KeyCode.M },
 	{ Screen = "Fight", Text = "Fight", Icon = "🥊", Key = Enum.KeyCode.G },
-	{ Screen = "Machines", Text = "Machines", Icon = "⚙", Key = Enum.KeyCode.M },
 	{ Screen = "Collection", Text = "Collection", Icon = "★", Key = Enum.KeyCode.C },
 	{ Screen = "Events", Text = "Events", Icon = "⚡", Key = Enum.KeyCode.E },
-	{ Screen = "Settings", Text = "Settings", Icon = "🔧", Key = nil },
 }
+local navButtons: { [string]: TextButton } = {}
+local forgeButton: TextButton? = nil
+local dailyReady = false
 
 local CURRENCIES = {
 	{ Id = "Scrap", Icon = "⚙", Color = P.NeonOrange },
@@ -94,7 +97,7 @@ end
 -- World status chips
 ----------------------------------------------------------------------
 
-local function chip(text: string, accent: Color3, order: number, endsAt: number?): TextButton
+local function chip(text: string, accent: Color3, order: number, endsAt: number?, screen: string?): TextButton
 	local btn = Ui.make("TextButton", {
 		AutoButtonColor = false,
 		Text = "",
@@ -135,7 +138,7 @@ local function chip(text: string, accent: Color3, order: number, endsAt: number?
 		table.insert(countdowns, { label = timer, endsAt = endsAt, prefix = "" })
 	end
 	btn.Activated:Connect(function()
-		ScreenManager.Open("Events")
+		ScreenManager.Open(screen or "Events")
 	end)
 	return btn
 end
@@ -148,9 +151,20 @@ local function refreshStatus(snapshot: WorldState.Snapshot)
 	end
 	table.clear(countdowns)
 
+	-- The weather is always shown, with its boost (Core applies it; this is display only).
 	local w = snapshot.Weather
-	if w.Id ~= "Clear" then
-		chip("☁ " .. w.Def.DisplayName, w.Def.Presentation.Accent, 1, w.EndsAt)
+	local boosts = {}
+	for _, m in w.Def.Modifiers or {} do
+		local s = if m.Mode == "Add" then { Add = m.Value, Multiply = 1 } else { Add = 0, Multiply = m.Value }
+		local text = WorldState.FormatKind(m.Kind, s)
+		if text then
+			table.insert(boosts, text)
+		end
+	end
+	local accent = if w.Def.Presentation and w.Def.Presentation.Accent then w.Def.Presentation.Accent else P.ElectricBlue
+	chip((if w.Id == "Clear" then "☀ " else "☁ ") .. w.Def.DisplayName .. (if #boosts > 0 then " · " .. table.concat(boosts, ", ") else ""), accent, 1, if w.Id ~= "Clear" then w.EndsAt else nil)
+	if dailyReady then
+		chip("🎁 Daily gift ready!", P.Gold, 0, nil, "Daily")
 	end
 	for i, ev in snapshot.Events do
 		chip(ev.Def.Icon .. " " .. ev.Def.DisplayName, ev.Def.Accent, 10 + i, ev.EndsAt)
@@ -209,6 +223,7 @@ local function buildForge()
 	forge.Activated:Connect(function()
 		GameData.RequestClick()
 	end)
+	forgeButton = forge
 	-- Show what the server actually paid (crits and combos included), not a guess.
 	GameData.ClickConfirmed:Connect(function(result)
 		if type(result) == "table" and type(result.Scrap) == "number" and result.Scrap > 0 then
@@ -227,23 +242,23 @@ local function layoutNav()
 	local layout = nav:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 	if touch then
 		nav.AnchorPoint = Vector2.new(0.5, 1)
-		nav.Position = UDim2.new(0.5, 0, 1, -104)
-		nav.Size = UDim2.fromOffset(0, 56)
+		nav.Position = UDim2.new(0.5, 0, 1, -110)
+		nav.Size = UDim2.fromOffset(0, 64)
 		nav.AutomaticSize = Enum.AutomaticSize.X
 		layout.FillDirection = Enum.FillDirection.Horizontal
 	else
 		nav.AnchorPoint = Vector2.new(1, 0.5)
 		nav.Position = UDim2.new(1, -16, 0.5, 0)
-		nav.Size = UDim2.fromOffset(150, 0)
+		nav.Size = UDim2.fromOffset(170, 0)
 		nav.AutomaticSize = Enum.AutomaticSize.Y
 		layout.FillDirection = Enum.FillDirection.Vertical
 	end
 	for _, b in nav:GetChildren() do
 		if b:IsA("TextButton") then
-			b.Size = if touch then UDim2.fromOffset(64, 56) else UDim2.fromOffset(150, 44)
+			b.Size = if touch then UDim2.fromOffset(72, 64) else UDim2.fromOffset(170, 54)
 			local entry = NAV[b.LayoutOrder]
 			b.Text = if touch then entry.Icon else entry.Icon .. "  " .. entry.Text
-			b.TextSize = if touch then 22 else Theme.TextSize.Body
+			b.TextSize = if touch then 26 else Theme.TextSize.Body + 2
 		end
 	end
 end
@@ -253,6 +268,7 @@ local function buildNav()
 	Ui.list(nav, Enum.FillDirection.Vertical, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
 	for i, entry in NAV do
 		local btn = Ui.button({ Name = entry.Screen, LayoutOrder = i, TextXAlignment = Enum.TextXAlignment.Center, Parent = nav }, "Ghost")
+		navButtons[entry.Screen] = btn
 		btn.Activated:Connect(function()
 			ScreenManager.Toggle(entry.Screen)
 		end)
@@ -275,6 +291,22 @@ end
 
 ----------------------------------------------------------------------
 
+-- The button for a screen ("Robots", "Craft", ...) or "Forge", for the tutorial to point at.
+function Hud.GetButton(name: string): GuiObject?
+	if name == "Forge" then
+		return forgeButton
+	end
+	return navButtons[name]
+end
+
+-- Shows or hides the daily-gift chip.
+function Hud.SetDailyReady(ready: boolean)
+	if ready ~= dailyReady then
+		dailyReady = ready
+		refreshStatus(WorldState.Get())
+	end
+end
+
 function Hud.Init()
 	gui = Ui.screenGui("IRONCLASH_Hud", 1)
 	Ui.attachScale(gui)
@@ -291,6 +323,12 @@ function Hud.Init()
 	Ui.list(statusRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center)
 	buildForge()
 	buildNav()
+	-- Settings: a small gear in the top right, out of the way of the main buttons.
+	local gear = Ui.button({ Name = "Settings", Text = "⚙", TextSize = 22, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 12), Size = UDim2.fromOffset(44, 44), Parent = gui }, "Ghost")
+	gear.Activated:Connect(function()
+		ScreenManager.Toggle("Settings")
+	end)
+	navButtons.Settings = gear
 
 	refreshCurrencies()
 	refreshStatus(WorldState.Get())
