@@ -38,13 +38,17 @@ local ERRORS = {
 	network = "Couldn't reach the server",
 }
 
+local function currencyName(id: any): string
+	local def = Currencies.Info[id]
+	return if def then def.DisplayName else tostring(id)
+end
+
 local function rewardText(r: any): string
 	if type(r) ~= "table" then
 		return "?"
 	end
 	if r.Kind == "Currency" then
-		local def = Currencies[r.Currency]
-		return Ui.formatNumber(r.Amount or 0) .. "\n" .. (if def then def.DisplayName else tostring(r.Currency))
+		return Ui.formatNumber(r.Amount or 0) .. "\n" .. currencyName(r.Currency)
 	elseif r.Kind == "Part" then
 		return tostring(r.Rarity or "") .. "\npart"
 	end
@@ -134,7 +138,7 @@ function Screen.Build(container: Frame)
 		if reply.ok and reply.Value then
 			state = reply.Value.State or state
 			local g = reply.Value.Granted
-			local what = if type(g) == "table" and g.Currency then Ui.formatNumber(g.Amount or 0) .. " " .. tostring(g.Currency) else "a new part"
+			local what = if type(g) == "table" and g.Currency then Ui.formatNumber(g.Amount or 0) .. " " .. currencyName(g.Currency) else "a new part"
 			Announcer.Show({ Title = "Daily gift!", Subtitle = "You got " .. what, Accent = P.Gold, Icon = "🎁" })
 			note.Text = "Come back every day: missing a day starts the streak again."
 		else

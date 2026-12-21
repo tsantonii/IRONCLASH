@@ -14,6 +14,7 @@
 	(The tutorial fight also marks it done when it ends, in CombatClient.)
 
 	The card sits above the FORGE button and a pulsing ring points at the button for the step.
+	While a screen is open the card shrinks to a slim hint at the top, so it never covers the screen.
 ]]
 
 local Players = game:GetService("Players")
@@ -52,6 +53,8 @@ local finished = false
 local running = false
 local getButton: ((string) -> GuiObject?)? = nil
 local openScreen: ((string) -> ())? = nil
+local screenOpen = false
+local actionRow: Frame
 
 local function scrapNeeded(): number?
 	local cheapest = nil
@@ -92,7 +95,7 @@ end
 local function placePointer()
 	local step = Tutorial.STEPS[stepIndex]
 	local target = step and step.Target and getButton and getButton(step.Target)
-	if not target or not target.Visible then
+	if screenOpen or not target or not target.Visible then
 		pointer.Visible = false
 		return
 	end
@@ -118,6 +121,21 @@ local function show(i: number)
 	local scale = card:FindFirstChildOfClass("UIScale") :: UIScale
 	scale.Scale = 0.9
 	Ui.tween(scale, Theme.TweenNormal, { Scale = 1 }, Enum.EasingStyle.Back)
+	placePointer()
+end
+
+-- Full card above FORGE, or a slim hint at the top while a screen is open.
+local function setCompact(compact: boolean)
+	screenOpen = compact
+	if not card then
+		return
+	end
+	card.AnchorPoint = Vector2.new(0.5, if compact then 0 else 1)
+	card.Position = if compact then UDim2.new(0.5, 0, 0, 8) else UDim2.new(0.5, 0, 1, -112)
+	card.Size = UDim2.fromOffset(if compact then 520 else 460, 0)
+	titleLabel.TextSize = if compact then Theme.TextSize.Body else Theme.TextSize.Heading
+	progress.Visible = not compact
+	actionRow.Visible = not compact
 	placePointer()
 end
 
@@ -155,9 +173,14 @@ function Tutorial.Check()
 	end
 end
 
-function Tutorial.Start(deps: { GetButton: (string) -> GuiObject?, OpenScreen: (string) -> () })
+function Tutorial.Start(deps: { GetButton: (string) -> GuiObject?, OpenScreen: (string) -> (), Opened: RBXScriptSignal? })
 	getButton = deps.GetButton
 	openScreen = deps.OpenScreen
+	if deps.Opened then
+		deps.Opened:Connect(function(name)
+			setCompact(name ~= nil)
+		end)
+	end
 	task.spawn(function()
 		local player = Players.LocalPlayer :: Player
 		-- Contracts section 10: start gameplay only once the player is connected.
@@ -179,6 +202,7 @@ function Tutorial.Start(deps: { GetButton: (string) -> GuiObject?, OpenScreen: (
 		Tutorial._build()
 		running = true
 		show(1)
+		setCompact(screenOpen)
 		Tutorial.Check()
 	end)
 end
@@ -225,6 +249,7 @@ function Tutorial._build()
 	textLabel = Ui.label({ Text = "", LayoutOrder = 2, Parent = card })
 	progress = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, LayoutOrder = 3, Parent = card })
 	local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 4, Parent = card })
+	actionRow = row
 	Ui.list(row, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right)
 	actionButton = Ui.button({ Text = "", Size = UDim2.fromOffset(170, 44), LayoutOrder = 2, Parent = row }, "Accent")
 	local skip = Ui.button({ Text = "Skip tutorial", TextSize = 14, Size = UDim2.fromOffset(140, 44), LayoutOrder = 1, Parent = row }, "Ghost")

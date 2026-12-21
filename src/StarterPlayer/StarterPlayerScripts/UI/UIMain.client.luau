@@ -80,7 +80,7 @@ end)
 -- Connect to Core (CoreClient) after the listeners above exist, so the first profile is not missed.
 GameData.Start()
 
-Tutorial.Start({ GetButton = Hud.GetButton, OpenScreen = ScreenManager.Open })
+Tutorial.Start({ GetButton = Hud.GetButton, OpenScreen = ScreenManager.Open, Opened = ScreenManager.Opened })
 
 -- Check the daily gift now and then, so the chip appears when a new day starts.
 task.spawn(function()

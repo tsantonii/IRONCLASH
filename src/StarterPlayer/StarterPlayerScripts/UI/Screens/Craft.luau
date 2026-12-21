@@ -55,7 +55,7 @@ local function percentText(p: number): string
 end
 
 local function currencyName(id: string): string
-	local c = Currencies[id]
+	local c = Currencies.Info[id]
 	return if c then c.DisplayName else id
 end
 
