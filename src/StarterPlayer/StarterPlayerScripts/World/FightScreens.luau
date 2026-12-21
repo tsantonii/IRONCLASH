@@ -205,10 +205,14 @@ end
 
 ----------------------------------------------------------------------
 
+local attached: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
 local function attach(part: Instance)
-	if not part:IsA("BasePart") then
+	-- With streaming on, a screen that streams out and back in is reported again: draw it once.
+	if not part:IsA("BasePart") or attached[part] then
 		return
 	end
+	attached[part] = true
 	local ringId = part:GetAttribute("RingId")
 	if type(ringId) == "number" then
 		local list = {}

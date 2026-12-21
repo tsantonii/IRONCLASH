@@ -14,7 +14,8 @@
 	(The tutorial fight also marks it done when it ends, in CombatClient.)
 
 	The card sits above the FORGE button and a pulsing ring points at the button for the step.
-	While a screen is open the card shrinks to a slim hint at the top, so it never covers the screen.
+	While a screen is open the card shrinks to a slim hint at the top, so it never covers the screen,
+	and during a fight the tutorial hides until the fight's own HUD is gone.
 ]]
 
 local Players = game:GetService("Players")
@@ -212,7 +213,27 @@ function Tutorial._build()
 	Ui.attachScale(gui)
 	-- The pointer lives in its own unscaled gui so it can copy the target's on-screen position.
 	local pointerGui = Ui.screenGui("IRONCLASH_TutorialPointer", 19)
+	-- Step aside while a fight is on screen (Person 2's "CombatHUD"), like the HUD does.
+	local playerGui = gui.Parent :: Instance
+	local function syncCombat()
+		local fighting = playerGui:FindFirstChild("CombatHUD") ~= nil
+		gui.Enabled = not fighting
+		pointerGui.Enabled = not fighting
+	end
+	local added = playerGui.ChildAdded:Connect(function(child)
+		if child.Name == "CombatHUD" then
+			syncCombat()
+		end
+	end)
+	local removed = playerGui.ChildRemoved:Connect(function(child)
+		if child.Name == "CombatHUD" then
+			syncCombat()
+		end
+	end)
+	syncCombat()
 	gui.Destroying:Connect(function()
+		added:Disconnect()
+		removed:Disconnect()
 		pointerGui:Destroy()
 	end)
 	pointer = Ui.make("Frame", { Name = "Pointer", BackgroundTransparency = 1, Visible = false, Parent = pointerGui })

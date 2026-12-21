@@ -43,13 +43,38 @@ Crowd.IDLE = 0.08
 Crowd.LIVE = 0.55
 Crowd.WINNER = 1
 
+-- Every part a spectator has (tools/WorldBuilder). With streaming on, a model can arrive before
+-- its parts, so add() waits for them instead of skipping the robot.
+local PART_NAMES = { "Legs", "Body", "Head", "Visor", "ArmL", "ArmR" }
+
 local function add(model: Instance)
 	if not model:IsA("Model") then
 		return
 	end
-	local body = model.PrimaryPart or model:FindFirstChild("Body")
+	for _, fan in fans do
+		if fan.Model == model then
+			return
+		end
+	end
 	local ring = model:GetAttribute("RingId")
-	if not (body and body:IsA("BasePart")) or type(ring) ~= "number" then
+	if type(ring) ~= "number" then
+		return
+	end
+	for _, name in PART_NAMES do
+		if not model:FindFirstChild(name) then
+			task.spawn(function()
+				for _, n in PART_NAMES do
+					if not model:WaitForChild(n, 30) then
+						return -- streamed away again; it is added when it comes back
+					end
+				end
+				add(model)
+			end)
+			return
+		end
+	end
+	local body = model.PrimaryPart or model:FindFirstChild("Body")
+	if not (body and body:IsA("BasePart")) then
 		return
 	end
 	local parts, offsets = {}, {}

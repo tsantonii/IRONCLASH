@@ -222,6 +222,7 @@ local function spectator(parent: Instance, cf: CFrame, accent: Color3, ringId: n
 	part(m, { Name = "ArmL", Size = Vector3.new(0.6, 1.9, 0.6), CFrame = cf * CFrame.new(-1.55, 3.05, 0), Color = C.Steel700, CanCollide = false })
 	part(m, { Name = "ArmR", Size = Vector3.new(0.6, 1.9, 0.6), CFrame = cf * CFrame.new(1.55, 3.05, 0), Color = C.Steel700, CanCollide = false })
 	m.PrimaryPart = body
+	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- arrives whole, so World/Crowd sees every part
 	m:SetAttribute("RingId", ringId)
 	CollectionService:AddTag(m, "Spectator")
 	return m
