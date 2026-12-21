@@ -4,6 +4,8 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-20 · `core-systems` · The owner's 2026-12-18 world and UI list, built by Person 1 for Person 3's area: one connected floor with ten watch-only rings (one per player), fight scoreboards and billboards fed by BattleFeed, animated robot crowds, more gritty detail, a giant Christmas tree with the Daily Gift calendar, an overlap check in WorldBuilder; one Robots screen for parts and presets (delete, upgrade, lock, salvage, sell), Machines renamed Craft, collection achievements, a simpler HUD, a skippable tutorial, walk 18 / sprint 26 with a server speed check. Max Players 10 is still to be set on the Creator Dashboard.
+
 - 2026-12-20 · `core-systems` · Proposal only: rerolling and refining parts (SHARED_CONTRACTS 15.7, v1.3) for Person 4 to answer. No code changes.
 
 - 2026-12-20 · `core-systems` · Luck for one machine (Person 4's request, contracts 15.5): boosts and event modifiers can name a machine (`Pool`), and modifier sources are told which machine is being rolled. Machine opens and the odds panel use that machine's luck; luck shown elsewhere leaves one-machine bonuses out. Only Luck and MutationChance can be limited to a machine. SHARED_CONTRACTS v1.2. 537 tests passing in Studio.

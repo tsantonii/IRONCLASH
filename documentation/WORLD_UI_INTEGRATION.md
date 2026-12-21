@@ -108,8 +108,9 @@ The UI never decides an outcome. It sends a request and draws what the server se
 | `GetOdds(machineId)` | `CoreClient.GetOdds`: the server's exact odds for the next open, luck included |
 | `RequestClick()` | `CoreClient.Click`. The popup shows `ClickConfirmed`'s real payout |
 | `RequestEquip`, `RequestUnequip`, `RequestSetActiveRobot`, `RequestNewRobot` | `CoreClient` loadout calls |
-| `RequestOpenMachine(machineId)` | `CoreClient.OpenMachine`. Returns the component the server granted |
-| `Changed` | `"Currencies"`, `"Inventory"`, `"Robots"`, `"Collection"`, `"Ready"` |
+| `RequestOpenMachine(machineId)` | `CoreClient.OpenMachine`. Returns the component the server granted, whether it's a new discovery, and the discovery reward |
+| `RequestDeleteRobot`, `RequestLock`, `RequestUpgrade`, `RequestRecycle("Salvage"/"Sell", uids)` | `CoreClient` preset and part calls. Recycle sends batches of `PartEconomy.Value.MaxBatch` |
+| `Changed` | `"Currencies"`, `"Inventory"`, `"Robots"`, `"Collection"`, `"Settings"`, `"Ready"` |
 
 Notes:
 - **Robot fight stats are not shown.** Combat (Person 2) computes them. The Robots screen lists the equipped parts' own server-rolled stats.
@@ -119,7 +120,7 @@ Notes:
 
 ### Fight screen
 
-`UI/Screens/Fight.luau` (nav button **Fight**, key **G**, the Fights station and the arena's Fight Terminal) is the menu for Person 2's combat. It only calls `Shared.Combat.CombatNet` (contract §12) and draws what the server sends back; the server decides every fight, unlock and rating.
+`UI/Screens/Fight.luau` (nav button **Fight**, key **G**, and the Fights station) is the menu for Person 2's combat. It only calls `Shared.Combat.CombatNet` (contract §12) and draws what the server sends back; the server decides every fight, unlock and rating.
 
 | Tab | What it does | CombatNet calls |
 |---|---|---|
@@ -152,25 +153,47 @@ Reveal size depends on `Theme.Rarities[rarity].Tier` (1–6):
 
 An unknown rarity falls back to Common, so a backend that adds a rarity can't break the UI.
 
-The Machines screen shows the odds `GetMachines()` returns. Its footnote promises those are the exact odds, so **the backend must send the real ones**, as Roblox's paid random item policy requires.
+The Craft screen (once called Machines) shows the odds `GetMachines()` returns. Its footnote promises those are the exact odds, so **the backend must send the real ones**, as Roblox's paid random item policy requires.
 
-## World stations
+## The world
 
-`tools/WorldBuilder.luau` builds `Workspace.IRONCLASH_World`:
-- **Workshop hub:** the champion robot on a pedestal under a lit canopy, walkways to the spawn and the arena gate, lamp posts, workshop crates and barrels, and 9 evenly spaced stations: Fights, Upgrades, Collection, Events, Trading, Showcase, Assembly, Storage, Capsules. Each station has a roof, lit edges and a bit of dressing.
-- **Bridge** to the Arena, with lamp posts.
-- **Arena:** ring with canvas, stands with seats and a robot crowd, an outer wall, 4 big screens, light rig, red and blue robot entrances, and a Fight Terminal at the entrance that opens the Fight screen.
-- **Backdrop:** factory buildings with lit windows around the edge of the map.
-- **Winter set** (Frostforge Festival): a festival tree with gifts and a smaller tree by the spawn, a tree at the arena entrance, two snow robots, candy canes along the walkway, light garlands between the lamp posts and over the arena gate, lights on the centre display, and snow on roofs and lamps.
-- **Halloween set:** pumpkins at the lamp posts and tombstones between stations.
+`tools/WorldBuilder.luau` builds `Workspace.IRONCLASH_World`: one round, connected floor (radius 176) with a fence, and no bridge.
+- **Hub** in the middle: the champion robot under a lit canopy, a lamp-post ring, and 9 stations facing the centre (Fights, Upgrades, Collection, Events, Trading, Showcase, Robots, Storage, Craft). The gap at the back of the hub is for the giant Christmas tree.
+- **Ten fight rings** around the edge, one per player in a 10-player server. Each has a canvas, ropes, two floodlight towers, a hanging four-sided scoreboard, a name sign and a bleacher with 7 robot spectators.
+- **Rings are for watching only:** four invisible solid walls (26 studs tall) just outside the ropes. Walking up to a ring spectates its fight.
+- **Detail:** crate stacks and barrels, steaming floor vents, cables between the floodlights and on the floor, oil stains, a factory skyline outside the fence.
+- **Two billboards** between the hub and the rings.
+- **Winter set:** the giant tree (near the middle) with fairy lights and the Daily Gift stand, gifts, two small trees and snow robots by the spawn, candy canes, garlands, rope lights and candy canes at every ring, small trees between the rings, snow on roofs, drifts along the fence. `DecorationService` puts it out only during the Winter season.
+- **Halloween set:** pumpkins at the lamp posts and tombstones between the rings.
 
-Station consoles have a ProximityPrompt. The prompt's `OpensScreen` attribute names the UI screen it opens; if there's no attribute, it shows "Coming soon".
+Prompts have an `OpensScreen` attribute naming the UI screen they open (no attribute: "Coming soon").
 
 Hooks for other owners:
-- `ArenaMarker` attribute on parts: `RedCorner`, `BlueCorner`, `RedEntrance`, `BlueEntrance`. Person 2 can spawn fighters there.
-- `ArenaScreen` attribute (1–4) on the big screens, for match broadcasts.
+- **Rings (Person 2):** Models tagged `CombatRing` with `RingId` 1–10 and `WatchRadius`, holding `ArenaMarker` parts (`RedCorner`, `BlueCorner`, `RedEntrance`, `BlueEntrance`).
+- **Fight screens:** parts tagged `FightScreen`. A ring scoreboard has `RingId`; the billboards have `Billboard = true`. `World/FightScreens` draws them from Person 2's `BattleFeed`, and the billboards also show the weather and its boost.
+- **Spectators:** Models tagged `Spectator` with `RingId`. `World/Crowd` animates them on the client: a gentle sway when the ring is empty, eased hops and waving during a fight, and both arms up at the end. Each robot has its own timing and only moves up and down on its own spot.
 - `WeatherAccent` tag on lights and neon parts, which the weather presenter recolours.
 
+**No overlaps.** `WorldBuilder.FindOverlaps(roots)` lists objects (Models) whose boxes sit inside each other; `Build()` checks the world on its own and with each season's set, and warns about each one. Flat dressing (floor, fence, cables, stains, bulbs, snow caps) isn't checked. `tests/Cases/World_Layout_Test` checks the rings, walls, screens, prompts and that there are no overlaps.
+
+**Max Players must be 10:** set it on the Creator Dashboard (the place → Max Players). Scripts can't.
+
+## Screens and navigation
+
+- **HUD:** five big buttons, Robots, Craft, Fight, Collection, Events (right column on desktop, bottom row on touch), and a small gear for Settings at the top right. Every screen uses the same window and close button, and switching screens slides the new one in.
+- **Robots** (`UI/Screens/Robots`) is the old Inventory and Robots screens in one: parts on the left (filters, level and condition on each card, multi-select to salvage or sell with PartMath totals; locked and equipped parts can't be picked, Mythic-or-better and serialized parts ask twice), presets and slots on the right (Delete is confirmed and disabled for the last preset), and the selected part's condition, level, stats, Equip, Upgrade with its cost, and Lock. Confirmations use `UI/Lib/Dialog`.
+- **Craft** (`UI/Screens/Craft`, the old Machines screen). Only the names players see changed; remotes and pool ids are the same. A first find at a new rarity pops up "Collection reward!" when `DiscoveryReward > 0`.
+- **Collection:** tap a part line to see its achievements: each rarity earned, or the Credits still waiting.
+- **Daily Gift** (`UI/Screens/Daily`): Person 4's seven-day calendar, opened by the giant tree's gift and by the HUD's "Daily gift ready" chip.
+- **Weather chip:** always shows the weather with its boost.
+
+## Tutorial
+
+`UI/Tutorial` runs once per account: press FORGE, craft a part, equip it, then the first fight (`CombatNet.StartTutorial`). Every step has **Skip tutorial**. It waits for `player.Presence == Connected` and shows only when `CoreClient.IsTutorialDone()` is false; finishing or skipping calls `CoreClient.SetTutorialDone()`. A pulsing ring points at the button for each step.
+
+## Movement
+
+Walk speed 18; hold Shift (or the gamepad's left stick) to sprint at 26; touch players get a Sprint toggle (`World/Sprint`). Speeds are in `Config.World.Movement`. On the server, `Services/MovementGuard` measures each character's real speed across the floor every half second; two readings in a row above 39 studs/s put the character back where it last was at a normal speed, and the server logs it. A single jump in position (a respawn, or a game script moving the character) is never punished.
 Run it in Studio **Edit mode** from the command bar:
 
 ```lua
