@@ -17,6 +17,7 @@
 	  CreditBonus   extra share of battle Credits (0.1 = +10%)
 	  Production    speed of the production line (2 = twice as fast)
 	  UnlocksProduction  the production line works without Machine Efficiency
+	  Cosmetics     Config.Cosmetics ids with Source = "Pass" and this pass: only for show, never random
 	Products: Rewards use the same kinds as Config.Milestones, but only "Currency" and "Boost".
 
 	Anything that raises Luck or MutationChance changes random odds, so Roblox treats it as a paid random item:
@@ -53,6 +54,19 @@ return {
 		FasterProduction = {
 			Order = 6, Id = 2129054477, DisplayName = "Faster Production", Description = "Your production line runs twice as fast, down to 3 seconds per part.",
 			Modifiers = {}, Production = 2,
+		},
+		-- Show-only packs. Create each pass on the Creator Dashboard, then paste its id here to put it on sale.
+		DanceFloorPack = {
+			Order = 7, Id = 0, DisplayName = "Dance Floor Pack", Description = "3 exclusive emotes: Backflip, The Worm and Windmill. Only for show.",
+			Modifiers = {}, Cosmetics = { "Emote_Backflip", "Emote_Worm", "Emote_Breakdance" },
+		},
+		FinisherPack = {
+			Order = 8, Id = 0, DisplayName = "Finisher Pack", Description = "3 exclusive KO finishers: Black Hole, Meteor Strike and Gold Rush. Only for show.",
+			Modifiers = {}, Cosmetics = { "KO_BlackHole", "KO_Meteor", "KO_GoldRush" },
+		},
+		ShowstopperPack = {
+			Order = 9, Id = 0, DisplayName = "Showstopper Pack", Description = "3 exclusive cutscenes: Rocket Exit, Golden Throne and Inferno. Only for show.",
+			Modifiers = {}, Cosmetics = { "Win_Rocket", "Win_Throne", "Win_Inferno" },
 		},
 	} :: { [string]: any },
 

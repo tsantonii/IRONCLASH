@@ -14,6 +14,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Rarities = require(ReplicatedStorage.Config.Rarities) :: any
+local Titles = require(ReplicatedStorage.Config.Titles) :: any
 
 local RARE_ORDER = Rarities.Tiers.Mythic.Order
 
@@ -44,6 +45,18 @@ local function finds(collection: any, minOrder: number): number
 		end
 	end
 	return n
+end
+
+local function counter(name: string): (area: (string) -> any) -> number
+	return function(area)
+		return num((area("Progression").Counters or {})[name])
+	end
+end
+-- How many different things were done: Progression.Seen[name] = { [thing] = true }.
+local function seen(name: string): (area: (string) -> any) -> number
+	return function(area)
+		return countKeys((area("Progression").Seen or {})[name])
+	end
 end
 
 local LIST: { [string]: (area: (string) -> any) -> number } = {
@@ -86,6 +99,56 @@ local LIST: { [string]: (area: (string) -> any) -> number } = {
 	end,
 	TournamentsPlayed = function(area)
 		return num(area("Tournaments").Played)
+	end,
+
+	-- For the Achievement Book. Counted by AchievementService and CosmeticService.
+	KoWins = counter("KoWins"),
+	PerfectWins = counter("PerfectWins"),
+	CloseWins = counter("CloseWins"),
+	FastWins = counter("FastWins"),
+	Losses = counter("Losses"),
+	Draws = counter("Draws"),
+	Crits = counter("Crits"),
+	Dodges = counter("Dodges"),
+	Whiffs = counter("Whiffs"),
+	ScrapSalvaged = counter("ScrapSalvaged"),
+	CreditsFromSales = counter("CreditsFromSales"),
+	RustyFinds = counter("RustyFinds"),
+	PristineFinds = counter("PristineFinds"),
+	EmotesUsed = counter("EmotesUsed"),
+	DanceParties = counter("DanceParties"),
+	CosmeticCrates = counter("CosmeticCrates"),
+	FightsWatched = counter("FightsWatched"),
+	BestFriends = counter("BestFriends"),
+	StudsWalked = counter("StudsWalked"),
+	MinutesPlayed = counter("MinutesPlayed"),
+	DifferentEmotes = seen("Emotes"),
+	ShopsVisited = seen("Shops"),
+	WeatherWins = seen("WeatherWins"),
+	CritWelds = function(area)
+		return num(area("Stats").CritClicks)
+	end,
+	GiftsOpened = function(area)
+		return num((area("Progression").DailyRewards or {}).Total)
+	end,
+	StylesOwned = function(area)
+		local styles = area("Robots").Styles
+		return if type(styles) == "table" then countKeys(styles.Unlocked) else 0
+	end,
+	TitlesOwned = function(area)
+		local n = 0
+		for id in area("Progression").Unlocks or {} do
+			if Titles[id] and Titles[id].Kind == "Title" then
+				n += 1
+			end
+		end
+		return n
+	end,
+	CosmeticsOwned = function(area)
+		return countKeys((area("Progression").Cosmetics or {}).Owned)
+	end,
+	AchievementsClaimed = function(area)
+		return countKeys(area("Progression").Achievements)
 	end,
 }
 

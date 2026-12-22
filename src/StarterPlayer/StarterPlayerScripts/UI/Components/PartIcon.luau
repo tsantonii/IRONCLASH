@@ -9,7 +9,8 @@
 	  PartIcon.part(props, look, { Locked = false }) -> Frame
 	      look = { DefinitionId, Rarity, Variant?, Mutation?, Seed?, Condition? }
 	      Locked shows only the outline (collection: not found yet).
-	  PartIcon.robot(props, visual, { Turn = true }) -> (Frame, setVisual: (visual) -> ())
+	  PartIcon.robot(props, visual, { Turn = true }) -> (Frame, setVisual: (visual) -> (), setShow: (id?) -> ())
+	      Show = a Config.Cosmetics id: performs it over and over, with its props (particles don't show in pictures)
 	      Moves = { "Jab", ... } makes it throw punches, Angle is where it starts looking
 	      a robot that breathes and slowly turns; stops when its frame is destroyed or hidden
 
@@ -22,6 +23,7 @@ local RunService = game:GetService("RunService")
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local PartModels = require(ReplicatedStorage.Shared.PartModels)
 local RobotRig = require(ReplicatedStorage.Shared.Combat.RobotRig) :: any
+local CutsceneFx = require(ReplicatedStorage.Shared.Combat.CutsceneFx)
 local Rest = require(ReplicatedStorage.Shared.Combat.RobotAnimations) :: any
 local Components = require(ReplicatedStorage.Config.Components) :: any
 
@@ -218,7 +220,7 @@ function PartIcon.part(props: any, look: any, opts: any?): Frame
 	return frame
 end
 
-function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> ())
+function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (), (string?) -> ())
 	local options = opts or {}
 	local frame = background(props, options.Color or P.ElectricBlue)
 	local view, camera = newViewport(frame)
@@ -226,12 +228,36 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 	local rig: any = nil
 	local angle = options.Angle or 0.5
 	local nextMove, move = 0.6, 0
+	local show: string? = options.Show
+	local showFor, scene = 0, nil :: any
+	local function clearScene()
+		if scene then
+			scene:Destroy()
+			scene = nil
+		end
+	end
+	local function perform()
+		clearScene()
+		local id = show :: string
+		local wide = if string.sub(id, 1, 6) == "Emote_" then 1.18 else 1.5
+		camera.CFrame = CFrame.lookAt(Vector3.new(0, 4.2, -15.5 * wide), Vector3.new(0, if wide > 1.2 then 3.8 else 3.3, 0))
+		local name = if string.sub(id, 1, 3) == "KO_" then CutsceneFx.KoAnim(id) elseif string.sub(id, 1, 4) == "Win_" then CutsceneFx.VictoryAnim(id) else id
+		rig:SetBase(CFrame.Angles(0, angle, 0))
+		rig:SetGlow(nil)
+		rig:Play(name, { Fade = 0.12 })
+		scene = CutsceneFx.new(id, { Parent = view, Rig = rig, Calm = true })
+		showFor = if RobotRig.Animations[name].Loop then math.huge else RobotRig.Length(name) + 1.1
+	end
 	local function setVisual(next: any)
+		clearScene()
 		if rig then
 			rig:Destroy()
 		end
 		rig = RobotRig.new(next, { Scale = 1, Parent = view, Direct = true })
 		rig:SetBase(CFrame.Angles(0, angle, 0))
+		if show then
+			perform()
+		end
 		rig:Step(0)
 	end
 	setVisual(visual)
@@ -241,10 +267,15 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 			return
 		end
 		if onScreen(frame) then
-			if options.Turn ~= false then
+			if show then
+				showFor -= dt
+				if showFor <= 0 then
+					perform()
+				end
+			elseif options.Turn ~= false then
 				angle += dt * 0.5
 			end
-			if options.Moves then -- shows off: throws these one after the other
+			if options.Moves and not show then -- shows off: throws these one after the other
 				nextMove -= dt
 				if nextMove <= 0 then
 					move = move % #options.Moves + 1
@@ -254,13 +285,25 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 			end
 			rig:SetBase(CFrame.Angles(0, angle, 0))
 			rig:Step(dt)
+			if scene then
+				scene:Step(dt)
+			end
 		end
 	end)
 	frame.Destroying:Connect(function()
 		connection:Disconnect()
+		clearScene()
 		rig:Destroy()
 	end)
-	return frame, setVisual
+	return frame, setVisual, function(id: string?)
+		show = id
+		if id then
+			perform()
+		else
+			clearScene()
+			rig:Play("Idle", { Fade = 0.15 })
+		end
+	end
 end
 
 return PartIcon

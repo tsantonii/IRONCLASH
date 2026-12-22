@@ -21,6 +21,7 @@ local Combat = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat")
 local MatchPlayback = require(Combat:WaitForChild("MatchPlayback")) :: any
 local RobotRig = require(Combat:WaitForChild("RobotRig")) :: any
 local FightMotion = require(Combat:WaitForChild("FightMotion"))
+local CutsceneFx = require(Combat:WaitForChild("CutsceneFx"))
 local CombatPresenter = require(Combat:WaitForChild("CombatPresenter")) :: any
 local SoundKit = require(ReplicatedStorage.Shared:WaitForChild("SoundKit"))
 local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
@@ -56,6 +57,8 @@ function FightStage.new(packet: any, elapsed: number, opts: any)
 	self.Playback = MatchPlayback.new(copy)
 	self.Frame = opts.Frame
 	self._sounds = opts.Sounds == true
+	self._effects = opts.Direct ~= true -- cosmetic scenes need the real world (particles, lights)
+	self._scenes = {}
 	self._folder = Instance.new("Model")
 	self._folder.Name = "FightStage"
 	self._folder.Parent = opts.Parent
@@ -81,12 +84,51 @@ function FightStage.new(packet: any, elapsed: number, opts: any)
 	local state = self.Playback:GetState()
 	for _, side in { "A", "B" } do
 		if state.Health[side] <= 0 then
-			self.Rigs[side]:Play("KO", { Fade = 0 })
+			self.Rigs[side]:Play(self:_koAnim(side), { Fade = 0 })
 			self.Down = side
 		end
 	end
 	self:Step(0)
 	return self
+end
+
+-- The winner chose how the other one goes down (Config.Cosmetics, only for show).
+function FightStage:_look(side: string): any
+	local look = self.Packet.Fighters[side].Look
+	return if type(look) == "table" then look else {}
+end
+
+function FightStage:_koAnim(loser: string): string
+	return CutsceneFx.KoAnim(self:_look(if loser == "A" then "B" else "A").KO)
+end
+
+function FightStage:_scene(id: any, rig: any)
+	local scene = if self._effects then CutsceneFx.new(id, { Parent = self._folder, Rig = rig, Calm = true }) else nil
+	if scene then
+		table.insert(self._scenes, scene)
+	end
+end
+
+function FightStage:_clearScenes()
+	for _, scene in self._scenes do
+		scene:Destroy()
+	end
+	table.clear(self._scenes)
+end
+
+function FightStage:_celebrate(winner: string)
+	for side, rig in self.Rigs do
+		if side == winner then
+			local id = self:_look(side).Victory
+			-- Turns to the side of the ring, not over the one on the floor.
+			self._turned = { Side = side, Look = Vector3.new(if side == "A" then -0.35 else 0.35, 0, 1) }
+			self:_place()
+			rig:Play(CutsceneFx.VictoryAnim(id), { Fade = 0.2 })
+			self:_scene(id, rig)
+		elseif winner ~= "Draw" and not rig:IsDown() then
+			rig:Play("Defeat", { Fade = 0.2 })
+		end
+	end
 end
 
 function FightStage:_place()
@@ -108,8 +150,11 @@ function FightStage:_place()
 			self.Down = nil
 		end
 	end
-	self.Rigs.A:SetBase(self.Frame * CFrame.lookAt(at.A, at.B))
-	self.Rigs.B:SetBase(self.Frame * CFrame.lookAt(at.B, at.A))
+	local turned = self._turned
+	for side, rig in self.Rigs do
+		local p = at[side]
+		rig:SetBase(self.Frame * CFrame.lookAt(p, if turned and turned.Side == side then p + turned.Look else at[if side == "A" then "B" else "A"]))
+	end
 	local walking = a > 0 and a < 1
 	if walking ~= self._walking then
 		self._walking = walking
@@ -143,9 +188,11 @@ function FightStage:_event(e: any)
 	end
 	local chest = rig:GetChest()
 	if e.Health[e.Target] <= 0 then
-		rig:Play("KO", { Fade = 0.03 })
+		local anim = self:_koAnim(e.Target)
+		rig:Play(anim, { Fade = 0.03 })
 		self.Down = e.Target
-		self._knock[e.Target] += 2 * rig.Scale
+		self._knock[e.Target] += (if anim == "KO" then 2 else 0.4) * rig.Scale
+		self:_scene(self:_look(if e.Target == "A" then "B" else "A").KO, rig)
 		self:_sound("KO", chest)
 	elseif e.Type == "Burn" then
 		return
@@ -185,6 +232,8 @@ function FightStage:Step(dt: number)
 	for _, step in steps do
 		if step.Kind == "GameStart" then
 			self.Down = nil
+			self._turned = nil
+			self:_clearScenes()
 			for _, rig in self.Rigs do
 				rig:Play("Idle", { Fade = 0.4 })
 			end
@@ -192,20 +241,23 @@ function FightStage:Step(dt: number)
 		elseif step.Kind == "Event" and (not late or step.Event.Health.A <= 0 or step.Event.Health.B <= 0) then
 			self:_event(step.Event)
 		elseif step.Kind == "Outro" then
-			for side, rig in self.Rigs do
-				if side == step.Winner then
-					rig:Play("Victory", { Fade = 0.2 })
-				elseif step.Winner ~= "Draw" and rig:Playing() ~= "KO" then
-					rig:Play("Defeat", { Fade = 0.2 })
-				end
-			end
+			-- First the knock-out, then the one who won.
+			local down = self.Down ~= nil and self.Down ~= step.Winner
+			self._party = { Winner = step.Winner, At = time + (if down then CombatConfig.Battle.KoSeconds else 0) }
 		end
+	end
+	if self._party and time >= self._party.At then
+		self:_celebrate(self._party.Winner)
+		self._party = nil
 	end
 	self:_place()
 	for side, rig in self.Rigs do
 		self._knock[side] *= math.exp(-dt * 5)
 		rig.Offset = Vector3.new(0, 0, self._knock[side])
 		rig:Step(math.min(dt, 0.25))
+	end
+	for _, scene in self._scenes do
+		scene:Step(math.min(dt, 0.25))
 	end
 	if self._flashLeft > -1 then
 		self._flashLeft -= dt
@@ -241,6 +293,7 @@ function FightStage:Stop(winner: string)
 end
 
 function FightStage:Destroy()
+	self:_clearScenes()
 	for _, rig in self.Rigs do
 		rig:Destroy()
 	end

@@ -9,7 +9,7 @@
 	  * opens at once: every button names its own full price. Only MAX, which can spend everything, asks first,
 	  * sends the request and plays the reveal for what the server ACTUALLY awarded.
 	The Limited tab counts down to the next rotation (Config.LimitedParts) and shows what comes after.
-	The Styles tab is UI/Screens/CraftStyles. The "i" button explains how all of it works.
+	The Styles tab is UI/Screens/CraftStyles, the Cosmetics tab UI/Screens/CraftCosmetics. The "i" button explains how all of it works.
 	Prices, odds and the roll are Person 4 / Person 1's. This screen only displays them:
 	the odds come from the server (CoreClient.GetOdds), never from client maths.
 ]]
@@ -26,6 +26,7 @@ local Reveal = require(script.Parent.Parent.Reveal)
 local Announcer = require(script.Parent.Parent.Announcer)
 local Dialog = require(script.Parent.Parent.Lib.Dialog)
 local CraftStyles = require(script.Parent.CraftStyles)
+local CraftCosmetics = require(script.Parent.CraftCosmetics)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local Currencies = require(ReplicatedStorage.Config.Currencies)
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
@@ -38,6 +39,7 @@ local P = Ui.P
 local Screen = { Title = "Craft" }
 
 local STYLES = "Styles"
+local COSMETICS = "Cosmetics"
 local ACCENTS: { [string]: Color3 } = {
 	ScrapHeap = P.NeonOrange,
 	Foundry = P.ElectricBlue,
@@ -46,7 +48,8 @@ local ACCENTS: { [string]: Color3 } = {
 }
 
 local root: Frame
-local content: Frame
+local content: Frame?
+local screens: any = nil -- ScreenManager
 local busy = false
 local selectedId: string? = nil
 local renders = 0 -- which render is on screen, so old timers stop
@@ -97,6 +100,7 @@ local function explain()
 		{ Title = "Limited parts", Text = "The Limited Press only drops the parts it is showing, and they change every " .. math.floor(LimitedParts.RotationSeconds / 3600) .. " hours. They come back in a later rotation.", Color = P.Gold },
 		{ Title = "Event parts", Text = "While an event runs, the Season Forge takes Event Tokens and only drops that event's parts. They carry its tag, like \"Winter 2026\"." },
 		{ Title = "Fighting styles", Text = "In the Styles tab you roll for new ways to fight. A style you already have pays part of the price back. Luck doesn't change these odds." },
+		{ Title = "Cosmetics", Text = "Emotes, KO finishers and victory cutscenes come from crates that cost Credits, from the Achievement Book, or from packs in the Store. They are only for show and never help you win. A crate item you already have pays part of the price back.", Color = P.EnergyPurple },
 	})
 end
 
@@ -365,6 +369,9 @@ render = function()
 	renders += 1
 	local id = renders
 	refreshMax = nil
+	if content == nil then
+		return
+	end
 	content:ClearAllChildren()
 
 	local machines = GameData.GetMachines()
@@ -379,7 +386,7 @@ render = function()
 			end
 		end
 	end
-	if machine == nil and selectedId ~= STYLES then
+	if machine == nil and selectedId ~= STYLES and selectedId ~= COSMETICS then
 		machine = tabs[1]
 		selectedId = machine and machine.Id
 	end
@@ -389,7 +396,7 @@ render = function()
 	Ui.list(row, Enum.FillDirection.Horizontal, 8)
 	local function tab(order: number, tabId: string, text: string, accent: Color3)
 		local on = selectedId == tabId
-		local b = Ui.button({ Text = text, TextSize = Theme.TextSize.Small + 2, Size = UDim2.fromOffset(138, 36), LayoutOrder = order, Parent = row }, "Ghost")
+		local b = Ui.button({ Text = text, TextSize = Theme.TextSize.Small + 2, Size = UDim2.fromOffset(133, 36), LayoutOrder = order, Parent = row }, "Ghost")
 		if on then
 			b.TextColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.3)
 			local stroke = b:FindFirstChildOfClass("UIStroke") :: UIStroke
@@ -404,12 +411,15 @@ render = function()
 		tab(i, m.Id, if m.Rotation == "Limited" then "Limited" else m.DisplayName, accentOf(m))
 	end
 	tab(#tabs + 1, STYLES, "Styles", P.WarningRed)
+	tab(#tabs + 2, COSMETICS, "Cosmetics", P.EnergyPurple)
 	InfoPanel.button(content, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 2) }, explain)
 
 	local card = Ui.panel({ Position = UDim2.fromOffset(0, 50), Size = UDim2.new(1, 0, 1, -50), BackgroundColor3 = P.Steel900, Parent = content })
 	Ui.padding(card, 12)
 	if selectedId == STYLES then
 		CraftStyles.Render(card, root)
+	elseif selectedId == COSMETICS then
+		CraftCosmetics.Render(card, root, screens)
 	elseif machine then
 		renderMachine(machine, card, id)
 	else
@@ -417,8 +427,14 @@ render = function()
 	end
 end
 
-function Screen.Build(container: Frame)
+-- Shows this tab the next time the screen opens ("Styles", "Cosmetics" or a machine's id).
+function Screen.Select(tabId: string)
+	selectedId = tabId
+end
+
+function Screen.Build(container: Frame, manager: any)
 	root = container
+	screens = manager
 	content = Ui.make("Frame", { Name = "Content", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = container })
 	render()
 	GameData.Changed:Connect(function(what)

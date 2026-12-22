@@ -8,7 +8,7 @@
 
 	  EconomyValidator.check(configs) -> { string }     problems; empty = fine
 	  configs = { Upgrades, MachineProgression, BattleRewards, Milestones, Leaderboards, Tournaments, Trading,
-	              Store, SeasonalEconomy, LootPools, Seasons? }
+	              Store, SeasonalEconomy, LootPools, Cosmetics, Achievements, Seasons? }
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -172,6 +172,68 @@ function EconomyValidator.check(c: any): { string }
 		rewards(m.Rewards, where)
 	end
 
+	---------------------------------------------------------------- Cosmetics and achievements
+	local C = c.Cosmetics
+	for id, entry in C.List do
+		local where = "Cosmetics." .. tostring(id)
+		if not table.find(C.Kinds, entry.Kind) or Rarities.Tiers[entry.Rarity] == nil or type(entry.DisplayName) ~= "string" then
+			fail(where .. ": needs a Kind, a Rarity and a DisplayName")
+		end
+		if entry.Source == "Crate" and C.Weights[entry.Rarity] == nil then
+			fail(where .. ": its rarity has no crate weight")
+		elseif entry.Source == "Pass" then
+			local pass = c.Store.Passes[entry.Pass]
+			if pass == nil or not table.find(pass.Cosmetics or {}, id) then
+				fail(where .. ": its pass doesn't name it")
+			end
+		elseif entry.Source ~= "Crate" and entry.Source ~= "Default" and entry.Source ~= "Achievement" then
+			fail(where .. ": bad Source")
+		end
+	end
+	for kind, id in C.Default do
+		if C.List[id] == nil or C.List[id].Kind ~= kind or C.List[id].Source ~= "Default" then
+			fail("Cosmetics.Default: everybody must have the default " .. kind)
+		end
+	end
+	if not Currencies.isValid(C.Currency) then
+		fail("Cosmetics: unknown currency")
+	end
+	-- Robux buys Cores, so a crate for Cores would be a paid random item.
+	for _, product in c.Store.Products do
+		for _, r in product.Rewards or {} do
+			if r.Currency == C.Currency then
+				fail("Cosmetics: crates can't cost something that is sold for Robux")
+			end
+		end
+	end
+	for id, crate in C.Crates do
+		if not whole(crate.Cost, 1, 100000) or not whole(crate.Refund, 0, crate.Cost - 1) or not whole(crate.GuaranteedNew, 1, 100) then
+			fail(`Cosmetics.Crates.{id}: needs Cost, a smaller Refund and GuaranteedNew`)
+		end
+		if #C.odds(id, {}, false) == 0 or not table.find(C.CrateOrder, id) then
+			fail(`Cosmetics.Crates.{id}: empty or not in CrateOrder`)
+		end
+	end
+	local chapters, achievementIds = {}, {}
+	for _, chapter in c.Achievements.Chapters do
+		chapters[chapter.Id] = true
+	end
+	for _, a in c.Achievements.List do
+		local where = "Achievements." .. tostring(a.Id)
+		if type(a.Id) ~= "string" or achievementIds[a.Id] then
+			fail(where .. ": ids must be unique strings")
+		else
+			achievementIds[a.Id] = true
+		end
+		if not chapters[a.Chapter] or not table.find(c.Achievements.Difficulties, a.Difficulty) then
+			fail(where .. ": bad Chapter or Difficulty")
+		end
+		if not Metrics.isValid(a.Metric) or not whole(a.Goal, 1, 1e9) then
+			fail(where .. ": bad Metric or Goal")
+		end
+		rewards(a.Rewards, where)
+	end
+
 	---------------------------------------------------------------- Leaderboards
 	local stores = {}
 	for id, board in c.Leaderboards.Boards do
@@ -295,8 +357,14 @@ function EconomyValidator.check(c: any): { string }
 						fail(where .. ": bad modifier")
 					end
 				end
-				if #item.Modifiers == 0 and not (item.CreditBonus or item.Production or item.UnlocksProduction) then
+				if #item.Modifiers == 0 and not (item.CreditBonus or item.Production or item.UnlocksProduction or #(item.Cosmetics or {}) > 0) then
 					fail(where .. ": gives nothing")
+				end
+				for _, id in item.Cosmetics or {} do
+					local entry = c.Cosmetics.List[id]
+					if entry == nil or entry.Source ~= "Pass" or entry.Pass ~= key then
+						fail(`{where}: {tostring(id)} isn't a cosmetic of this pass`)
+					end
 				end
 			end
 		end

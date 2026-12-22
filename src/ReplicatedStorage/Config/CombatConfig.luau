@@ -89,7 +89,8 @@ CombatConfig.Battle = table.freeze({
 	MaxDuration = table.freeze({ Standard = 30, Boss = 75 }),
 	FastSpeed = 2, -- how fast a fight plays with the 2x button on
 	IntroSeconds = 3, -- entrances before the first punch
-	OutroSeconds = 4, -- KO / victory pose after the last punch
+	OutroSeconds = 6.4, -- after the last punch: the knock-out, then about five seconds of victory cutscene
+	KoSeconds = 1.5, -- of the outro, how long the picture stays on the one who went down
 	SeriesGapSeconds = 3, -- between games of a best-of-three
 	DrawMargin = 0.005, -- health fractions this close at time-out count as equal
 	StartDelay = table.freeze({ 0.2, 0.6 }), -- first punch lands after this fraction of an interval

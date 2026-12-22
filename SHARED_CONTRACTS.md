@@ -409,6 +409,15 @@ No schema change: all new saved tables are optional.
 
 No schema change.
 
+### 11d. Achievement Book, cosmetics, shop dressing **(Implemented by Person 1 across areas, v1.7: each owner please review your part)**
+
+- **Achievements** (Person 4): `Config.Achievements`, `Progression.AchievementService`. `Progression_GetAchievements()`, `Progression_ClaimAchievement(id)`. Each is claimed once; the server counts everything itself.
+- **Cosmetics** (Persons 3, 4): `Config.Cosmetics` (ids `Emote_*`, `KO_*`, `Win_*`), `Progression.CosmeticService`. `Progression_GetCosmetics()`, `Progression_EquipCosmetic(id)`, `Progression_SetEmoteSlot(slot, id?)`, `Progression_OpenCosmeticCrate(id)`, `Progression_Emote(id)`, `Progression_StopEmote()`. The dance on now is the player attribute `Emote` (`id:count`). **A cosmetic never changes a fight, a price, luck or a stat.**
+- **Fights** (Person 2): a fighter in the battle packet may carry `Look = { KO?, Victory? }`: how that player's opponent goes down, and their cutscene. Unknown ids fall back to the classic ones. `CombatConfig.Battle.KoSeconds` (1.5) is the knockout's share of `OutroSeconds` (now 6.4); the cutscene gets the rest. Motions: `Shared.Combat.CosmeticAnimations`; props, light and camera: `Shared.Combat.CutsceneFx`.
+- **Shops** (Person 3): `WorldBuilder` dresses each station by its own `DRESS` function; model names are unchanged. Prompts may open `Achievements` and `Cosmetics` (Craft on its Cosmetics tab).
+
+No schema change: the new saved tables in `Progression` are optional.
+
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
@@ -692,3 +701,4 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.3 | 2026-12-20 | Section 15.7 *proposed*: rerolling and refining parts (rules, API, schema v4 plan, questions for Person 4). Nothing built yet. |
 | 1.5 | 2026-12-21 | Section 11b: unique part models and pictures, boss and limited and season parts, item tags, missions, rollable styles, 2x fights, companions, friends currency bonus. No schema change. |
 | 1.6 | 2026-12-21 | Section 11c: parts shop, three rarities, six mutations, `ShopLuck`, weather, events, abilities, crowd sound setting; station upgrades are instant (11a). No schema change. |
+| 1.7 | 2026-12-21 | Section 11d: Achievement Book, emotes, KO finishers, victory cutscenes, cosmetic crates and packs, `Look` in the battle packet, shops dressed by title. No schema change. |

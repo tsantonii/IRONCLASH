@@ -30,6 +30,7 @@ local MatchPlayback = require(script.Parent.MatchPlayback) :: any
 local RobotRig = require(script.Parent.RobotRig) :: any
 local CombatEffects = require(script.Parent.CombatEffects) :: any
 local CombatHUD = require(script.Parent.CombatHUD) :: any
+local CutsceneFx = require(script.Parent.CutsceneFx)
 local DroneCam = require(script.Parent.DroneCam) :: any
 local FightMotion = require(script.Parent.FightMotion)
 local CombatNet = require(script.Parent.CombatNet) :: any
@@ -269,6 +270,7 @@ function CombatPresenter.new(packet: any, options: any?)
 	self._windups = CombatPresenter.Windups(packet)
 	self._swing = {} -- the swing each attack was thrown with, for its sound
 	self._windupIndex = 1
+	self._scenes = {} -- cosmetic knock-outs and the victory cutscene (CutsceneFx)
 	while self._windups[self._windupIndex] and self._windups[self._windupIndex].At < self.Playback:GetTime() do
 		self._windupIndex += 1
 	end
@@ -350,7 +352,12 @@ function CombatPresenter:_placeAt(side: string, position: Vector3)
 	if look.Magnitude < 0.1 then
 		look = if side == "A" then self.Axis else -self.Axis
 	end
-	self.Rigs[side]:SetBase(CFrame.lookAt(position, position + look))
+	local base = CFrame.lookAt(position, position + look)
+	local turned = self._turned
+	if turned and turned.Side == side then
+		base = base:Lerp(CFrame.lookAt(position, position + turned.Look), math.clamp((self.Playback:GetTime() - turned.At) / 0.35, 0, 1))
+	end
+	self.Rigs[side]:SetBase(base)
 end
 
 -- Entrances: both robots walk from their corner to the centre; bosses get a heavier entrance.
@@ -394,7 +401,7 @@ function CombatPresenter:_walk()
 	self._fightPos.A, self._fightPos.B = world(a), world(b)
 	for side, speed in { A = speedA, B = speedB } do
 		self:_placeAt(side, self._fightPos[side])
-		self.Rigs[side]:SetStride(if self.Rigs[side]:Playing() == "KO" then 0 else speed / P.StrideSpeed)
+		self.Rigs[side]:SetStride(if self.Rigs[side]:IsDown() then 0 else speed / P.StrideSpeed)
 	end
 end
 
@@ -404,7 +411,8 @@ function CombatPresenter:_jumpIn()
 	local state = self.Playback:GetState()
 	for _, side in { "A", "B" } do
 		if state.Health[side] <= 0 then
-			self.Rigs[side]:Play("KO", { Fade = 0 })
+			self.Rigs[side]:Play(self:_koAnim(other(side)), { Fade = 0 })
+			self.Rigs[side]:Step(10)
 		end
 	end
 end
@@ -497,6 +505,9 @@ function CombatPresenter:_update(dt: number)
 		rig.Offset = Vector3.new(0, 0, self._knock[side])
 		rig:Step(dt * speed)
 	end
+	for _, scene in self._scenes do
+		scene:Step(dt * speed)
+	end
 	self:_syncBars()
 	self.HUD:Step(dt * speed)
 	self:_updateCamera(dt)
@@ -523,7 +534,7 @@ function CombatPresenter:_updateCamera(dt: number)
 	if not (P.TakeCamera and camera) then
 		return
 	end
-	if self._drone then
+	if self._drone and not self._victory then
 		local down = self._focus
 		local look = (self._fightPos.A + self._fightPos.B) / 2
 		if down then
@@ -563,6 +574,17 @@ function CombatPresenter:_updateCamera(dt: number)
 		out = (facing * 0.8 + out * 0.6).Unit
 		target = rig:GetChest() + Vector3.new(0, 0.6, 0)
 		distance, height = 13 * rig.Scale / P.RigScale, 1.5
+		local angle, away, up = nil, nil, nil
+		if self._victory then
+			angle, away, up = self._victory:Camera()
+		end
+		if angle then -- the cutscene's own camera
+			local torso = rig:GetPart("Torso")
+			out = CFrame.Angles(0, math.rad(angle), 0):VectorToWorldSpace(rig.Base:VectorToObjectSpace(facing))
+			out = rig.Base:VectorToWorldSpace(out)
+			target = (if torso then torso.Position else target) + Vector3.new(0, 0.4 * rig.Scale, 0)
+			distance, height = away * rig.Scale / P.RigScale, up * rig.Scale / P.RigScale
+		end
 	elseif self._focus then
 		target = target:Lerp(self.Rigs[self._focus]:GetChest(), 0.65)
 		distance *= 0.66
@@ -694,6 +716,7 @@ end
 
 function CombatPresenter:_gameStart(g: number)
 	self:_walk()
+	self:_clearScenes()
 	for _, side in { "A", "B" } do
 		self._knock[side] = 0
 		self:_clearAuras(side)
@@ -775,10 +798,41 @@ function CombatPresenter:_attack(e: any)
 	end
 end
 
+-- How the winner's knock-outs look (Config.Cosmetics; their choice, only for show).
+function CombatPresenter:_koAnim(winner: string): string
+	local look = self.Packet.Fighters[winner].Look
+	return CutsceneFx.KoAnim(type(look) == "table" and look.KO)
+end
+
+function CombatPresenter:_scene(id: any, rig: any): any?
+	local scene = CutsceneFx.new(id, {
+		Parent = self.Effects.Folder, Rig = rig, Calm = self.ReducedMotion,
+		Shake = function(amount: number)
+			self.Effects:Shake(amount)
+		end,
+	})
+	if scene then
+		table.insert(self._scenes, scene)
+	end
+	return scene
+end
+
+function CombatPresenter:_clearScenes()
+	for _, scene in self._scenes do
+		scene:Destroy()
+	end
+	table.clear(self._scenes)
+	self._victory = nil
+end
+
 function CombatPresenter:_ko(loser: string, winner: string)
 	local rig = self.Rigs[loser]
-	rig:Play("KO", { Fade = 0.03 })
-	self._knock[loser] += 2 * rig.Scale
+	local look = self.Packet.Fighters[winner].Look
+	local id = type(look) == "table" and look.KO or nil
+	rig:Play(self:_koAnim(winner), { Fade = 0.03 })
+	-- The finisher has its own way of moving the loser; only the classic one is knocked back.
+	self._knock[loser] += (if self:_koAnim(winner) == "KO" then 2 else 0.4) * rig.Scale
+	self:_scene(id, rig)
 	self._focus = loser
 	self.Effects:Sparks(rig:GetChest(), COLORS.Crit, 40)
 	self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), Color3.new(1, 1, 1), 22 * rig.Scale)
@@ -915,15 +969,41 @@ function CombatPresenter:_gameEnd(g: number, result: any)
 	CombatPresenter.Moment:Fire("GameEnd", { Game = g, Winner = result.Winner, Reason = result.EndReason })
 end
 
+-- The fight is over. After a knock-out the picture stays on the one who went down for a moment.
 function CombatPresenter:_outro(winner: string)
+	local last = self.Packet.Games[#self.Packet.Games]
+	if winner ~= "Draw" and last.EndReason == "KO" and self.Rigs[other(winner)]:IsDown() and not self._skipped then
+		self:_later(CombatConfig.Battle.KoSeconds, function()
+			self:_celebrate(winner)
+		end)
+	else
+		self:_celebrate(winner)
+	end
+end
+
+function CombatPresenter:_celebrate(winner: string)
 	self._focus = nil
 	self._hero = if winner == "Draw" then nil else winner
 	for _, side in { "A", "B" } do
 		self:_clearAuras(side)
 		local rig = self.Rigs[side]
 		if side == winner then
-			rig:Play("Victory", { Fade = 0.2 })
-		elseif winner ~= "Draw" and rig:Playing() ~= "KO" then
+			local look = self.Packet.Fighters[side].Look
+			local id = if type(look) == "table" then look.Victory else nil
+			-- Turns to the camera, a little away from the one on the floor, who would be in the picture otherwise.
+			local at = self._fightPos[side]
+			local away = at - self._fightPos[other(side)]
+			away = if away.Magnitude > 0.1 then away.Unit else Vector3.zero
+			local out = self.Axis * -math.sin(self._orbit) + self._side * math.cos(self._orbit)
+			local facing = (out + away * 0.35) * Vector3.new(1, 0, 1)
+			self._turned = { Side = side, Look = facing.Unit, At = self.Playback:GetTime() }
+			rig:SetBase(CFrame.lookAt(at, at + facing)) -- the cutscene's props are placed by this
+			rig:Play(CutsceneFx.VictoryAnim(id), { Fade = 0.2 })
+			self._victory = self:_scene(id, rig)
+			if self._victory then
+				self.HUD:ShowTimer(false)
+			end
+		elseif winner ~= "Draw" and not rig:IsDown() then
 			rig:Play("Defeat", { Fade = 0.2 })
 		elseif winner == "Draw" then
 			rig:Play("Idle", { Fade = 0.2 })
@@ -939,7 +1019,7 @@ function CombatPresenter:_outro(winner: string)
 	else
 		text, color = string.upper(self.Packet.Fighters[winner].OwnerName or self.Packet.Fighters[winner].Name or "?") .. " WINS", COLORS[winner]
 	end
-	self.HUD:Banner(text, color, self.Packet.Outro)
+	self.HUD:Banner(text, color, 1.7) -- then out of the cutscene's way
 	CombatPresenter.Crowd:Fire("Cheer", 1)
 	CombatPresenter.Moment:Fire("Victory", { Winner = winner })
 end
@@ -954,6 +1034,9 @@ function CombatPresenter:Skip()
 	self._windupIndex = #self._windups + 1
 	self._delayed = {}
 	self._slowUntil = 0
+	self._skipped = true
+	self._tweens = nil
+	self:_clearScenes()
 	self.Playback:Skip()
 	self._winners = {}
 	for _, game in self.Packet.Games do
@@ -964,7 +1047,8 @@ function CombatPresenter:Skip()
 	for _, side in { "A", "B" } do
 		self._knock[side] = 0
 		if last.FinalHealth[side] <= 0 then
-			self.Rigs[side]:Play("KO", { Fade = 0 })
+			self.Rigs[side]:Play(self:_koAnim(other(side)), { Fade = 0 })
+			self.Rigs[side]:Step(10)
 		end
 	end
 	self.HUD:SetSeries(self._winners, #self.Packet.Games)
@@ -985,6 +1069,16 @@ function CombatPresenter:ShowSummary(summary: any)
 		return
 	end
 	self._summaryShown = true
+	-- The server's clock is a little ahead of the picture: let the last moments of the cutscene play.
+	if summary.Reason ~= "Forfeit" and self.Playback:GetState().Phase == "Outro" then
+		local until_ = os.clock() + 2.5
+		while not self.Playback:IsDone() and not self._done and os.clock() < until_ do
+			task.wait()
+		end
+		if self._done then
+			return
+		end
+	end
 	local winner = summary.Winner
 	local lines = {}
 	local color
@@ -1049,6 +1143,7 @@ function CombatPresenter:Destroy()
 			screen.Label.Text = screen.Old
 		end
 	end
+	self:_clearScenes()
 	self.Effects:Destroy()
 	self.HUD:Destroy()
 	if self._previousCamera and self._camera then

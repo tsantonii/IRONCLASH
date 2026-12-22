@@ -23,6 +23,8 @@
 --   OnBattleFinished optional (player, outcome) for Person 4's rewards; errors are contained
 --   GetWorld         optional () -> world modifiers (Person 3's WorldEventService.GetActiveModifiers)
 --   SavedRobots      optional SavedRobots: queued players with nobody to fight get a saved robot
+--   GetLook          optional (player) -> { KO, Victory }: Config.Cosmetics ids, only for show (Person 4)
+--   OnWatched        optional (spectator) when a fight they watched reached its end
 --   OnRatingChanged  optional (player, rating) after a ranked result (the leaderboard); errors are contained
 --   Now, NewSeed     optional, for tests
 --
@@ -61,6 +63,8 @@ function BattleService.new(deps: any)
 	self._now = deps.Now or os.clock
 	self._saved = deps.SavedRobots
 	self._onRating = deps.OnRatingChanged
+	self._getLook = deps.GetLook
+	self._onWatched = deps.OnWatched
 	local rng = Random.new()
 	self._newSeed = deps.NewSeed or function()
 		return rng:NextInteger(1, 2 ^ 31 - 1)
@@ -78,6 +82,14 @@ end
 -- Ranked/OpponentUserId/Forfeit/Division for PvP. Must not yield for long; errors are contained.
 function BattleService:SetOnFinished(fn: (any, any) -> ())
 	self._onFinished = fn
+end
+
+-- Person 4: how a player's knock-outs and victories look (Config.Cosmetics), and who watched a fight.
+function BattleService:SetGetLook(fn: (any) -> any)
+	self._getLook = fn
+end
+function BattleService:SetOnWatched(fn: (any) -> ())
+	self._onWatched = fn
 end
 
 local function uid(player: any): number
@@ -200,6 +212,14 @@ function BattleService:_start(mode: string, players: any, fighters: any, options
 		Tutorial = options.Tutorial == true,
 		Finished = false,
 	}
+	-- Read once, so everybody watching sees the same finish whatever the player changes meanwhile.
+	battle.Looks = {}
+	if self._getLook then
+		for side, player in players do
+			local ok, look = pcall(self._getLook, player)
+			battle.Looks[side] = if ok and type(look) == "table" then { KO = look.KO, Victory = look.Victory } else nil
+		end
+	end
 	battle.RingId = self:_freeRing()
 	self._battles[battle.Id] = battle
 	for side, player in players do
@@ -297,12 +317,13 @@ function BattleService:GetFeed(): { any }
 end
 
 function BattleService:_packet(battle: any, side: string?, elapsed: number): any
-	local extraA = if battle.Pve then nil else { UserId = battle.Players.A and uid(battle.Players.A), OwnerName = ownerName(battle.Players.A) }
-	local extraB = if battle.Pve
+	local extraA: any = if battle.Pve then {} else { UserId = battle.Players.A and uid(battle.Players.A), OwnerName = ownerName(battle.Players.A) }
+	local extraB: any = if battle.Pve
 		then { Level = battle.Pve.Level, Tier = battle.Pve.Tier, Boss = battle.Pve.Boss, Color = battle.Pve.Visual.Color }
 		elseif battle.Saved then { UserId = battle.Saved.UserId, OwnerName = battle.Saved.OwnerName, Saved = true }
 		elseif battle.Tutorial then { Tutorial = true }
 		else { UserId = battle.Players.B and uid(battle.Players.B), OwnerName = ownerName(battle.Players.B) }
+	extraA.Look, extraB.Look = battle.Looks.A, battle.Looks.B
 	return {
 		BattleId = battle.Id,
 		Mode = battle.Mode,
@@ -689,6 +710,26 @@ end
 
 ---------------------------------------------------------------- Results
 
+-- Facts about how a side fought, for Person 4's achievements: the last game's ending, the whole series' counts.
+local function report(battle: any, side: string): any
+	local last = battle.Games[#battle.Games]
+	local r = {
+		KO = last.EndReason == "KO" and last.Winner == side,
+		HealthLeft = math.clamp(last.FinalHealth[side] / math.max(last.StartHealth[side], 1), 0, 1),
+		Seconds = last.Duration,
+		Crits = 0, Dodges = 0, Whiffs = 0,
+	}
+	local other = if side == "A" then "B" else "A"
+	for _, g in battle.Games do
+		if g.Totals then
+			r.Crits += g.Totals[side].Crits
+			r.Dodges += g.Totals[side].Dodges
+			r.Whiffs += g.Totals[side].Misses + g.Totals[other].Dodges
+		end
+	end
+	return r
+end
+
 local function score(winner: string, side: string): number
 	return if winner == "Draw" then 0.5 elseif winner == side then 1 else 0
 end
@@ -728,6 +769,7 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 			BattleId = battle.Id, Mode = "Pve", Won = won, Draw = winner == "Draw",
 			Level = battle.Pve.Level, Tier = battle.Pve.Tier, Boss = battle.Pve.Boss,
 			FirstClear = firstClear, DeclaredRewards = if won then battle.Pve.Rewards else nil,
+			Report = report(battle, "A"),
 		})
 	else
 		local ranked = battle.Mode == "Ranked"
@@ -765,6 +807,7 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 				Ranked = ranked, OpponentUserId = if battle.Players[other] then uid(battle.Players[other]) elseif battle.Saved then battle.Saved.UserId else nil,
 				Saved = battle.Saved ~= nil, Forfeit = reason == "Forfeit",
 				Division = if after then Rating.Division(after) else nil,
+				Report = report(battle, side),
 			})
 		end
 	end
@@ -777,6 +820,12 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 	end
 	for _, spectator in battle.Spectators do
 		self:_send_(spectator, "Combat_BattleFinished", summary)
+		if self._onWatched and reason == nil then
+			local ok, err = pcall(self._onWatched, spectator)
+			if not ok then
+				warn("[BattleService] OnWatched failed: " .. tostring(err))
+			end
+		end
 	end
 	if not battle.Private then
 		self:_broadcast_("Combat_FeedFinished", summary)

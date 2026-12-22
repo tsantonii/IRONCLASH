@@ -264,6 +264,11 @@ function CombatHUD:ResetCooldowns()
 	end
 end
 
+-- The clock and the series, out of the way of a victory cutscene.
+function CombatHUD:ShowTimer(on: boolean)
+	(self._timer.Parent :: GuiObject).Visible = on
+end
+
 function CombatHUD:SetTimer(seconds: number)
 	self._timer.Text = short(math.max(seconds, 0))
 end

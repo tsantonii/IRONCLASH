@@ -97,12 +97,16 @@ local ERRORS = {
 	max_condition = "Repairs can't improve it any further",
 	not_welding = "Stand at your welding station",
 	nothing = "Nothing to open",
-	not_done = "That mission isn't finished yet",
+	not_done = "That isn't finished yet",
 	claimed = "You already claimed that",
 	Complete = "You have every style",
 	NotLoaded = "Still loading, try again",
 	rate_limited = "One moment, try again",
 	busy = "One moment, try again",
+	cooldown = "One moment, try again",
+	complete = "You have everything in there",
+	bad_item = "That isn't available",
+	bad_achievement = "That isn't available",
 }
 
 function GameData.ErrorText(err: string?, currency: string?): string

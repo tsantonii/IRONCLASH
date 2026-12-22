@@ -8,7 +8,8 @@
 
 	  ProgressionRoot.configs() -> the shipped configs (for build and EconomyValidator)
 	  ProgressionRoot.build(env) -> root
-	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Market, .Store, .Missions
+	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Market, .Store, .Missions,
+	         .Cosmetics, .Achievements
 	    root:PlayerLoaded(player)            data is ready
 	    root:PlayerReleasing(player)         leaving, before Core's final save; never yields
 	    root:Forget(player)                  gone
@@ -41,6 +42,8 @@ local TradeService = require(script.Parent.TradeService)
 local MarketService = require(script.Parent.MarketService)
 local StoreService = require(script.Parent.StoreService)
 local MissionService = require(script.Parent.MissionService)
+local CosmeticService = require(script.Parent.CosmeticService)
+local AchievementService = require(script.Parent.AchievementService)
 
 export type Env = {
 	core: any,
@@ -49,7 +52,7 @@ export type Env = {
 	season: (number) -> any?,
 	send: (player: any, remote: string, payload: any) -> (),
 	broadcast: (remote: string, payload: any) -> (),
-	setTitle: (player: any, text: string?) -> (),
+	setTitle: (player: any, text: string?, rarity: string?) -> (),
 	getPlayer: (userId: number) -> any?,
 	boardStore: (name: string) -> any?,
 	getNames: (userIds: { number }) -> { [number]: string },
@@ -61,6 +64,11 @@ export type Env = {
 	marketStore: any?, -- MarketService deps.store; nil = the market is closed
 	newId: () -> string,
 	friendBonus: ((player: any) -> number)?,
+	-- Emotes and achievements; without these emotes aren't shown and weather doesn't count.
+	canEmote: ((player: any) -> boolean)?,
+	showEmote: ((player: any, id: string) -> ())?,
+	dancersNear: ((player: any) -> number)?,
+	weather: (() -> string?)?,
 }
 
 local Root = {}
@@ -156,6 +164,29 @@ function Root.build(env: Env)
 		notify = notify,
 	})
 	self.Missions = MissionService.new({ core = core, config = configs.Missions, season = env.season, notify = notify })
+	self.Cosmetics = CosmeticService.new({
+		core = core,
+		config = configs.Cosmetics,
+		hasPass = function(player, key)
+			return self.Store:HasPass(player, key)
+		end,
+		clock = env.clock,
+		canEmote = env.canEmote or function()
+			return true
+		end,
+		showEmote = env.showEmote or function() end,
+		dancersNear = env.dancersNear or function()
+			return 0
+		end,
+	})
+	self.Achievements = AchievementService.new({
+		core = core,
+		config = configs.Achievements,
+		weather = env.weather or function()
+			return nil
+		end,
+		notify = notify,
+	})
 	self.Tournaments = TournamentService.new({
 		core = core,
 		config = configs.Tournaments,
@@ -197,6 +228,8 @@ function Root.configs(): any
 		BattleRewards = require(Config.BattleRewards),
 		BossDrops = require(Config.BossDrops),
 		Missions = require(Config.Missions),
+		Cosmetics = require(Config.Cosmetics),
+		Achievements = require(Config.Achievements),
 		Milestones = require(Config.Milestones),
 		Leaderboards = require(Config.Leaderboards),
 		Tournaments = require(Config.Tournaments),
@@ -233,7 +266,7 @@ end
 
 function Root.Forget(self: any, player: any)
 	self._dirty[player] = nil
-	for _, service in { self.Upgrades, self.Machines, self.Milestones, self.Battles, self.Boards, self.Store, self.Missions, self.Market } :: { any } do
+	for _, service in { self.Upgrades, self.Machines, self.Milestones, self.Battles, self.Boards, self.Store, self.Missions, self.Market, self.Cosmetics, self.Achievements } :: { any } do
 		service:Forget(player)
 	end
 end
@@ -248,7 +281,8 @@ function Root.DataChanged(self: any, player: any, area: string)
 	end
 end
 
-function Root.CurrencyChanged(self: any, player: any, currency: string, delta: number, _balance: number, _reason: string)
+function Root.CurrencyChanged(self: any, player: any, currency: string, delta: number, _balance: number, reason: string)
+	self.Achievements:Currency(player, currency, delta, reason)
 	if currency == "EventTokens" and delta > 0 then
 		self.Seasons:Earned(player, delta)
 	end
@@ -256,11 +290,13 @@ end
 
 function Root.InventoryChanged(self: any, player: any, change: any)
 	for _, component in change.Added do
+		self.Achievements:Part(player, component)
 		self.Milestones:Track(player, component)
 	end
 end
 
 function Root.BattleFinished(self: any, player: any, outcome: any)
+	self.Achievements:Battle(player, outcome)
 	if not self.Tournaments:OnOutcome(player, outcome) then
 		self.Battles:OnBattle(player, outcome)
 	end
@@ -296,6 +332,7 @@ function Root.Tick(self: any)
 		run("milestones", self.Milestones.Check, self.Milestones, player)
 		run("quests", self.Seasons.Check, self.Seasons, player)
 		run("missions", self.Missions.Check, self.Missions, player)
+		run("achievements", self.Achievements.Check, self.Achievements, player)
 		run("boards", self.Boards.SubmitAllTime, self.Boards, player)
 	end
 end

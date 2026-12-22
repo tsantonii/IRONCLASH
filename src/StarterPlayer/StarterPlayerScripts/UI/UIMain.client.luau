@@ -31,7 +31,10 @@ local Daily = require(UI.Screens.Daily)
 Settings.Connect() -- sound volumes and the saved comfort settings
 ScreenManager.Init()
 ScreenManager.Register("Robots", require(UI.Screens.Robots))
-ScreenManager.Register("Craft", require(UI.Screens.Craft))
+local Craft = require(UI.Screens.Craft)
+ScreenManager.Register("Craft", Craft)
+local Achievements = require(UI.Screens.Achievements)
+ScreenManager.Register("Achievements", Achievements)
 ScreenManager.Register("Fight", require(UI.Screens.Fight))
 ScreenManager.Register("Daily", Daily)
 ScreenManager.Register("Station", require(UI.Screens.Station))
@@ -50,6 +53,15 @@ Announcer.Init()
 Reveal.Init()
 Hud.Init()
 WeatherPresenter.Init()
+-- Craft, on its Cosmetics tab.
+local function openCosmetics()
+	Craft.Select("Cosmetics")
+	if ScreenManager.IsOpen("Craft") then
+		Craft.Refresh()
+	else
+		ScreenManager.Open("Craft")
+	end
+end
 -- These look after the world, so one failing never stops the rest of the interface.
 for name, mod in {
 	FightScreens = FightScreens,
@@ -69,6 +81,11 @@ for name, mod in {
 	end },
 	CrowdSound = require(WorldFolder:WaitForChild("CrowdSound")),
 	ShopStall = require(WorldFolder:WaitForChild("ShopStall")),
+	Dances = require(WorldFolder:WaitForChild("Dances")),
+	TitleTags = require(WorldFolder:WaitForChild("TitleTags")),
+	EmoteWheel = { Init = function()
+		require(UI.EmoteWheel).Init(openCosmetics)
+	end },
 } :: { [string]: { Init: () -> () } } do
 	local ok, err = pcall(mod.Init)
 	if not ok then
@@ -92,7 +109,9 @@ game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, fal
 local ProximityPromptService = game:GetService("ProximityPromptService")
 ProximityPromptService.PromptTriggered:Connect(function(prompt)
 	local screen = prompt:GetAttribute("OpensScreen")
-	if type(screen) == "string" then
+	if screen == "Cosmetics" then
+		openCosmetics()
+	elseif type(screen) == "string" then
 		ScreenManager.Open(screen)
 	elseif prompt.ObjectText ~= "" then
 		Announcer.Show({ Title = prompt.ObjectText, Subtitle = "Coming soon!", Accent = Color3.fromRGB(122, 132, 150) })
@@ -162,6 +181,20 @@ task.spawn(function()
 		if Daily.CanClaim() == false then
 			Daily.Load()
 		end
+	end
+end)
+
+-- The Achievement Book: a banner for what you just finished, and a number on its button.
+local CosmeticData = require(UI.Lib.CosmeticData)
+Achievements.ReadyChanged:Connect(Hud.SetBookReady)
+require(ReplicatedStorage.Shared.ProgressionClient).OnNotice(function(notice)
+	if notice.Type == "Achievement" then
+		Announcer.Show({ Title = notice.DisplayName, Subtitle = notice.Difficulty .. " achievement done! Claim it in the book", Accent = require(ReplicatedStorage.Config.Achievements).Colors[notice.Difficulty], Icon = "📖" })
+		ScreenManager.RefreshIfOpen("Achievements")
+	elseif notice.Type == "Achievements" then
+		Hud.SetBookReady(notice.Ready)
+	elseif notice.Type == "PassesChanged" or notice.Type == "Purchase" then
+		CosmeticData.Load()
 	end
 end)
 

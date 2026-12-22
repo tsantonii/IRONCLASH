@@ -4,6 +4,14 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `core-systems` · The owner's achievements and cosmetics list, built by Person 1 across the areas (each owner please review your part):
+  - **Achievement Book** (J, or the book in the Collection shop): 39 one-time quests in four chapters, from Easy to Legendary, paying Scrap, Credits, Cores, parts, cosmetics and 30 new titles ("Mr. Fist of Fury"). Titles show over your head.
+  - **Emotes** (V, D-pad down or the dancer button): 19 dances your character and your robot do together, the dab and the whip and nae nae included. **KO finishers** (12) and **victory cutscenes** (11, about five seconds). Only for show: nothing here changes a fight.
+  - **Craft, Cosmetics tab:** three crates for Credits with exact odds, duplicate refunds and a guaranteed new one, and the wardrobe with your own robot performing.
+  - **Robux packs** (Person 4): Dance Floor, Finisher and Showstopper, three named exclusives each. Hidden until their passes exist (`Id = 0` in `Config.Store`).
+  - **Shops in the hub:** every shop has its own floor, wall, props and roof landmark that fit its title. Rebuild the map with WorldBuilder to see them.
+  - SHARED_CONTRACTS v1.7.
+
 - 2026-12-21 · `core-systems` · Fixes from a test with four players in one server (Person 1, in Person 2's and 3's areas): leaving a campaign fight now ends it on everyone's billboards and rings (it stayed LIVE forever); a forfeit stops the fight where it is and the player who stayed celebrates (it jumped to the simulated result, so a winner could see their robot knocked out); billboards name the players instead of "ROBOT 1 vs ROBOT 1"; the status chips no longer cover the Scrap counter on narrow screens.
 
 - 2026-12-21 · `economy-and-progression` · Shop, market and trading in the game (Person 4): a **Robux Store** screen (HUD button, "+" on Cores, live prices), polite **store pop-ups** (first after 4 minutes, at most every 15, 4 per session), a **player market across servers** priced in Cores with a 10% fee (`MarketService`, crash-safe, ECONOMY 7b), and the **trade screen**; trading switched on (live two-account test still to do before publishing). Core: `InventoryService.TakeOut` / `PutBack` for the market (contracts 15.8, needs Person 1's review). The hub's Trading Plaza opens the Market.

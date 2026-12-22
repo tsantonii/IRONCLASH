@@ -18,6 +18,7 @@
 	  { Kind = "RobotKit", Rarity }   one Mk1 part for every category the player has no part for
 	  { Kind = "Boost", Id, Modifier, Value, Seconds }            Core BoostService
 	  { Kind = "Unlock", Id }                                     Config.Titles
+	  { Kind = "Cosmetic", Id }                                   Config.Cosmetics with Source = "Achievement"
 ]]
 
 local function scrap(amount: number)

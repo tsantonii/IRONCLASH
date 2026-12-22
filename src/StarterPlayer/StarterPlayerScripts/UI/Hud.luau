@@ -9,9 +9,10 @@
 	  - the WELD button (bottom centre): welds at your station, or shows the way to it
 	  - daily, weekly and event missions under the currencies (UI/MissionPanel)
 	  - how many friends are here and the luck and currency they give (Config.FriendLuck)
-	  - navigation: five big buttons (right column on desktop/gamepad, bottom row on touch), every
+	  - navigation: big buttons (right column on desktop/gamepad, bottom row on touch), every
 	    screen one tap away; Settings is the small gear at the top right
 	  - the parts shop's chip: time until its next restock, opens the Shop screen
+	  - the dancer button next to WELD opens the emote wheel (UI/EmoteWheel); a red number on Book = rewards waiting
 	  - a gift chip when the daily gift is ready (opens the Daily screen)
 	  - Market and Store (Robux) in the navigation, and a "+" on the Cores pill that opens the Store (Person 4)
 ]]
@@ -25,6 +26,7 @@ local GameData = require(script.Parent.Lib.GameData)
 local WorldState = require(script.Parent.Lib.WorldState)
 local Station = require(script.Parent.Lib.Station)
 local ScreenManager = require(script.Parent.Screens.ScreenManager)
+local EmoteWheel = require(script.Parent.EmoteWheel)
 local MissionPanel = require(script.Parent.MissionPanel)
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
 local PartShop = require(ReplicatedStorage.Config.PartShop)
@@ -48,6 +50,7 @@ local NAV = {
 	{ Screen = "Collection", Text = "Collection", Icon = "★", Key = Enum.KeyCode.C },
 	{ Screen = "Events", Text = "Events", Icon = "⚡", Key = Enum.KeyCode.E },
 	{ Screen = "Market", Text = "Market", Icon = "🏪", Key = Enum.KeyCode.T },
+	{ Screen = "Achievements", Text = "Book", Icon = "📖", Key = Enum.KeyCode.J },
 	{ Screen = "Store", Text = "Store", Icon = "💎", Key = Enum.KeyCode.B },
 }
 local navButtons: { [string]: TextButton } = {}
@@ -269,6 +272,8 @@ local function buildForge()
 	Station.Changed:Connect(mode)
 	mode()
 	forgeButton = forge
+	local emotes = Ui.button({ Name = "Emotes", Text = "🕺", TextSize = 30, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0.5, 120, 1, -28), Size = UDim2.fromOffset(64, 64), Parent = gui }, "Ghost")
+	emotes.Activated:Connect(EmoteWheel.Toggle)
 	-- Show what the server actually paid (crits and combos included), not a guess.
 	GameData.ClickConfirmed:Connect(function(result)
 		if type(result) == "table" and type(result.Scrap) == "number" and result.Scrap > 0 then
@@ -342,6 +347,21 @@ function Hud.GetButton(name: string): GuiObject?
 		return forgeButton
 	end
 	return navButtons[name]
+end
+
+-- How many achievement rewards are waiting: a red number on the Book button.
+function Hud.SetBookReady(ready: number)
+	local button = navButtons.Achievements
+	if not button then
+		return
+	end
+	local dot = button:FindFirstChild("Ready") :: any
+	if dot == nil then
+		dot = Ui.make("TextLabel", { Name = "Ready", BackgroundColor3 = P.WarningRed, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 6, 0, -6), Size = UDim2.fromOffset(26, 26), Font = Theme.Fonts.Display, TextSize = 14, TextColor3 = P.White, Parent = button })
+		Ui.corner(dot, 13)
+	end
+	dot.Text = tostring(ready)
+	dot.Visible = ready > 0
 end
 
 -- Shows or hides the daily-gift chip.
