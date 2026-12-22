@@ -13,8 +13,9 @@ Pictures from the game: [1-10](../assets/robots/lineup/1-10.jpg) · [11-20](../a
 ## The setting it depends on
 
 Bodies are built on the player's device with `EditableMesh`. Roblox only allows that while the experience has its
-**mesh and image APIs switched on (Experience Settings, Security tab, owner's account)**. **On 2026-12-22 it is still off in
-the shared game, so every robot shows its original look there.** Only the experience's owner can switch it on.
+**mesh and image APIs switched on (Experience Settings, Security tab, owner's account)**. It has been on in the
+shared game since 2026-12-22 (seen working in a playtest). If it is ever switched off, every robot shows its original look
+instead; only the experience's owner can switch it on.
 
 Check it in a playtest: the output says "EditableMesh is not accessible" while it is off. Don't check it from the command
 bar or a plugin in Edit mode; those may use the API even when the game may not.
