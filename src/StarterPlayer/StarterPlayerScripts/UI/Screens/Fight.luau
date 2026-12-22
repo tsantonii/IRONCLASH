@@ -115,6 +115,9 @@ local function loadCombat(): boolean
 		return false
 	end
 	Net = require(netModule :: ModuleScript) :: any
+	Net.QueueLeft.Event:Connect(function()
+		queue = nil
+	end)
 	Config = require(cc :: ModuleScript) :: any
 	Opponents = require(co :: ModuleScript) :: any
 	return true
@@ -492,7 +495,11 @@ local function renderPvp()
 		local b = Ui.button({ Text = "Find a match", Size = UDim2.fromOffset(220, 44), LayoutOrder = 4, Parent = c }, "Primary")
 		b.Activated:Connect(function()
 			request("Joining the queue...", function()
-				return Net.JoinQueue("Casual")
+				local ok, err = Net.JoinQueue("Casual")
+				if err == "AlreadyQueued" then -- "Next match" on the victory card already did it
+					return true
+				end
+				return ok, err
 			end, function()
 				queue = { Mode = "Casual", Since = os.clock() }
 				Screen.Render()

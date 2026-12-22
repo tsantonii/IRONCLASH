@@ -85,6 +85,34 @@ return function(t)
 			expect.equal(floors, 1)
 		end)
 
+		t.test("no snow sticks into a screen or a title sign", function()
+			local boards = tagged(world, "FightScreen")
+			for _, d in world:GetDescendants() do
+				if d.Name == "TitleSign" then
+					table.insert(boards, d)
+				end
+			end
+			expect.truthy(#boards >= 16, "screens found")
+			local snow = {}
+			for _, d in lib:GetDescendants() do
+				-- (the sheet on the ground is far below every board, and too wide and flat to measure as a ball)
+				if d:IsA("BasePart") and d.Material == Enum.Material.Snow and d.Name ~= "SnowField" then
+					table.insert(snow, d)
+				end
+			end
+			expect.truthy(#snow > 100, "snow found")
+			for _, b in boards do
+				local board = b :: BasePart
+				local half = board.Size / 2
+				for _, s in snow do
+					local reach = s.Size.Magnitude / 2
+					local at = board.CFrame:PointToObjectSpace(s.Position)
+					local gap = Vector3.new(math.max(0, math.abs(at.X) - half.X), math.max(0, math.abs(at.Y) - half.Y), math.max(0, math.abs(at.Z) - half.Z))
+					expect.truthy(gap.Magnitude > reach, s.Name .. " touches " .. board:GetFullName())
+				end
+			end
+		end)
+
 		t.test("nothing sits inside anything else, with or without each season's decorations", function()
 			local found = WB.FindOverlaps({ world })
 			assert(#found == 0, "overlaps:\n" .. table.concat(found, "\n"))

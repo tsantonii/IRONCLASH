@@ -37,7 +37,8 @@ local FightMotion = require(script.Parent.FightMotion)
 local CombatNet = require(script.Parent.CombatNet) :: any
 local BattlePatch = require(script.Parent.BattlePatch) :: any
 local CircleGame = require(script.Parent.CircleGame) :: any
-local SpiralWipe = require(script.Parent.SpiralWipe) :: any
+local VersusIntro = require(script.Parent.VersusIntro) :: any
+local CombatOpponents = require(ReplicatedStorage.Config.CombatOpponents) :: any
 
 local P = CombatConfig.Presentation
 local COLORS = P.Colors
@@ -53,6 +54,10 @@ function CombatPresenter.ComfortFrom(settings: any?): any
 end
 -- The player's last choice of the 2x button, kept for their next fights this session.
 CombatPresenter.WantFast = false
+-- "Auto next fight" on the victory card, kept for the session: after a win the next fight starts by itself.
+CombatPresenter.AutoNext = false
+-- Fired when the victory card has put the player in the PvP queue and closed (CombatClient shows the search).
+CombatPresenter.Searching = Instance.new("BindableEvent")
 CombatPresenter.Crowd = Instance.new("BindableEvent")
 CombatPresenter.Moment = Instance.new("BindableEvent")
 
@@ -318,11 +323,11 @@ function CombatPresenter.new(packet: any, options: any?)
 		end
 	end))
 	self._camera = workspace.CurrentCamera
-	-- Entering your own fight: a spiral covers the screen, and the ring is there when it opens.
+	-- Entering your own fight: the versus screen closes over the map, and the ring is there when it opens.
 	self._shownAt = 0
 	if self.YourSide and self.Playback:GetTime() <= 0 then
-		SpiralWipe.Play(self.ReducedMotion)
-		self._shownAt = os.clock() + SpiralWipe.CoverSeconds
+		self:_versus()
+		self._shownAt = os.clock() + VersusIntro.CoverSeconds
 		self.HUD.Gui.Enabled = false
 	end
 	if P.TakeCamera and self._camera then
@@ -386,30 +391,83 @@ function CombatPresenter:_placeAt(side: string, position: Vector3)
 	self.Rigs[side]:SetBase(base)
 end
 
--- Entrances: both robots walk from their corner to the centre; bosses get a heavier entrance.
+-- The versus screen of your own fight: who against whom, and what it is about.
+function CombatPresenter:_versus()
+	local packet = self.Packet
+	local function side(key: string): any
+		local f = packet.Fighters[key]
+		local style = CombatConfig.Styles[f.Style]
+		local sub = {}
+		if f.OwnerName then
+			table.insert(sub, tostring(f.Name))
+		elseif style then
+			table.insert(sub, style.DisplayName)
+		end
+		if type(f.PowerRating) == "number" then
+			table.insert(sub, "Power " .. math.floor(f.PowerRating + 0.5))
+		end
+		local visual = f.Visual
+		return {
+			Name = tostring(f.OwnerName or f.Name or "?"), Sub = table.concat(sub, "  ·  "), Color = COLORS[key], Visual = visual,
+			Tint = if type(visual) == "table" and typeof(visual.Tint) == "Color3" then visual.Tint elseif visual == nil and typeof(f.Color) == "Color3" then f.Color else nil,
+		}
+	end
+	local b = packet.Fighters.B
+	local rules = CombatConfig.ChallengeRules[packet.Rule or "Classic"]
+	local title = if b.Boss then "BOSS FIGHT  ·  LEVEL " .. tostring(b.Level)
+		elseif b.Level then "CAMPAIGN  ·  LEVEL " .. b.Level
+		elseif packet.Mode == "Tutorial" then "FIRST FIGHT"
+		elseif rules and rules ~= CombatConfig.ChallengeRules.Classic then string.upper(rules.DisplayName)
+		else string.upper(tostring(packet.Mode))
+	if packet.BestOf > 1 then
+		title ..= "  ·  BEST OF " .. packet.BestOf
+	end
+	VersusIntro.Play({ Title = title, Boss = b.Boss, Calm = self.ReducedMotion, A = side("A"), B = side("B") })
+	self._introFrom = math.min(VersusIntro.OpenAt - 0.15, packet.Intro - 0.8)
+end
+
+-- Entrances: both robots walk from their corner to the centre; bosses get a heavier entrance. In your own fight they
+-- set off as the versus screen opens.
 function CombatPresenter:_intro()
 	local packet = self.Packet
-	local walk = math.max(packet.Intro - 0.9, 0.3)
+	local own = self._introFrom ~= nil
+	local from_ = self._introFrom or 0
+	local walk = math.max(packet.Intro - from_ - (if own then 0.7 else 0.9), 0.3)
 	for _, side in { "A", "B" } do
 		local rig = self.Rigs[side]
-		rig:Play("Walk")
 		local floats = rig.Character ~= nil and rig.Character.Float
 		for s = 0, if floats then -1 else math.floor(walk / 0.42) do
-			self:_later(s * 0.42 + (if side == "B" then 0.2 else 0), function()
+			self:_later(from_ + s * 0.42 + (if side == "B" then 0.2 else 0), function()
 				self.Effects:Sound(P.Sounds.Step, rig:GetChest(), if packet.Fighters[side].Boss then 1.6 else 0.9)
 			end)
 		end
 		local from, to = self._startPos[side], self._fightPos[side]
-		self:_tween(walk, function(a)
-			self:_placeAt(side, from:Lerp(to, a))
-		end, function()
-			if not rig:Taunt() then
-				rig:Play("Idle", { Fade = 0.2 })
-			end
-		end)
+		local function enter()
+			rig:Play("Walk")
+			self:_tween(walk, function(a)
+				self:_placeAt(side, from:Lerp(to, a))
+			end, function()
+				if own or not rig:Taunt() then -- in your own fight it already showed off on the versus screen
+					rig:Play("Idle", { Fade = 0.2 })
+				end
+			end)
+		end
+		if own then
+			self:_later(from_, enter)
+		else
+			enter()
+		end
 	end
 	local b = packet.Fighters.B
-	if b.Boss then
+	if own then
+		self:_later(math.max(packet.Intro - 1.25, 0), function()
+			self.HUD:Banner("READY?", Color3.new(1, 1, 1), 0.85)
+		end)
+		if b.Boss then
+			self.Effects:Shake(0.6)
+		end
+		CombatPresenter.Crowd:Fire(if b.Boss then "Roar" else "Cheer", if b.Boss then 1 else 0.6)
+	elseif b.Boss then
 		self.HUD:Banner("BOSS: " .. string.upper(b.Name or "?"), Color3.fromRGB(255, 80, 60), packet.Intro - 0.6)
 		self.Effects:Shake(0.6)
 		CombatPresenter.Crowd:Fire("Roar", 1)
@@ -567,7 +625,7 @@ function CombatPresenter:_updateCamera(dt: number)
 	local camera = self._camera
 	if self._shownAt > 0 then
 		if os.clock() < self._shownAt then
-			return -- the spiral is still closing over the map
+			return -- the versus screen is still closing over the map
 		end
 		self._shownAt = 0
 		self.HUD.Gui.Enabled = true
@@ -605,13 +663,14 @@ function CombatPresenter:_updateCamera(dt: number)
 	end
 	self._punchIn *= math.exp(-dt * 3.5)
 	self._cameraTime = (self._cameraTime or 0) + dt
-	local entrance = if calm then 0 else 1 - math.clamp(time / math.max(self.Packet.Intro, 0.1), 0, 1)
+	local from = self._introFrom or 0
+	local entrance = if calm then 0 else 1 - math.clamp((time - from) / math.max(self.Packet.Intro - from, 0.1), 0, 1)
 	entrance *= entrance
-	-- The entrance: the camera spirals down onto the ring.
-	local orbit = self._orbit + entrance * 5.2 + (if calm then 0 else 0.2 * math.sin(self._cameraTime * 0.33))
+	-- The entrance: the camera swings in from one side, down to the ring.
+	local orbit = self._orbit + entrance * 1.1 + (if calm then 0 else 0.2 * math.sin(self._cameraTime * 0.33))
 	local out = self.Axis * -math.sin(orbit) + self._side * math.cos(orbit)
-	local distance = P.CameraDistance + math.max(0, between.Magnitude - 9) * 0.45 + entrance * 20
-	local height = P.CameraHeight + entrance * 20 + (if calm then 0 else 1.6 * math.sin(self._cameraTime * 0.21))
+	local distance = P.CameraDistance + math.max(0, between.Magnitude - 9) * 0.45 + entrance * 16
+	local height = P.CameraHeight + entrance * 9 + (if calm then 0 else 1.6 * math.sin(self._cameraTime * 0.21))
 	local target = mid + Vector3.new(0, 2.7 * P.RigScale, 0)
 	if self._hero and not calm then
 		local rig = self.Rigs[self._hero]
@@ -1251,6 +1310,7 @@ function CombatPresenter:ShowSummary(summary: any, reward: any?)
 	if self.Circles then
 		self.Circles:Clear()
 	end
+	info.Next = self:_nextFight(summary)
 	self.HUD:ShowResult(info, function()
 		self:Destroy()
 	end)
@@ -1261,6 +1321,47 @@ function CombatPresenter:ShowSummary(summary: any, reward: any?)
 	task.delay(12, function()
 		self:Destroy()
 	end)
+end
+
+-- After a win: what the card's "next fight" button does (VictoryCard info.Next). The next campaign level, or another
+-- casual match. nil when there is nothing to go on to.
+function CombatPresenter:_nextFight(summary: any): any?
+	if self.YourSide == nil or summary.Winner ~= self.YourSide or summary.Tutorial then
+		return nil
+	end
+	local start, text, busy
+	if type(summary.Level) == "number" then
+		local level = summary.Level + 1
+		if level > CombatOpponents.MaxLevel then
+			return nil
+		end
+		text, busy = "NEXT: LEVEL " .. level, "STARTING..."
+		start = function(): (boolean, string?)
+			local _, err = CombatNet.StartPve(level) -- its packet closes this one (CombatClient)
+			return err == nil, err
+		end
+	elseif self.Packet.Mode == "Casual" then
+		text, busy = "NEXT MATCH", "JOINING..."
+		start = function(): (boolean, string?)
+			local _, err = CombatNet.JoinQueue("Casual")
+			if err ~= nil and err ~= "AlreadyQueued" then
+				return false, err
+			end
+			if not self._done then -- (a match may have been found already)
+				self:Destroy()
+				CombatPresenter.Searching:Fire()
+			end
+			return true
+		end
+	else
+		return nil
+	end
+	return {
+		Text = text, Busy = busy, Run = start, Auto = CombatPresenter.AutoNext, Seconds = P.AutoNextSeconds,
+		SetAuto = function(on: boolean)
+			CombatPresenter.AutoNext = on
+		end,
+	}
 end
 
 function CombatPresenter:Destroy()

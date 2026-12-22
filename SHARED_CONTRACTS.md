@@ -447,6 +447,14 @@ No schema change: the new saved tables in `Progression` are optional.
 - **Smaller collection rewards** (Person 4): first finds, collection milestones, collection luck and the Collection Bonus upgrade; numbers in `Config`. Rewards already paid stay paid.
 - **Map** (Person 3): the Showcase station (`InspectionBay`) is removed; the parts shop stands there. `Services/ShopStall` also removes the old station from a map built earlier.
 
+
+### 11h. Next fight, versus screen, best parts **(Implemented by Person 1 across areas, v1.11: each owner please review your part)**
+
+- **RobotMath** (Person 2): `Shared.Combat.RobotMath` has the stat formulas and `PowerRating`. `RobotAssembler` uses it, so menus and the server always agree. Results worked out on a client are for showing only.
+- **Result card** (Persons 2 and 3): `info.Next = { Text, Busy, Run, Auto, Seconds, SetAuto }` adds a next-fight button and the auto switch. It uses the existing `Combat_StartPve` and `Combat_JoinQueue`; the server checks them as before.
+- **Versus screen** (Person 2): `Shared.Combat.VersusIntro` replaces `SpiralWipe`. `CombatConfig.Battle.IntroSeconds` is 3.6.
+- **BestParts** (Person 1): `Shared.BestParts`, client side; it equips through `Core_EquipComponent`. No new remotes or save fields.
+
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
@@ -732,3 +740,4 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.8 | 2026-12-21 | Section 11e: Achievement Book, emotes, KO finishers, victory cutscenes, cosmetic crates and packs, `Look` in the battle packet, shops dressed by title. No schema change. |
 | 1.9 | 2026-12-21 | Section 11f: abilities belong to parts (`Combat_SetAbilities` removed), passives, 60 campaign levels, market filters and listing equipped parts, flying screens. No save change. |
 | 1.10 | 2026-12-21 | Section 11g: ranked removed, eight challenge modes and best of five, timing circles (`Combat_HitCircle`, `Combat_BattleUpdate`, `Combat_FeedUpdate`), smaller collection rewards, Showcase replaced by the parts shop. No schema change. |
+| 1.11 | 2026-12-22 | Section 11h: next fight on the result card, versus screen instead of the spiral, `RobotMath` and `BestParts` shared modules. No new remotes, no schema change. |

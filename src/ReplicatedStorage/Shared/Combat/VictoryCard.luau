@@ -4,7 +4,9 @@
 --
 --   local card = VictoryCard.new(screenGui, info, onClose)
 --     info = { Kind = "Win" | "Loss" | "Draw" | "Watch", Title, Lines = { string }, Stats = { { Name, Value } },
---              Calm (Reduced Motion: nothing turns, falls or bounces), Color? (Watch: the winner's corner) }
+--              Calm (Reduced Motion: nothing turns, falls or bounces), Color? (Watch: the winner's corner),
+--              Next? = { Text, Busy, Run = () -> (ok, err?), Auto, Seconds, SetAuto = (on) -> () } }
+--              Next: a button for the next fight, and a switch that starts it by itself after Seconds
 --   card:ShowRewards(rewards, limited?)   { [currency] = amount }: what the fight paid; may come later
 --   VictoryCard.Icon = function(props, currency) -> GuiObject   set by the UI (CurrencyIcon.new); without it words are used
 
@@ -133,20 +135,30 @@ function VictoryCard.new(gui: Instance, info: any, onClose: () -> ())
 	self._rewards = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 30, Visible = false, Parent = content })
 	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10), Wraps = true, Parent = self._rewards })
 
-	local close = make("TextButton", { Name = "Continue", AutoButtonColor = false, BackgroundColor3 = WHITE, Size = UDim2.fromOffset(240, 52), LayoutOrder = 40, Text = "", ZIndex = 4, Parent = content })
-	corner(close, 16)
-	make("UIGradient", { Color = colors(look.Button), Rotation = 90, Parent = close })
-	local word = text({ Text = "CONTINUE", Font = Enum.Font.GothamBlack, TextSize = 21, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = close })
-	make("UIStroke", { Color = look.Dark, Thickness = 2, Parent = word })
-	make("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = WHITE, Transparency = 0.35, Thickness = 2, Parent = close })
-	local press = make("UIScale", { Parent = close })
-	close.MouseEnter:Connect(function()
-		TweenService:Create(press, TweenInfo.new(0.12), { Scale = 1.05 }):Play()
-	end)
-	close.MouseLeave:Connect(function()
-		TweenService:Create(press, TweenInfo.new(0.12), { Scale = 1 }):Play()
-	end)
-	close.Activated:Connect(onClose)
+	local buttons = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 40, Parent = content })
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12), Parent = buttons })
+	local function button(name: string, label: string, width: number, order: number, tint: { Color3 }): (TextButton, TextLabel)
+		local b = make("TextButton", { Name = name, AutoButtonColor = false, BackgroundColor3 = WHITE, Size = UDim2.fromOffset(width, 52), LayoutOrder = order, Text = "", ZIndex = 4, Parent = buttons })
+		corner(b, 16)
+		make("UIGradient", { Color = colors(tint), Rotation = 90, Parent = b })
+		local word = text({ Text = label, Font = Enum.Font.GothamBlack, TextSize = if width < 200 then 17 else 20, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = b })
+		make("UIStroke", { Color = look.Dark, Thickness = 2, Parent = word })
+		make("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = WHITE, Transparency = 0.35, Thickness = 2, Parent = b })
+		local press = make("UIScale", { Parent = b })
+		b.MouseEnter:Connect(function()
+			TweenService:Create(press, TweenInfo.new(0.12), { Scale = 1.05 }):Play()
+		end)
+		b.MouseLeave:Connect(function()
+			TweenService:Create(press, TweenInfo.new(0.12), { Scale = 1 }):Play()
+		end)
+		return b, word
+	end
+	if info.Next then
+		button("Continue", "CONTINUE", 140, 1, { rgb(96, 88, 160), rgb(62, 56, 118) }).Activated:Connect(onClose)
+		self:_next(info.Next, content, button("Next", info.Next.Text, 252, 2, look.Button))
+	else
+		button("Continue", "CONTINUE", 240, 1, look.Button).Activated:Connect(onClose)
+	end
 
 	-- Confetti for a win.
 	local paper = {}
@@ -196,6 +208,82 @@ function VictoryCard.new(gui: Instance, info: any, onClose: () -> ())
 		end
 	end)
 	return self
+end
+
+-- The next-fight button and its "auto" switch. Counting down, the button fills up and says how long is left; pressing
+-- it goes at once, and turning the switch off (or Continue) stops it.
+function VictoryCard:_next(nextFight: any, content: Instance, go: TextButton, word: TextLabel)
+	local on = nextFight.Auto == true
+	local running, count = false, 0
+	local fillClip = make("Frame", { BackgroundTransparency = 1, ClipsDescendants = true, Size = UDim2.fromScale(0, 1), ZIndex = 4, Parent = go })
+	local fill = make("Frame", { BackgroundColor3 = WHITE, BackgroundTransparency = 0.72, BorderSizePixel = 0, Size = UDim2.new(0, 252, 1, 0), ZIndex = 4, Parent = fillClip })
+	corner(fill, 16)
+
+	local row = make("TextButton", { Name = "Auto", AutoButtonColor = false, Text = "", BackgroundTransparency = 1, Size = UDim2.fromOffset(280, 30), LayoutOrder = 41, ZIndex = 4, Parent = content })
+	local label = text({ Text = "Auto next fight", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(0.5, 34, 1, 0), ZIndex = 4, Parent = row })
+	local track = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 46, 0.5, 0), Size = UDim2.fromOffset(46, 24), BorderSizePixel = 0, ZIndex = 4, Parent = row })
+	corner(track, 12)
+	local knob = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 5, Parent = track })
+	corner(knob, 9)
+	local function draw()
+		label.TextColor3 = if on then WHITE else rgb(186, 188, 220)
+		track.BackgroundColor3 = if on then rgb(52, 200, 110) else rgb(70, 66, 110)
+		knob.Position = UDim2.new(0, if on then 25 else 3, 0.5, 0)
+	end
+	draw()
+
+	local function run()
+		if running then
+			return
+		end
+		running = true
+		count += 1
+		fillClip.Size = UDim2.fromScale(0, 1)
+		word.Text = nextFight.Busy
+		local ok, err = nextFight.Run()
+		if ok or self.Root.Parent == nil then
+			return
+		end
+		running = false
+		word.Text = nextFight.Text
+		label.Text = if string.find(tostring(err), "Incomplete:", 1, true) then "Your robot is missing a part" else "Couldn't start it. Try again"
+		label.TextColor3 = rgb(255, 190, 120)
+	end
+	local function countDown()
+		count += 1
+		local mine = count
+		local start = os.clock()
+		while mine == count and self.Root.Parent do
+			local left = nextFight.Seconds - (os.clock() - start)
+			if left <= 0 then
+				run()
+				return
+			end
+			word.Text = nextFight.Text .. "  ·  " .. math.ceil(left)
+			fillClip.Size = UDim2.fromScale(1 - left / nextFight.Seconds, 1)
+			task.wait()
+		end
+	end
+	go.Activated:Connect(run)
+	row.Activated:Connect(function()
+		if running then
+			return
+		end
+		on = not on
+		nextFight.SetAuto(on)
+		label.Text = "Auto next fight"
+		draw()
+		if on then
+			task.spawn(countDown)
+		else
+			count += 1
+			fillClip.Size = UDim2.fromScale(0, 1)
+			word.Text = nextFight.Text
+		end
+	end)
+	if on then
+		task.spawn(countDown)
+	end
 end
 
 function VictoryCard:ShowRewards(rewards: any, limited: boolean?)
