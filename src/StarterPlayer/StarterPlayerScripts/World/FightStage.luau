@@ -1,0 +1,220 @@
+--!strict
+--[[
+	FightStage
+	Owner: Person 3 (World, UI and Events)
+
+	Plays a battle from Person 2's feed with two robots and nothing else: no HUD, no camera. Used for the
+	billboards' live picture and for the fights other players walk past. The fight is the server's own log
+	(BattleFeed), so everybody sees the same punches at the same moment; nothing here decides anything.
+
+	  local stage = FightStage.new(packet, elapsed, { Parent, Frame, Direct?, Sounds? })
+	      Frame   the middle of the canvas, X from the red corner to the blue one
+	      Direct  true inside a ViewportFrame (parts are moved one by one)
+	  stage:Step(dt)      stage:Focus() -> Vector3 (in the Frame's space)     stage.Down (someone is out)
+	  stage:Destroy()
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Combat = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat")
+local MatchPlayback = require(Combat:WaitForChild("MatchPlayback")) :: any
+local RobotRig = require(Combat:WaitForChild("RobotRig")) :: any
+local CombatPresenter = require(Combat:WaitForChild("CombatPresenter")) :: any
+local SoundKit = require(ReplicatedStorage.Shared:WaitForChild("SoundKit"))
+local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
+local P = CombatConfig.Presentation
+
+local FightStage = {}
+FightStage.__index = FightStage
+
+local CORNER = 13 -- where the robots walk in from
+local HALF = P.FightGap * P.RigScale / 2
+
+local function flash(parent: Instance): Part
+	local p = Instance.new("Part")
+	p.Name = "HitFlash"
+	p.Shape = Enum.PartType.Ball
+	p.Material = Enum.Material.Neon
+	p.Size = Vector3.one
+	p.Transparency = 1
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Parent = parent
+	return p
+end
+
+function FightStage.new(packet: any, elapsed: number, opts: any)
+	local self = setmetatable({}, FightStage)
+	local copy = table.clone(packet)
+	copy.Elapsed = elapsed
+	self.Packet = packet
+	self.Playback = MatchPlayback.new(copy)
+	self.Frame = opts.Frame
+	self._sounds = opts.Sounds == true
+	self._folder = Instance.new("Model")
+	self._folder.Name = "FightStage"
+	self._folder.Parent = opts.Parent
+	self.Rigs = {}
+	self._knock = { A = 0, B = 0 }
+	self._walking = false
+	self.Down = nil :: string?
+	for _, side in { "A", "B" } do
+		local f = packet.Fighters[side]
+		local visual = f.Visual
+		local tint = if type(visual) == "table" and typeof(visual.Tint) == "Color3" then visual.Tint elseif typeof(f.Color) == "Color3" then f.Color else nil
+		self.Rigs[side] = RobotRig.new(visual, { Scale = P.RigScale * (if f.Boss then 1.25 else 1), Tint = tint, Name = "Robot" .. side, Parent = self._folder, Direct = opts.Direct })
+	end
+	self._flash = flash(self._folder)
+	self._flashLeft = 0
+	self._windups = CombatPresenter.Windups(packet)
+	self._next = 1
+	while self._windups[self._next] and self._windups[self._next].At < self.Playback:GetTime() do
+		self._next += 1
+	end
+	local state = self.Playback:GetState()
+	for _, side in { "A", "B" } do
+		if state.Health[side] <= 0 then
+			self.Rigs[side]:Play("KO", { Fade = 0 })
+			self.Down = side
+		end
+	end
+	self:Step(0)
+	return self
+end
+
+function FightStage:_place()
+	local intro = math.max(self.Packet.Intro - 0.9, 0.3)
+	local a = math.clamp(self.Playback:GetTime() / intro, 0, 1)
+	local x = CORNER + (HALF - CORNER) * a
+	self.Rigs.A:SetBase(self.Frame * CFrame.new(-x, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0))
+	self.Rigs.B:SetBase(self.Frame * CFrame.new(x, 0, 0) * CFrame.Angles(0, math.pi / 2, 0))
+	local walking = a > 0 and a < 1
+	if walking ~= self._walking then
+		self._walking = walking
+		for _, rig in self.Rigs do
+			rig:Play(if walking then "Walk" else "Idle", { Fade = 0.2 })
+		end
+	end
+end
+
+function FightStage:_sound(name: string, position: Vector3)
+	if self._sounds then
+		SoundKit.Play(name, { Position = position, Volume = 0.55 })
+	end
+end
+
+function FightStage:_event(e: any)
+	if e.Type == "Ability" then
+		local rig = self.Rigs[e.Actor]
+		local playing = rig:Playing()
+		if playing == "Idle" then
+			rig:Play("Charge", { Fade = 0.06 })
+		end
+		self:_sound(CombatConfig.AbilitySounds[e.Ability] or "AbilityGeneric", rig:GetChest())
+		return
+	elseif e.Type ~= "Attack" and e.Type ~= "Burn" then
+		return
+	end
+	local rig = self.Rigs[e.Target]
+	if not rig then
+		return
+	end
+	local chest = rig:GetChest()
+	if e.Health[e.Target] <= 0 then
+		rig:Play("KO", { Fade = 0.03 })
+		self.Down = e.Target
+		self._knock[e.Target] += 2 * rig.Scale
+		self:_sound("KO", chest)
+	elseif e.Type == "Burn" then
+		return
+	elseif e.Result == "Hit" then
+		self._knock[e.Target] += (if e.Kind == "Titan" then 3.2 elseif e.Stagger then 1.8 elseif e.Heavy then 1 else 0.5) * rig.Scale
+		local playing = rig:Playing()
+		if e.Stagger then
+			rig:Play("Stagger", { Fade = 0.04 })
+		elseif playing == "Idle" or playing == "Hit" then
+			rig:Play("Hit", { Fade = 0.04 })
+		end
+		self:_sound(CombatPresenter.HitSound(e, CombatPresenter.AttackAnim(e, self.Packet.Fighters[e.Actor], false)), chest)
+	elseif e.Result == "Dodge" or e.Result == "Block" then
+		rig:Play(e.Result, { Fade = 0.04 })
+		self:_sound(e.Result, chest)
+	end
+	if e.Result == "Hit" or e.Result == "Block" then
+		self._flash.Color = if e.Result == "Block" then P.Colors.Block elseif e.Crit then P.Colors.Crit else Color3.fromRGB(255, 232, 196)
+		self._flash.Position = chest
+		self._flashSize = if e.Heavy or e.Crit or e.Kind == "Titan" then 3.4 else 2
+		self._flashLeft = 0.14
+	end
+end
+
+function FightStage:Step(dt: number)
+	local steps = self.Playback:Advance(dt)
+	local time = self.Playback:GetTime()
+	local w = self._windups[self._next]
+	while w and w.At <= time do
+		if time - w.At < 0.5 then -- after a pause, old punches are skipped
+			self.Rigs[w.Side]:Play(w.Anim, { Fade = 0.05 })
+		end
+		self._next += 1
+		w = self._windups[self._next]
+	end
+	local late = dt > 0.5
+	for _, step in steps do
+		if step.Kind == "GameStart" then
+			self.Down = nil
+			for _, rig in self.Rigs do
+				rig:Play("Idle", { Fade = 0.4 })
+			end
+			self:_sound("Bell", self.Frame.Position)
+		elseif step.Kind == "Event" and (not late or step.Event.Health.A <= 0 or step.Event.Health.B <= 0) then
+			self:_event(step.Event)
+		elseif step.Kind == "Outro" then
+			for side, rig in self.Rigs do
+				if side == step.Winner then
+					rig:Play("Victory", { Fade = 0.2 })
+				elseif step.Winner ~= "Draw" and rig:Playing() ~= "KO" then
+					rig:Play("Defeat", { Fade = 0.2 })
+				end
+			end
+		end
+	end
+	self:_place()
+	for side, rig in self.Rigs do
+		self._knock[side] *= math.exp(-dt * 5)
+		rig.Offset = Vector3.new(0, 0, self._knock[side])
+		rig:Step(math.min(dt, 0.25))
+	end
+	if self._flashLeft > -1 then
+		self._flashLeft -= dt
+		local k = math.clamp(self._flashLeft / 0.14, 0, 1)
+		self._flash.Transparency = 1 - 0.75 * k
+		self._flash.Size = Vector3.one * math.max((self._flashSize or 1) * (1.25 - 0.5 * k), 0.1)
+		if k == 0 then
+			self._flash.Transparency = 1
+			self._flashLeft = -1
+		end
+	end
+end
+
+-- Where a camera should look: between the robots, or toward the one that went down.
+function FightStage:Focus(): Vector3
+	local mid = Vector3.new(0, 4.4, 0)
+	if self.Down then
+		local x = if self.Down == "A" then -HALF else HALF
+		return mid:Lerp(Vector3.new(x, 2.4, 0), 0.4)
+	end
+	return mid
+end
+
+function FightStage:Destroy()
+	for _, rig in self.Rigs do
+		rig:Destroy()
+	end
+	self._folder:Destroy()
+end
+
+return FightStage

@@ -6,8 +6,8 @@
 	Draws the fights happening in this server on the world's TVs:
 	  - each ring's hanging scoreboard (parts tagged "FightScreen" with a RingId): the two robots,
 	    their owners and health, and the winner, or "OPEN" when the ring is free;
-	  - the two big billboards (FightScreen with Billboard = true): every live fight, and the
-	    weather with its boost.
+	  - the two big billboards (FightScreen with Billboard = true): a live picture of a fight from
+	    its camera drones (World/LiveBoard), and the weather with its boost.
 	Data comes from Person 2's BattleFeed (one message per battle start and end; health is replayed
 	locally), so redrawing costs no network traffic. Display only.
 
@@ -18,9 +18,12 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local UI = script.Parent.Parent:WaitForChild("UI")
 local WorldState = require(UI:WaitForChild("Lib"):WaitForChild("WorldState"))
+
+local LiveBoard = require(script.Parent:WaitForChild("LiveBoard"))
 
 local FightScreens = {}
 
@@ -32,11 +35,8 @@ local DIM = Color3.fromRGB(130, 140, 155)
 local WHITE = Color3.fromRGB(240, 244, 250)
 
 type Panel = { Root: Frame, Title: TextLabel, NameA: TextLabel, NameB: TextLabel, OwnerA: TextLabel, OwnerB: TextLabel, BarA: Frame, BarB: Frame, Status: TextLabel, Versus: TextLabel }
-type BoardRow = { Frame: Frame, Ring: TextLabel, NameA: TextLabel, NameB: TextLabel, BarA: Frame, BarB: Frame }
-type Board = { Rows: { BoardRow }, Empty: TextLabel, Weather: TextLabel }
-
 local ringPanels: { [number]: { Panel } } = {}
-local boards: { Board } = {}
+local boards: { any } = {}
 local folder: Instance -- PlayerGui (SurfaceGuis there with ResetOnSpawn = false survive respawns)
 
 local function make(className: string, props: { [string]: any }): any
@@ -150,28 +150,6 @@ end
 -- Billboards
 ----------------------------------------------------------------------
 
-local MAX_ROWS = 4
-
-local function billboard(gui: SurfaceGui): Board
-	local root = make("Frame", { BackgroundColor3 = DARK, Size = UDim2.fromScale(1, 1), Parent = gui })
-	text(root, { Text = "LIVE FIGHTS", TextColor3 = GOLD, Position = UDim2.fromScale(0.04, 0.03), Size = UDim2.fromScale(0.92, 0.14) })
-	local rows = {}
-	for i = 1, MAX_ROWS do
-		local y = 0.2 + (i - 1) * 0.16
-		local row = make("Frame", { BackgroundColor3 = Color3.fromRGB(26, 29, 36), BorderSizePixel = 0, Position = UDim2.fromScale(0.03, y), Size = UDim2.fromScale(0.94, 0.14), Parent = root })
-		make("UICorner", { CornerRadius = UDim.new(0.2, 0), Parent = row })
-		local ring = text(row, { Text = "", TextColor3 = GOLD, Position = UDim2.fromScale(0.01, 0.1), Size = UDim2.fromScale(0.12, 0.8) })
-		local nameA = text(row, { Text = "", TextColor3 = RED, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromScale(0.15, 0.05), Size = UDim2.fromScale(0.33, 0.5) })
-		local nameB = text(row, { Text = "", TextColor3 = BLUE, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromScale(0.52, 0.05), Size = UDim2.fromScale(0.45, 0.5) })
-		local barA = bar(row, UDim2.fromScale(0.15, 0.65), UDim2.fromScale(0.36, 0.2), RED, false)
-		local barB = bar(row, UDim2.fromScale(0.6, 0.65), UDim2.fromScale(0.37, 0.2), BLUE, true)
-		table.insert(rows, { Frame = row, Ring = ring, NameA = nameA, NameB = nameB, BarA = barA, BarB = barB })
-	end
-	local empty = text(root, { Text = "NO FIGHTS RIGHT NOW · START ONE AT THE FIGHTS STATION", Font = Enum.Font.GothamBold, TextColor3 = DIM, Position = UDim2.fromScale(0.06, 0.38), Size = UDim2.fromScale(0.88, 0.14) })
-	local weather = text(root, { Text = "", Font = Enum.Font.GothamBold, TextColor3 = WHITE, Position = UDim2.fromScale(0.04, 0.86), Size = UDim2.fromScale(0.92, 0.1) })
-	return { Rows = rows, Empty = empty, Weather = weather }
-end
-
 -- "Blizzard · Luck +0.25" (the boost Core applies through EventModifierService; display only).
 function FightScreens.WeatherLine(def: any): string
 	local boosts = {}
@@ -185,22 +163,6 @@ function FightScreens.WeatherLine(def: any): string
 		end
 	end
 	return string.upper(tostring(def.DisplayName)) .. " · " .. (if #boosts > 0 then table.concat(boosts, ", ") else "no boost")
-end
-
-local function drawBoard(board: Board, live: { any }, weatherLine: string)
-	for i, row in board.Rows do
-		local b = live[i]
-		row.Frame.Visible = b ~= nil
-		if b then
-			row.Ring.Text = if b.RingId then "R" .. b.RingId else "—"
-			row.NameA.Text = string.upper(tostring(b.A.Name or "?"))
-			row.NameB.Text = if b.Winner and b.Winner ~= "Draw" then string.upper(tostring(b[b.Winner].Name)) .. " WINS" elseif b.Winner == "Draw" then "DRAW" else string.upper(tostring(b.B.Name or "?"))
-			row.BarA.Size = UDim2.fromScale(math.clamp(b.A.Health / b.A.MaxHealth, 0, 1), 1)
-			row.BarB.Size = UDim2.fromScale(math.clamp(b.B.Health / b.B.MaxHealth, 0, 1), 1)
-		end
-	end
-	board.Empty.Visible = #live == 0
-	board.Weather.Text = "WEATHER: " .. weatherLine
 end
 
 ----------------------------------------------------------------------
@@ -222,7 +184,7 @@ local function attach(part: Instance)
 		ringPanels[ringId] = list
 	elseif part:GetAttribute("Billboard") then
 		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
-			table.insert(boards, billboard(surface(part, face, 25)))
+			table.insert(boards, LiveBoard.new(surface(part, face, 30), part, face, #boards // 2 + 1))
 		end
 	end
 end
@@ -247,6 +209,11 @@ function FightScreens.Init()
 		return
 	end
 	BattleFeed.Start()
+	RunService.Heartbeat:Connect(function(dt)
+		for _, board in boards do
+			board:Step(dt)
+		end
+	end)
 	task.spawn(function()
 		while true do
 			local live = BattleFeed.GetLive()
@@ -267,7 +234,7 @@ function FightScreens.Init()
 			end
 			local weatherLine = FightScreens.WeatherLine(WorldState.Get().Weather.Def)
 			for _, board in boards do
-				drawBoard(board, live, weatherLine)
+				board:Draw(live, weatherLine)
 			end
 			task.wait(0.25)
 		end

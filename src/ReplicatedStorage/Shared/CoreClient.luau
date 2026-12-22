@@ -40,6 +40,9 @@
 	  CoreClient.SetLocked(uid, locked)  CoreClient.SetSetting(id, value)
 	  CoreClient.DeleteLoadout(index)                 -> { ok, err? }  ("last_loadout" for the only preset)
 	  CoreClient.UpgradeComponent(uid)                -> { ok, Component?, err? }
+	  CoreClient.RepairComponent(uid)                 -> { ok, Component?, err? }  raises Condition for Scrap
+	  CoreClient.OpenMachines(poolId, count)          -> { ok, Results?, err? }    Results may be shorter than count
+	  CoreClient.UpgradeStation(level)                -> { ok, err? }  welding station; progress is in profile.Station
 	  CoreClient.SalvageComponents({ uid, ... })      -> { ok, Scrap?, Count?, err? }
 	  CoreClient.SellComponents({ uid, ... })         -> { ok, Credits?, Count?, err? }
 	      Up to Config.PartEconomy.Value.MaxBatch parts per call; locked or equipped parts
@@ -107,6 +110,15 @@ end
 
 function CoreClient.OpenMachine(poolId: string)
 	return invoke("Core_OpenMachine", poolId)
+end
+function CoreClient.OpenMachines(poolId: string, count: number)
+	return invoke("Core_OpenMachines", poolId, count)
+end
+function CoreClient.UpgradeStation(level: number)
+	return invoke("Core_UpgradeStation", level)
+end
+function CoreClient.RepairComponent(uid: string)
+	return invoke("Core_RepairComponent", uid)
 end
 function CoreClient.GetOdds(poolId: string)
 	return invoke("Core_GetOdds", poolId)

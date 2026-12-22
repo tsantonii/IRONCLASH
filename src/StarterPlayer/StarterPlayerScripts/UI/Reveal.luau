@@ -12,10 +12,12 @@
 	  * The capsule stays neutral steel until the item is revealed.
 
 	Usage: Reveal.Play({ DisplayName, Rarity, Slot, Variant? })  -- yields until dismissed
+	       Reveal.PlayMany({ item, ... })                         -- the same for a batch, all on one page
 ]]
 
 local Ui = require(script.Parent.Lib.Ui)
 local Settings = require(script.Parent.Lib.Settings)
+local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
 local ItemCard = require(script.Parent.Components.ItemCard)
 
 local Theme = Ui.Theme
@@ -147,7 +149,12 @@ function Reveal.Play(item: Item)
 	local suspense = if reduce then math.min(tier.Suspense, 0.4) else tier.Suspense
 	local shake = if reduce then 0 else tier.Shake
 	local elapsed = 0
+	local rattle = 0
 	while elapsed < suspense do
+		if elapsed >= rattle then
+			SoundKit.Play("CapsuleShake")
+			rattle += 0.42
+		end
 		local k = elapsed / math.max(suspense, 0.01) -- shake grows toward the reveal
 		capsule.Position = UDim2.new(0.5, (math.random() - 0.5) * shake * (0.4 + k), 0.5, (math.random() - 0.5) * shake * (0.4 + k))
 		capsule.Rotation = (math.random() - 0.5) * shake * 0.6 * k
@@ -156,6 +163,7 @@ function Reveal.Play(item: Item)
 
 	-- 2. Pop: flash, rays and sparks in the real rarity/variant colours.
 	capsule:Destroy()
+	SoundKit.Play("Reveal" .. math.clamp(rarity.Tier, 1, 5))
 	if tier.Flash > 0 and not reduce then
 		local flash = Ui.make("Frame", {
 			BackgroundColor3 = Color3.new(1, 1, 1),
@@ -260,6 +268,78 @@ function Reveal.Play(item: Item)
 	task.wait(0.22)
 	root:Destroy()
 	dismissed:Destroy()
+	playing = false
+end
+
+-- Several items from one request: every card on one page, commonest first so the best lands last.
+-- The same honesty rules: exactly the items given, and the closing effect is the best item's own tier.
+function Reveal.PlayMany(items: { Item })
+	if playing or #items == 0 then
+		return
+	elseif #items == 1 then
+		return Reveal.Play(items[1])
+	end
+	playing = true
+	local reduce = Settings.Get("ReduceEffects")
+	local sorted = table.clone(items)
+	table.sort(sorted, function(a, b)
+		local ra, rb = Theme.GetRarity(a.Rarity).Order, Theme.GetRarity(b.Rarity).Order
+		if ra ~= rb then
+			return ra < rb
+		end
+		return a.DisplayName < b.DisplayName
+	end)
+	local best = Theme.GetRarity(sorted[#sorted].Rarity)
+
+	local root = Ui.make("Frame", { BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Active = true, Parent = gui })
+	Ui.tween(root, 0.2, { BackgroundTransparency = 0.25 })
+	Ui.label({ Text = #sorted .. " PARTS", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Huge, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 24), Size = UDim2.fromOffset(700, 0), Parent = root })
+	local count = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Body, TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 76), Size = UDim2.fromOffset(900, 0), Parent = root })
+	local grid = Ui.make("ScrollingFrame", {
+		BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 112), Size = UDim2.new(0.9, 0, 1, -112 - 96),
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 6, Parent = root,
+	})
+	Ui.make("UISizeConstraint", { MaxSize = Vector2.new(1010, 2000), Parent = grid })
+	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(132, 150), CellPadding = UDim2.fromOffset(10, 10), HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	Ui.make("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), Parent = grid })
+
+	-- Everything together takes about two seconds, however many there are.
+	local gap = if reduce then 0 else math.clamp(2 / #sorted, 0.04, 0.22)
+	local tally: { [string]: number } = {}
+	for i, item in sorted do
+		local card = ItemCard.new({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Variant, LayoutOrder = i })
+		local scale = Ui.make("UIScale", { Scale = if reduce then 1 else 0.3, Parent = card })
+		card.Parent = grid
+		Ui.tween(scale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back)
+		tally[item.Rarity] = (tally[item.Rarity] or 0) + 1
+		if gap > 0 then
+			if i < #sorted then
+				SoundKit.Play("BatchTick", { Pitch = 1 + 0.35 * i / #sorted })
+			end
+			grid.CanvasPosition = Vector2.new(0, 1e6)
+			task.wait(gap)
+		end
+	end
+	SoundKit.Play("Reveal" .. math.clamp(best.Tier, 1, 5))
+	if not reduce then
+		burst(root, (Theme.Reveal[best.Tier] or Theme.Reveal[1]).Particles, { best.Color })
+	end
+	local names = {}
+	for rarity in tally do
+		table.insert(names, rarity)
+	end
+	table.sort(names, function(a, b)
+		return Theme.GetRarity(a).Order > Theme.GetRarity(b).Order
+	end)
+	for i, rarity in names do
+		names[i] = tally[rarity] .. " " .. rarity
+	end
+	count.Text = table.concat(names, "  ·  ")
+	count.TextColor3 = best.Color
+
+	local done = Ui.button({ Text = "Continue", Font = Theme.Fonts.Display, TextSize = 20, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), Size = UDim2.fromOffset(240, 56), Parent = root }, "Accent")
+	done.Activated:Wait()
+	root:Destroy()
 	playing = false
 end
 

@@ -14,6 +14,7 @@ local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
 local Theme = Ui.Theme
 local P = Ui.P
 
@@ -76,6 +77,7 @@ function ScreenManager.Init()
 	})
 	local close = Ui.button({
 		Text = "X",
+		Sound = "",
 		Size = UDim2.fromOffset(44, 44),
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -8, 0, 6),
@@ -152,6 +154,7 @@ function ScreenManager.Open(name: string)
 		Ui.tween(dim, Theme.TweenNormal, { BackgroundTransparency = 0.45 })
 		Ui.tween(windowScale, Theme.TweenNormal, { Scale = 1 }, Enum.EasingStyle.Back)
 	end
+	SoundKit.Play("Open")
 	GuiService.SelectedObject = nil
 	opened:Fire(name)
 end
@@ -170,6 +173,7 @@ function ScreenManager.Close()
 	end
 	local closing = built[current]
 	current = nil
+	SoundKit.Play("Close")
 	Ui.tween(dim, Theme.TweenFast, { BackgroundTransparency = 1 })
 	local tw = Ui.tween(windowScale, Theme.TweenFast, { Scale = 0.94 })
 	tw.Completed:Once(function()

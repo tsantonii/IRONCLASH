@@ -22,6 +22,9 @@ local Components = require(script.Parent.Parent.Config.Components)
 local Inventory = require(script.Parent.Parent.Config.Inventory)
 local PartEconomy = require(script.Parent.Parent.Config.PartEconomy)
 
+local MachineBatch = require(script.Parent.Parent.Config.MachineBatch)
+local Weld = require(script.Parent.Parent.Config.Weld)
+
 local UID = { Type = "string", MaxLength = 64 }
 local UID_LIST = { Type = "list", Of = UID, MaxItems = PartEconomy.Value.MaxBatch }
 local LOADOUT_INDEX = { Type = "integer", Min = 1, Max = Inventory.MaxLoadouts }
@@ -48,6 +51,22 @@ local Definitions = {
 		Args = { POOL_ID },
 		Rate = { Capacity = 3, PerSecond = 2 },
 		Exclusive = true,
+	},
+	-- (poolId, count) -> { ok = true, Results = { { Component, IsNewDiscovery, DiscoveryReward } }, err? } | { ok = false, err }
+	-- Opens up to count machines one after the other; err says why it stopped early (e.g. out of money).
+	Core_OpenMachines = {
+		Kind = "Function",
+		From = "Client",
+		Args = { POOL_ID, { Type = "integer", Min = 1, Max = MachineBatch.Max } },
+		Rate = { Capacity = 2, PerSecond = 0.5 },
+		Exclusive = true,
+	},
+	-- (level the player is looking at) -> { ok, err? }   starts the welding station's next upgrade (Scrap + time)
+	Core_UpgradeStation = {
+		Kind = "Function",
+		From = "Client",
+		Args = { { Type = "integer", Min = 1, Max = Weld.MaxLevel } },
+		Rate = { Capacity = 4, PerSecond = 1 },
 	},
 	-- (poolId) -> { ok = true, Odds } | { ok = false, err }   (odds include the caller's luck)
 	Core_GetOdds = { Kind = "Function", From = "Client", Args = { POOL_ID }, Rate = { Capacity = 5, PerSecond = 2 } },
@@ -77,6 +96,8 @@ local Definitions = {
 	Core_DeleteLoadout = { Kind = "Function", From = "Client", Args = { LOADOUT_INDEX }, Rate = { Capacity = 3, PerSecond = 0.5 } },
 	-- (componentUid) -> { ok, Component?, err? }   +1 upgrade level for Credits
 	Core_UpgradeComponent = { Kind = "Function", From = "Client", Args = { UID }, Rate = { Capacity = 10, PerSecond = 4 } },
+	-- (componentUid) -> { ok, Component?, err? }   raises a part's condition for Scrap
+	Core_RepairComponent = { Kind = "Function", From = "Client", Args = { UID }, Rate = { Capacity = 10, PerSecond = 4 } },
 	-- ({ componentUid }) -> { ok, Scrap?, Count?, err? }   destroys the parts for Scrap
 	Core_SalvageComponents = { Kind = "Function", From = "Client", Args = { UID_LIST }, Rate = { Capacity = 4, PerSecond = 1 } },
 	-- ({ componentUid }) -> { ok, Credits?, Count?, err? }   destroys the parts for Credits

@@ -30,6 +30,7 @@ local MatchPlayback = require(script.Parent.MatchPlayback) :: any
 local RobotRig = require(script.Parent.RobotRig) :: any
 local CombatEffects = require(script.Parent.CombatEffects) :: any
 local CombatHUD = require(script.Parent.CombatHUD) :: any
+local DroneCam = require(script.Parent.DroneCam) :: any
 
 local P = CombatConfig.Presentation
 local COLORS = P.Colors
@@ -68,6 +69,51 @@ local function attackAnim(event: any, fighter: any, alternate: boolean): string
 		return "Heavy"
 	end
 	return if alternate then "Cross" else "Jab"
+end
+
+CombatPresenter.AttackAnim = attackAnim
+
+-- The Config/Sounds name of a punch that lands. `anim` is the swing it was thrown with.
+function CombatPresenter.HitSound(event: any, anim: string): string
+	if event.Kind == "Titan" then
+		return "TitanHit"
+	elseif event.Kind == "Inferno" then
+		return "InfernoHit"
+	elseif event.Heavy or anim == "Heavy" then
+		return "Heavy"
+	end
+	return if anim == "Cross" then "Cross" else "Jab"
+end
+
+-- Every swing of a battle in order, with when it must start (battle time) for its impact to be on time.
+function CombatPresenter.Windups(packet: any): { any }
+	local windups = {}
+	local t = packet.Intro
+	for g, game in packet.Games do
+		if g > 1 then
+			t += packet.Gap
+		end
+		local alternate = { A = false, B = false }
+		for _, e in game.Events do
+			if e.Type == "Attack" then
+				local anim = attackAnim(e, packet.Fighters[e.Actor], alternate[e.Actor])
+				if anim == "Jab" or anim == "Cross" then
+					alternate[e.Actor] = not alternate[e.Actor]
+				end
+				table.insert(windups, {
+					At = t + e.T - (if FOLLOW_UP[e.Kind] then 0 else CONTACT[anim]),
+					Side = e.Actor,
+					Anim = anim,
+					Event = e,
+				})
+			end
+		end
+		t += game.Duration
+	end
+	table.sort(windups, function(a, b)
+		return a.At < b.At
+	end)
+	return windups
 end
 
 ---------------------------------------------------------------- Arena
@@ -194,35 +240,24 @@ function CombatPresenter.new(packet: any, options: any?)
 	end
 	self:_placeAt("A", self._startPos.A)
 	self:_placeAt("B", self._startPos.B)
-	self._cameraIgnore = ignore -- effects (with both robots) and player characters
-
-	-- The attack wind-ups we'll need to start early, in battle time.
-	self._windups = {}
-	local t = packet.Intro
-	for g, game in packet.Games do
-		if g > 1 then
-			t += packet.Gap
-		end
-		local alternate = { A = false, B = false }
-		for _, e in game.Events do
-			if e.Type == "Attack" then
-				local anim = attackAnim(e, packet.Fighters[e.Actor], alternate[e.Actor])
-				if anim == "Jab" or anim == "Cross" then
-					alternate[e.Actor] = not alternate[e.Actor]
+	-- This ring's ropes fade while the fight is on screen, and the camera may look through them.
+	self._ropes = {}
+	for _, ring in CollectionService:GetTagged(CombatConfig.Rings.Tag) do
+		if packet.RingId ~= nil and ring:GetAttribute("RingId") == packet.RingId then
+			for _, d in ring:GetDescendants() do
+				if d:IsA("BasePart") and d.Name == "Rope" then
+					d.LocalTransparencyModifier = P.RopeFade or 0
+					table.insert(self._ropes, d)
+					table.insert(ignore, d)
 				end
-				local follow = FOLLOW_UP[e.Kind] == true
-				table.insert(self._windups, {
-					At = t + e.T - (if follow then 0 else CONTACT[anim]),
-					Side = e.Actor,
-					Anim = anim,
-				})
 			end
 		end
-		t += game.Duration
 	end
-	table.sort(self._windups, function(a, b)
-		return a.At < b.At
-	end)
+	self._cameraIgnore = ignore -- effects (with both robots), player characters and ropes
+
+	-- The attack wind-ups we'll need to start early, in battle time.
+	self._windups = CombatPresenter.Windups(packet)
+	self._swing = {} -- the swing each attack was thrown with, for its sound
 	self._windupIndex = 1
 	while self._windups[self._windupIndex] and self._windups[self._windupIndex].At < self.Playback:GetTime() do
 		self._windupIndex += 1
@@ -236,6 +271,15 @@ function CombatPresenter.new(packet: any, options: any?)
 		self:Skip()
 	end)
 	self:_syncBars()
+	-- The crowd is heard as well as seen; one reaction at a time, a bigger one may cut in.
+	local crowdUntil, crowdLevel = 0, 0
+	table.insert(self._connections, CombatPresenter.Crowd.Event:Connect(function(reaction, intensity)
+		local level = tonumber(intensity) or 0.5
+		if os.clock() > crowdUntil or level > crowdLevel + 0.2 then
+			crowdUntil, crowdLevel = os.clock() + 1.6, level
+			self.Effects:Sound(P.CrowdSounds[reaction], nil, 0.35 + 0.65 * level)
+		end
+	end))
 	self._camera = workspace.CurrentCamera
 	if P.TakeCamera and self._camera then
 		self._previousCamera = { Type = self._camera.CameraType, Subject = self._camera.CameraSubject, FieldOfView = self._camera.FieldOfView }
@@ -243,6 +287,11 @@ function CombatPresenter.new(packet: any, options: any?)
 		self._camera.FieldOfView = 55
 	end
 	self._focus = nil -- side the camera leans toward (KO)
+	-- Spectators get the camera drones' view: a slow flight around the ring. Fighters keep the steady side view.
+	if self.YourSide == nil and not self.ReducedMotion then
+		self._drone = DroneCam.new(0.3)
+		self._droneFrame = CFrame.fromMatrix(centre, axis, Vector3.yAxis)
+	end
 	self:_showOnScreens()
 
 	if self.Playback:GetTime() <= 0 then
@@ -290,6 +339,11 @@ function CombatPresenter:_intro()
 	for _, side in { "A", "B" } do
 		local rig = self.Rigs[side]
 		rig:Play("Walk")
+		for s = 0, math.floor(walk / 0.42) do
+			self:_later(s * 0.42 + (if side == "B" then 0.2 else 0), function()
+				self.Effects:Sound(P.Sounds.Step, rig:GetChest(), if packet.Fighters[side].Boss then 1.6 else 0.9)
+			end)
+		end
 		local from, to = self._startPos[side], self._fightPos[side]
 		self:_tween(walk, function(a)
 			self:_placeAt(side, from:Lerp(to, a))
@@ -367,6 +421,8 @@ function CombatPresenter:_update(dt: number)
 	local w = self._windups[self._windupIndex]
 	while w and w.At <= time do
 		self.Rigs[w.Side]:Play(w.Anim, { Fade = 0.05 })
+		self._swing[w.Event] = w.Anim
+		self.Effects:Sound(if w.Anim == "Titan" then "SwingTitan" elseif w.Anim == "Heavy" then "SwingHeavy" else "Swing", self.Rigs[w.Side]:GetChest())
 		self._windupIndex += 1
 		w = self._windups[self._windupIndex]
 	end
@@ -424,6 +480,14 @@ end
 function CombatPresenter:_updateCamera(dt: number)
 	local camera = self._camera
 	if not (P.TakeCamera and camera) then
+		return
+	end
+	if self._drone then
+		local down = self._focus
+		local x = if down == "A" then -4 elseif down == "B" then 4 else 0
+		self._drone:Step(dt, Vector3.new(x * 0.7, if down then 2.8 else 4.4, 0), { Close = down ~= nil })
+		camera.FieldOfView = self._drone.FieldOfView
+		camera.CFrame = self._droneFrame * self._drone:GetCFrame() * CFrame.new(self.Effects:ShakeOffset(dt, P.MaxShake * 0.5))
 		return
 	end
 	local a, b = self.Rigs.A.Base.Position, self.Rigs.B.Base.Position
@@ -591,7 +655,10 @@ function CombatPresenter:_attack(e: any)
 			target:Play("Hit", { Fade = 0.04 })
 		end
 		self.Effects:Shake(math.clamp(share * 4 + (if e.Crit then 0.3 else 0) + (if e.Kind == "Titan" then 0.5 else 0), 0.08, 1))
-		self.Effects:Sound(if e.Heavy or e.Crit then P.Sounds.HeavyHit else P.Sounds.Hit, chest)
+		self.Effects:Sound(CombatPresenter.HitSound(e, self._swing[e] or "Jab"), chest)
+		if e.Stagger then
+			self.Effects:Sound(P.Sounds.Stagger, chest)
+		end
 		if e.Kind == "Titan" then
 			self.Effects:Shockwave(target.Base.Position + Vector3.new(0, 0.3, 0), CombatConfig.Abilities.TitanPunch.Color or COLORS.Crit, 16 * attacker.Scale)
 			self:_slowMotion(0.35)
@@ -674,6 +741,7 @@ end
 
 function CombatPresenter:_burn(e: any)
 	local target = self.Rigs[e.Target]
+	self.Effects:Sound(P.Sounds.Burn, target:GetChest())
 	if P.DamageNumbers then
 		self.Effects:Number(target:GetChest() + Vector3.new(0, 1, 0), tostring(math.max(1, math.floor(e.Damage + 0.5))), COLORS.Burn)
 	end
@@ -693,6 +761,8 @@ function CombatPresenter:_mechanic(e: any)
 	if text then
 		self.Effects:Number(rig:GetHead() + Vector3.new(0, 1.5, 0), text, color, true)
 	end
+	local sounds = P.MechanicSounds[e.Mechanic]
+	self.Effects:Sound(sounds and sounds[e.Phase], rig:GetChest())
 	if e.Phase == "Started" then
 		if e.Mechanic == "Enrage" then
 			table.insert(self._auras[e.Actor], self.Effects:Aura(rig, color, 120))
@@ -725,6 +795,7 @@ end
 function CombatPresenter:_gameEnd(g: number, result: any)
 	table.insert(self._winners, result.Winner)
 	self.HUD:SetSeries(self._winners, g + 1)
+	self.Effects:Sound(P.Sounds.RoundEnd)
 	if result.EndReason ~= "KO" then
 		self.HUD:Banner(if result.Winner == "Draw" then "TIME!  DRAW" else "TIME!  DECISION", Color3.fromRGB(255, 220, 80), 1.4)
 		local loser = if result.Winner == "A" then "B" elseif result.Winner == "B" then "A" else nil
@@ -759,7 +830,6 @@ function CombatPresenter:_outro(winner: string)
 		text, color = string.upper(self.Packet.Fighters[winner].OwnerName or self.Packet.Fighters[winner].Name or "?") .. " WINS", COLORS[winner]
 	end
 	self.HUD:Banner(text, color, self.Packet.Outro)
-	self.Effects:Sound(P.Sounds.Cheer)
 	CombatPresenter.Crowd:Fire("Cheer", 1)
 	CombatPresenter.Moment:Fire("Victory", { Winner = winner })
 end
@@ -844,6 +914,9 @@ function CombatPresenter:Destroy()
 		return
 	end
 	self._done = true
+	for _, rope in self._ropes do
+		rope.LocalTransparencyModifier = 0
+	end
 	for _, c in self._connections do
 		c:Disconnect()
 	end

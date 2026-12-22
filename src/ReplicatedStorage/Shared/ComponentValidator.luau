@@ -60,8 +60,8 @@ local function isInteger(n: any): boolean
 	return isFinite(n) and n == math.floor(n)
 end
 
--- Inclusive bounds a stat can take after rounding.
-function ComponentValidator.statBounds(
+-- The exact range a stat can be rolled in, before rounding.
+function ComponentValidator.statRange(
 	definitionId: string,
 	rarity: string,
 	mutation: string,
@@ -74,7 +74,19 @@ function ComponentValidator.statBounds(
 		* Mutations.multiplierFor(mutation, stat)
 		* PartMath.conditionMultiplier(condition or PartEconomy.Condition.Neutral)
 	local a, b = range[1] * mult, range[2] * mult
-	return math.min(a, b) - ROUNDING_SLACK, math.max(a, b) + ROUNDING_SLACK
+	return math.min(a, b), math.max(a, b)
+end
+
+-- Inclusive bounds a stat can take after rounding.
+function ComponentValidator.statBounds(
+	definitionId: string,
+	rarity: string,
+	mutation: string,
+	stat: string,
+	condition: number?
+): (number, number)
+	local low, high = ComponentValidator.statRange(definitionId, rarity, mutation, stat, condition)
+	return low - ROUNDING_SLACK, high + ROUNDING_SLACK
 end
 
 function ComponentValidator.validate(c: any): (boolean, string?)

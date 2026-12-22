@@ -13,6 +13,8 @@
 	  PartMath.upgradedStat(rolled, level) -> number         a stat after upgrades, rounded like saved stats
 	  PartMath.upgradeCost(rarity, level) -> number?         Credits to go from level to level + 1 (nil at max)
 	  PartMath.upgradeSpent(rarity, level) -> number         Credits spent reaching `level` from 0
+	  PartMath.repairCost(rarity, condition) -> number?      Scrap for one repair (nil when it can't get better)
+	  PartMath.repairedCondition(condition) -> number        the condition after one repair
 	  PartMath.salvageValue(component) -> number             Scrap for salvaging it
 	  PartMath.sellValue(component) -> number                Credits for selling it (includes the upgrade refund)
 	  PartMath.discoveryReward(rarity) -> number             Credits for a first find at that rarity
@@ -73,6 +75,20 @@ function PartMath.upgradeSpent(rarity: string, level: number): number
 		total += PartMath.upgradeCost(rarity, l) or 0
 	end
 	return total
+end
+
+function PartMath.repairedCondition(condition: number): number
+	local R = PartEconomy.Repair
+	return math.max(condition, math.min(condition + R.Points, R.MaxCondition))
+end
+
+function PartMath.repairCost(rarity: string, condition: number): number?
+	local R = PartEconomy.Repair
+	if condition >= R.MaxCondition then
+		return nil
+	end
+	local base = PartEconomy.Value.Salvage[rarity] or 0
+	return math.max(1, math.floor(base * R.CostFactor * (0.5 + condition / 100) + 0.5))
 end
 
 -- Value multiplier from a part's condition, roll quality and mutation (finish).

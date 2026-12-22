@@ -226,6 +226,17 @@ function ConfigValidator.check(configs: any?): { string }
 		if not isFinite(cond.PerPoint) or cond.PerPoint <= 0 or 1 + (cond.Min - cond.Neutral) * cond.PerPoint <= 0 then
 			fail("PartEconomy.Condition: PerPoint must be > 0 and keep every multiplier above 0")
 		end
+		-- Repairs: one repair must cost at least 5 times the salvage value it adds, at every rarity.
+		local fix = P.Repair
+		if fix ~= nil then
+			if not isFinite(fix.Points) or fix.Points < 1 or fix.Points ~= math.floor(fix.Points) or fix.MaxCondition > cond.Max or fix.MaxCondition < cond.Min then
+				fail("PartEconomy.Repair: Points must be a whole number >= 1 and MaxCondition a possible condition")
+			end
+			local addedValue = P.Value.ConditionPerPercent * fix.Points * (P.Value.QualityBase + P.Value.QualitySpan) * P.Value.MutationBonus
+			if not isFinite(fix.CostFactor) or fix.CostFactor * 0.5 < addedValue * 5 then
+				fail("PartEconomy.Repair: CostFactor is too low, repairing and salvaging could pay for itself")
+			end
+		end
 		local Schema = require(script.Parent.PlayerDataService.Schema)
 		if cond.Neutral ~= Schema.LEGACY_CONDITION then
 			fail(`PartEconomy.Condition.Neutral ({cond.Neutral}) must equal Schema.LEGACY_CONDITION ({Schema.LEGACY_CONDITION}), or migrated parts change stats`)

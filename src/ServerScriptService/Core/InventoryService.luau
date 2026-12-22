@@ -392,6 +392,51 @@ function Class.UpgradeComponent(self: any, player: any, uid: string): (boolean, 
 	return true, frozen(updated)
 end
 
+-- Raises a part's Condition (Config.PartEconomy.Repair), paid in Scrap. Its stats rise exactly as if it
+-- had been rolled in the better condition. Never yields.
+function Class.RepairComponent(self: any, player: any, uid: string): (boolean, any)
+	if not self._deps.data:IsLoaded(player) then
+		return false, "not_loaded"
+	end
+	local components = self:_components(player)
+	local c = components and type(uid) == "string" and components[uid]
+	if not c then
+		return false, "not_owned"
+	end
+	if not ComponentValidator.validate(c) then
+		return false, "invalid"
+	end
+	local cost = PartMath.repairCost(c.Rarity, c.Condition)
+	if cost == nil then
+		return false, "max_condition"
+	end
+	local updated
+	local ok, err = self._deps.currency:Purchase(player, PartEconomy.Repair.Currency, cost, `Repair:Part:{c.Rarity}`, "Inventory", function(inventory)
+		local part = inventory.Components[uid]
+		local condition = PartMath.repairedCondition(part.Condition)
+		local ratio = PartMath.conditionMultiplier(condition) / PartMath.conditionMultiplier(part.Condition)
+		local rolled, stats = {}, {}
+		for stat, value in part.RolledStats do
+			-- Repeated rounding must never push a stat past what the best roll could reach.
+			local low, high = ComponentValidator.statRange(part.DefinitionId, part.Rarity, part.Mutation, stat, condition)
+			rolled[stat] = PartMath.round(math.clamp(value * ratio, low, high))
+			stats[stat] = PartMath.upgradedStat(rolled[stat], part.Level)
+		end
+		part.Condition = condition
+		part.RolledStats = rolled
+		part.Stats = stats
+		local valid, reason = ComponentValidator.validate(part)
+		assert(valid, `repair produced an invalid part: {reason}`)
+		updated = part
+		return inventory
+	end)
+	if not ok then
+		return false, err
+	end
+	self.Changed:Fire(player, { Added = { frozen(updated) }, Removed = {} })
+	return true, frozen(updated)
+end
+
 -- Destroys parts and pays `valueOf(part)` of `currency` for each. All or nothing. Never yields.
 function Class._cashOut(self: any, player: any, uids: any, currency: string, valueOf: (any) -> number, reason: string): (boolean, any)
 	if not self._deps.data:IsLoaded(player) then

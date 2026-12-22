@@ -27,6 +27,7 @@ CoreRemotes.REPLICATED_AREAS = {
 	Settings = true,
 	Stats = true,
 	Upgrades = true,
+	Station = true,
 	Rng = true,
 }
 
@@ -61,6 +62,7 @@ function CoreRemotes.profileView(s: any, player: any): any?
 		Settings = s.settings:Get(player),
 		Stats = data:GetArea(player, "Stats"),
 		Upgrades = data:GetArea(player, "Upgrades"),
+		Station = data:GetArea(player, "Station"),
 		Rng = data:GetArea(player, "Rng"),
 		MaxLoadouts = s.loadouts:MaxLoadouts(player),
 		Capacity = s.inventory:Capacity(player),
@@ -102,6 +104,30 @@ function CoreRemotes.bind(s: any)
 			DiscoveryReward = opened.DiscoveryReward,
 			PityTriggered = opened.PityTriggered,
 		}
+	end)
+
+	guard:Bind("Core_OpenMachines", function(player, poolId, count)
+		local opened, err = s.machines:OpenMany(player, poolId, count)
+		if #opened == 0 then
+			return result(false, err)
+		end
+		local list = {}
+		for i, one in opened do
+			list[i] = { Component = one.Component, IsNewDiscovery = one.IsNewDiscovery, DiscoveryReward = one.DiscoveryReward }
+		end
+		return { ok = true, Results = list, err = err }
+	end)
+
+	guard:Bind("Core_UpgradeStation", function(player, level)
+		return result(s.station:StartUpgrade(player, level))
+	end)
+
+	guard:Bind("Core_RepairComponent", function(player, uid)
+		local ok, value = s.inventory:RepairComponent(player, uid)
+		if not ok then
+			return result(false, value)
+		end
+		return { ok = true, Component = value }
 	end)
 
 	guard:Bind("Core_GetOdds", function(player, poolId)

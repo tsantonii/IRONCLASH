@@ -138,7 +138,7 @@ return function(t)
 		end)
 
 		t.test("every prompt opens a screen the UI has, and the giant tree's gift opens Daily", function()
-			local known = { Robots = true, Craft = true, Fight = true, Collection = true, Events = true, Daily = true, Settings = true }
+			local known = { Robots = true, Craft = true, Fight = true, Collection = true, Events = true, Daily = true, Settings = true, Station = true }
 			local daily = false
 			for _, root in { world, lib } do
 				for _, d in root:GetDescendants() do
@@ -159,6 +159,77 @@ return function(t)
 			expect.truthy(tree ~= nil, "giant tree")
 			local pos = (tree :: Model):GetBoundingBox().Position
 			expect.truthy(Vector3.new(pos.X, 0, pos.Z).Magnitude < 40, "near the middle")
+		end)
+
+		t.test("ten welding places, evenly round the spawn, with room for every station and tree", function()
+			local Weld = require(ReplicatedStorage.Config.Weld)
+			local slots = {}
+			for _, p in world.WeldSlots:GetChildren() do
+				local id = p:GetAttribute("WeldSlot")
+				expect.equal(slots[id], nil)
+				slots[id] = p
+			end
+			local stations = Instance.new("Folder")
+			local library = Instance.new("Folder")
+			WB.BuildWeldLibrary(library)
+			for i = 1, Weld.Stations do
+				local slot = slots[i] :: BasePart
+				expect.truthy(slot ~= nil, "slot " .. i)
+				local flat = slot.Position * Vector3.new(1, 0, 1)
+				expect.truthy(math.abs(flat.Magnitude - WB.Layout.WeldRadius) < 0.1, "on the circle")
+				expect.truthy(slot.CFrame.LookVector:Dot(-flat.Unit) > 0.99, "faces the middle")
+				for j = 1, i - 1 do
+					expect.truthy((slots[j].Position - slot.Position).Magnitude > 9, "room between stations")
+				end
+				local one = library["WeldStation_4"]:Clone()
+				one:PivotTo(slot.CFrame)
+				one.Name = "Station" .. i
+				one.Parent = stations
+			end
+			local found = WB.FindOverlaps({ world, lib.Winter, stations })
+			stations:Destroy()
+			assert(#found == 0, "overlaps:\n" .. table.concat(found, "\n"))
+			for tier = 1, 4 do
+				local station = library["WeldStation_" .. tier]
+				for _, name in { "WeldPoint", "GripR", "GripL" } do
+					expect.truthy(station:FindFirstChild(name, true), name .. " in look " .. tier)
+				end
+			end
+			library:Destroy()
+		end)
+
+		t.test("a spot for the boxing statue, and glowing trims are dimmed", function()
+			expect.equal(#tagged(world, "ChampionStatue"), 1)
+			for _, d in world:GetDescendants() do
+				if d:IsA("BasePart") and d.Material == Enum.Material.Neon and CollectionService:HasTag(d, "WeatherAccent") then
+					local glow = d:GetAttribute("Glow")
+					expect.truthy(type(glow) == "number" and glow > 0 and glow <= 0.8, d:GetFullName() .. " glow " .. tostring(glow))
+				end
+			end
+		end)
+
+		t.test("a drone's flight round a ring never touches anything", function()
+			local DroneCam = require(ReplicatedStorage.Shared.Combat.DroneCam)
+			local boxes = {}
+			local ring = tagged(world, "CombatRing")[1] :: Model
+			local frame = ring:GetPivot() * CFrame.new(0, 3.3, 0)
+			for _, d in ring:GetDescendants() do
+				if d:IsA("BasePart") and d.Transparency < 1 then
+					table.insert(boxes, d)
+				end
+			end
+			for _, phase in { 0.12, 0.62 } do
+				local cam = DroneCam.new(phase)
+				for _ = 1, 600 do
+					cam:Step(0.1, Vector3.new(0, 4.4, 0))
+					local at = frame * cam.Position
+					for _, b in boxes do
+						local p = b.CFrame:PointToObjectSpace(at)
+						local h = b.Size / 2 + Vector3.one * 0.9
+						expect.falsy(math.abs(p.X) < h.X and math.abs(p.Y) < h.Y and math.abs(p.Z) < h.Z, "drone hits " .. b.Name)
+					end
+				end
+			end
 		end)
 
 		world:Destroy()

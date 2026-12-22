@@ -8,6 +8,7 @@
 ]]
 
 local Ui = require(script.Parent.Lib.Ui)
+local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
 local Theme = Ui.Theme
 local P = Ui.P
 
@@ -29,6 +30,7 @@ local function showNext()
 		return
 	end
 	showing = true
+	SoundKit.Play("Announce")
 	local b = table.remove(queue, 1) :: Banner
 
 	local frame = Ui.panel({

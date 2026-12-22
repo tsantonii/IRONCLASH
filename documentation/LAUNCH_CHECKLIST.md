@@ -13,11 +13,13 @@ Status at the time of writing (2026-12-18): **not ready to publish.** Open items
 - [ ] Seasonal content has end dates (Christmas decorations remove themselves; Person 3).
 - [ ] CHANGELOG and SHARED_CONTRACTS describe what is shipping.
 
+- [ ] Sounds: upload the five files in `assets/audio` as the owner of the game and paste their ids in `src/ReplicatedStorage/Config/Sounds.luau`. Without them the music is silent and effects are stand-ins.
+
 ## 2. Tests pass on `main`
 
-- [ ] Build `main` (`rojo build default.project.json -o <file>.rbxlx`), open it in Studio, press Play, and run `require(game.ServerStorage.UnitTest.RunUnitTest)(nil, 15)` on the server. Every test must pass (374 at the time of writing).
+- [ ] Build `main` (`rojo build default.project.json -o <file>.rbxlx`), open it in Studio, press Play, and run `require(game.ServerStorage.UnitTest.RunUnitTest)(nil, 15)` on the server. Every test must pass (570 at the time of writing).
 - [ ] The output shows no `[Core] Config is invalid` error. `ConfigValidator` refuses to start Core with bad config (including part prices that would let players make money by recycling parts).
-- [ ] Play as a normal player: click for Scrap, open a machine, equip a part, upgrade, salvage, sell, delete a preset, fight once. Watch the output for errors.
+- [ ] Play as a normal player: weld at your station for Scrap, upgrade the station, open a machine, equip a part, upgrade, salvage, sell, delete a preset, fight once. Watch the output for errors.
 - [ ] **[OPEN]** Session lock on two real servers: join one account on two live test servers at the same time and confirm the second one is kicked instead of loading a second copy of the data. (Only simulated so far; see CORE_ARCHITECTURE "Known risks".)
 
 ## 3. Get `main` into the place

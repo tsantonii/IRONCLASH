@@ -103,6 +103,15 @@ function BattleFeed.GetLive(now: number?): { any }
 	return list
 end
 
+-- The fight log itself and how many seconds in it is, for showing the fight. Nil if it isn't live. Read only.
+function BattleFeed.GetPacket(id: string): (any, number)
+	local entry = battles[id]
+	if entry == nil then
+		return nil, 0
+	end
+	return entry.Packet, entry.Playback:GetTime() + math.max(0, os.clock() - entry.Clock)
+end
+
 -- Connects to the server's feed and fetches battles already running. Yields until the remotes exist,
 -- so it runs in its own thread.
 function BattleFeed.Start()
