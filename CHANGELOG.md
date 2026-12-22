@@ -4,6 +4,8 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `core-systems` · Fixes from a test with four players in one server (Person 1, in Person 2's and 3's areas): leaving a campaign fight now ends it on everyone's billboards and rings (it stayed LIVE forever); a forfeit stops the fight where it is and the player who stayed celebrates (it jumped to the simulated result, so a winner could see their robot knocked out); billboards name the players instead of "ROBOT 1 vs ROBOT 1"; the status chips no longer cover the Scrap counter on narrow screens.
+
 - 2026-12-21 · `economy-and-progression` · Shop, market and trading in the game (Person 4): a **Robux Store** screen (HUD button, "+" on Cores, live prices), polite **store pop-ups** (first after 4 minutes, at most every 15, 4 per session), a **player market across servers** priced in Cores with a 10% fee (`MarketService`, crash-safe, ECONOMY 7b), and the **trade screen**; trading switched on (live two-account test still to do before publishing). Core: `InventoryService.TakeOut` / `PutBack` for the market (contracts 15.8, needs Person 1's review). The hub's Trading Plaza opens the Market.
 - 2026-12-21 · `combat-heavy-shop` · The owner's shop and atmosphere list, built by Person 2 across the areas:
   - **Parts shop** in the hub: six real parts with their own condition, mutation and look, new every 5 minutes, announced to the server. Rarer parts cost more.

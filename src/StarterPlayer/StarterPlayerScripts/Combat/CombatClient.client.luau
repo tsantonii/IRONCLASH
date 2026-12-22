@@ -70,7 +70,13 @@ local function finished(summary: any)
 	if summary.Tutorial then
 		pcall(CoreClient.SetTutorialDone)
 	end
-	if current and current.Packet.BattleId == summary.BattleId then
+	if summary.Reason == "Cancelled" then
+		-- The player we were watching left a campaign fight: nobody won, so just give the camera back.
+		if current and current.Packet.BattleId == summary.BattleId then
+			current:Destroy()
+			current = nil
+		end
+	elseif current and current.Packet.BattleId == summary.BattleId then
 		current:ShowSummary(summary)
 	else
 		pendingSummary[summary.BattleId] = summary

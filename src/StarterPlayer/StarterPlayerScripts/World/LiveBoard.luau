@@ -150,6 +150,12 @@ function LiveBoard.Choose(live: { any }, current: string?, stayed: number, index
 	return from[(index - 1) % #from + 1]
 end
 
+-- What the board calls a fighter: the player whose robot it is (new robots all have the same name), else the
+-- robot's own name (campaign opponents). Pure, for tests.
+function LiveBoard.Label(side: any): string
+	return string.upper(tostring(side.Owner or side.Name or "?"))
+end
+
 function LiveBoard:Draw(live: { any }, weatherLine: string)
 	local now = os.clock()
 	local b = LiveBoard.Choose(live, self._id, now - self._chosenAt, self._index)
@@ -169,14 +175,14 @@ function LiveBoard:Draw(live: { any }, weatherLine: string)
 		return
 	end
 	self.Where.Text = if b.RingId then "RING " .. b.RingId else ""
-	self.NameA.Text = string.upper(tostring(b.A.Name or "?"))
-	self.NameB.Text = string.upper(tostring(b.B.Name or "?"))
+	self.NameA.Text = LiveBoard.Label(b.A)
+	self.NameB.Text = LiveBoard.Label(b.B)
 	self.Middle.Text = if (b.BestOf or 1) > 1 then "G" .. (b.Game or 1) else "VS"
 	self.BarA.Size = UDim2.fromScale(math.clamp(b.A.Health / b.A.MaxHealth, 0, 1), 1)
 	self.BarB.Size = UDim2.fromScale(math.clamp(b.B.Health / b.B.MaxHealth, 0, 1), 1)
 	self.Banner.Visible = b.Winner ~= nil
 	if b.Winner then
-		self.Banner.Text = if b.Winner == "Draw" then "DRAW!" else string.upper(tostring(b[b.Winner].Name)) .. " WINS!"
+		self.Banner.Text = if b.Winner == "Draw" then "DRAW!" else LiveBoard.Label(b[b.Winner]) .. " WINS!"
 		self.Banner.TextColor3 = if b.Winner == "A" then RED elseif b.Winner == "B" then BLUE else GOLD
 	end
 end
@@ -220,6 +226,9 @@ function LiveBoard:Step(dt: number)
 				return
 			end
 			self._stage = FightStage.new(packet, elapsed, { Parent = self.World, Frame = CFrame.new(), Direct = true })
+		end
+		if b.Forfeit then
+			self._stage:Stop(b.Winner)
 		end
 		self._stage:Step(step)
 	else

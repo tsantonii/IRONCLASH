@@ -971,6 +971,14 @@ function CombatPresenter:Skip()
 	self:_outro(self.Packet.Winner)
 end
 
+-- Someone left: the fight stops where it is and the one who stayed celebrates, whatever the log would have shown.
+function CombatPresenter:_forfeit(winner: string)
+	self._windupIndex = #self._windups + 1
+	self._delayed = {}
+	self._slowUntil = 0
+	self.Playback:Stop(winner)
+end
+
 -- The server's final summary (Combat_BattleFinished). Shows the result card.
 function CombatPresenter:ShowSummary(summary: any)
 	if self._summaryShown then
@@ -1007,7 +1015,9 @@ function CombatPresenter:ShowSummary(summary: any)
 		color = if winner == "A" or winner == "B" then COLORS[winner] else Color3.fromRGB(220, 220, 220)
 		table.insert(lines, if winner == "Draw" then "DRAW" else string.upper(self.Packet.Fighters[winner].OwnerName or self.Packet.Fighters[winner].Name or "?") .. " WINS")
 	end
-	if not self.Playback:IsDone() then
+	if summary.Reason == "Forfeit" and winner ~= "Draw" then
+		self:_forfeit(winner)
+	elseif not self.Playback:IsDone() then
 		self:Skip()
 	end
 	self.HUD:ShowResult(lines, color, function()

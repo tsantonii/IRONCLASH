@@ -138,7 +138,7 @@ return function(t)
 		end)
 
 		t.test("every prompt opens a screen the UI has, and the giant tree's gift opens Daily", function()
-			local known = { Robots = true, Craft = true, Fight = true, Collection = true, Events = true, Daily = true, Settings = true, Station = true, Shop = true }
+			local known = { Robots = true, Craft = true, Fight = true, Collection = true, Events = true, Daily = true, Settings = true, Station = true, Shop = true, Store = true, Market = true, Trade = true }
 			local daily = false
 			for _, root in { world, lib } do
 				for _, d in root:GetDescendants() do

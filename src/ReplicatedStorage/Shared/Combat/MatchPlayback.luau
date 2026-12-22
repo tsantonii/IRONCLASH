@@ -183,4 +183,15 @@ function MatchPlayback:Skip(): { any }
 	return tail
 end
 
+-- Ends the battle right here with another result than the log's (someone left): everything still to come is
+-- dropped, health stays as it is, and the next Advance returns Outro (with this winner) and Done.
+function MatchPlayback:Stop(winner: string)
+	for i = #self._timeline, self._cursor + 1, -1 do
+		self._timeline[i] = nil
+	end
+	table.insert(self._timeline, { At = self._time, Step = { Kind = "Outro", Winner = winner } })
+	table.insert(self._timeline, { At = self._time, Step = { Kind = "Done" } })
+	self._done = false
+end
+
 return MatchPlayback
