@@ -186,6 +186,18 @@ local function newPart(name: string, size: Vector3, color: Color3, material: Enu
 	return part
 end
 
+-- Putting on a modelled body takes a few milliseconds: in pictures they do it one per frame, not a whole page at once.
+local TURN_SECONDS = 0.012
+local lastTurn = 0
+local function myTurn(): boolean
+	local now = os.clock()
+	if now - lastTurn < TURN_SECONDS then
+		return false
+	end
+	lastTurn = now
+	return true
+end
+
 local VIEW_HEIGHT = 6.4 -- a robot this tall fits a picture whose ViewScale is 1
 
 function RobotRig.new(visual: any, options: any?)
@@ -225,7 +237,7 @@ function RobotRig.new(visual: any, options: any?)
 	-- A modelled body replaces the parts and gear; the joints stay (unseen) for the animations and effects.
 	-- Until it has arrived, the robot shows its original look.
 	local wanted: string? = if character and opts.Tint == nil and MeshRobots.Has(visual.Character) then visual.Character else nil
-	local meshId: string? = if wanted and MeshRobots.Get(wanted) then wanted else nil
+	local meshId: string? = if wanted and MeshRobots.Get(wanted) and (opts.Wait ~= true or myTurn()) then wanted else nil
 	local hidden = wanted ~= nil and meshId == nil and opts.Wait == true
 	self.Ready = not hidden
 	if wanted == nil and type(visual) == "table" and opts.Tint == nil then
@@ -352,9 +364,14 @@ end
 function RobotRig:_await(id: string, plain: (() -> any)?)
 	local original = table.clone(self._decor)
 	task.spawn(function()
-		local body = MeshRobots.Load(id, function()
+		local function wanted(): boolean
 			return not self._destroyed and self.Model.Parent ~= nil
-		end)
+		end
+		local body = MeshRobots.Load(id, wanted)
+		while plain and body and not self._destroyed and not myTurn() do
+			task.wait()
+			body = MeshRobots.Load(id, wanted) -- still there, as a rule
+		end
 		if self._destroyed then
 			return
 		elseif body == nil then
@@ -431,7 +448,8 @@ function RobotRig:_wear(id: string)
 		end
 	end
 	self.GlowColor = body.Glow
-	self.ViewScale = math.max(1, self._size * body.Height / VIEW_HEIGHT)
+	local float = if self.Character and self.Character.Float then 1 else 0 -- room above a robot that hangs in the air
+	self.ViewScale = math.max(1, self._size * (body.Height + float) / VIEW_HEIGHT)
 	self._boots = true
 end
 
