@@ -27,6 +27,7 @@
 export type SeasonDef = {
 	Id: string,
 	DisplayName: string,
+	TagName: string?, -- used in item tags instead of Id: "Malfunction 2027"
 	Tagline: string,
 	Start: { Month: number, Day: number },
 	End: { Month: number, Day: number }, -- inclusive
@@ -44,7 +45,7 @@ export type SeasonDef = {
 	BossId: string?, -- Person 2 PvE boss id
 	-- Person 3 presentation
 	DecorationSet: string?, -- name of a decoration model set (see documentation/SEASONAL_EVENTS.md)
-	Variants: { string }?, -- PROPOSED seasonal looks: not live until Core adds these variant ids to Config.Components and Theme.Variants gets a style
+	Variants: { string }?, -- the season's special look: Config.Components.EventVariants and Theme.Variants
 	Palette: { Primary: Color3, Secondary: Color3 },
 	LightingOverride: { Ambient: Color3?, ColorTint: Color3?, ClockTime: number? }?,
 	Particle: { Kind: string, Color: Color3, Rate: number }?,
@@ -111,13 +112,14 @@ Seasons.List = {
 	{
 		Id = "AprilEvent",
 		DisplayName = "Malfunction Day",
+		TagName = "Malfunction",
 		Tagline = "Something's wrong with the robots... mutations are spiking.",
 		Start = { Month = 4, Day = 1 },
 		End = { Month = 4, Day = 3 },
 		Priority = 20, -- wins over Spring for these days
 		ReturnPolicy = "Returning",
 		DecorationSet = "Glitch",
-		Variants = { "Glitched" },
+		Variants = { "Pixelated" },
 		Palette = { Primary = Color3.fromRGB(0, 255, 200), Secondary = Color3.fromRGB(255, 0, 200) },
 		Modifiers = { { Kind = "MutationChance", Mode = "Multiply", Value = 1.5 } },
 	},
@@ -154,7 +156,7 @@ Seasons.List = {
 		LeaderboardId = "HalloweenCandy",
 		BossId = "PhantomForgemaster",
 		DecorationSet = "Halloween",
-		Variants = { "Corrupted", "Phantom" },
+		Variants = { "Phantom" },
 		Palette = { Primary = Color3.fromRGB(255, 120, 20), Secondary = Color3.fromRGB(120, 40, 200) },
 		LightingOverride = { ClockTime = 0.5, Ambient = Color3.fromRGB(60, 30, 80), ColorTint = Color3.fromRGB(255, 225, 200) },
 		Particle = { Kind = "Motes", Color = Color3.fromRGB(255, 140, 40), Rate = 10 },

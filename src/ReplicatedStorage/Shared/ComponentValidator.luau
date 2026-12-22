@@ -48,6 +48,7 @@ ComponentValidator.FIELDS = {
 	Locked = true,
 	Serial = true,
 	EditionCap = true,
+	Tag = true,
 }
 
 local ROUNDING_SLACK = 0.5 * 10 ^ -Components.STAT_DECIMALS + 1e-9
@@ -118,14 +119,7 @@ function ComponentValidator.validate(c: any): (boolean, string?)
 	if not Mutations.isValid(c.Mutation) then
 		return false, "unknown Mutation"
 	end
-	local variantOk = false
-	for _, variant in definition.Variants do
-		if variant.Id == c.Variant then
-			variantOk = true
-			break
-		end
-	end
-	if not variantOk then
+	if not Components.allowsVariant(definition, c.Variant) then
 		return false, "unknown Variant"
 	end
 	if not isFinite(c.Quality) or c.Quality < 0 or c.Quality > 1 then
@@ -182,6 +176,10 @@ function ComponentValidator.validate(c: any): (boolean, string?)
 	end
 	if c.SourceId ~= nil and (type(c.SourceId) ~= "string" or #c.SourceId > 64) then
 		return false, "bad SourceId"
+	end
+	-- Optional: where it is from, e.g. "Winter 2026". Shown to players, so only plain text.
+	if c.Tag ~= nil and (type(c.Tag) ~= "string" or #c.Tag == 0 or #c.Tag > 32 or string.match(c.Tag, "^[%w '%-%.&]+$") == nil) then
+		return false, "bad Tag"
 	end
 	if type(c.PaidRandom) ~= "boolean" or type(c.Locked) ~= "boolean" then
 		return false, "bad flags"

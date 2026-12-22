@@ -40,9 +40,12 @@ Components.CategoryStats = {
 Components.STAT_DECIMALS = 2
 
 local DEFAULT_VARIANTS = {
-	{ Id = "Standard", Weight = 80 },
-	{ Id = "Weathered", Weight = 15 },
-	{ Id = "Chrome", Weight = 5 },
+	{ Id = "Standard", Weight = 74 },
+	{ Id = "Weathered", Weight = 14 },
+	{ Id = "Carbon", Weight = 6 },
+	{ Id = "Chrome", Weight = 4 },
+	{ Id = "Neon", Weight = 1.5 },
+	{ Id = "Gilded", Weight = 0.5 },
 }
 
 Components.Definitions = {
@@ -141,11 +144,152 @@ Components.Definitions = {
 		Variants = { { Id = "Founders", Weight = 1 } },
 		EditionCap = 1000,
 	},
+} :: { [string]: any }
+
+-- Special variants that only exist while their season runs. Any part made during the season can get one
+-- (machines, boss drops): Chance x the VariantChance boosts of seasonal weather and events, at most
+-- MaxEventVariantChance. The part keeps it forever, with the season's tag ("Winter 2026").
+Components.EventVariants = {
+	Frozen = { Season = "Winter", Chance = 0.03 },
+	Phantom = { Season = "Halloween", Chance = 0.03 },
+	Infernal = { Season = "Summer", Chance = 0.03 },
+	Pixelated = { Season = "AprilEvent", Chance = 0.06 },
+	Overgrown = { Season = "Spring", Chance = 0.03 },
+	Lovestruck = { Season = "Valentines", Chance = 0.03 },
+} :: { [string]: { Season: string, Chance: number } }
+Components.MaxEventVariantChance = 0.35
+-- Everyday looks: luck-like boosts to special variants (VariantChance) don't raise these.
+Components.PlainVariants = { Standard = true, Weathered = true }
+
+--[[
+	The other lines, one row per part: { id, DisplayName, stats in CategoryStats order }.
+	  Line        what they have in common
+	  Boss        only dropped by that campaign level (Config.BossDrops)
+	  Season      only from that season's machine, missions and shop; tagged with the season's name
+	  Limited     only from the Limited Press while it is featured (Config.LimitedParts)
+	Every id has its own model in Shared.PartModels.
+]]
+local BOSS_VARIANTS = {
+	{ Id = "Standard", Weight = 70 },
+	{ Id = "Weathered", Weight = 10 },
+	{ Id = "Warlord", Weight = 12 },
+	{ Id = "Carbon", Weight = 4 },
+	{ Id = "Chrome", Weight = 3 },
+	{ Id = "Gilded", Weight = 1 },
 }
+
+local function line(info: any, rows: { any })
+	for _, row in rows do
+		local id: string = row[1]
+		local category = string.match(id, "^(%a+)_") :: string
+		local stats = {}
+		for i, stat in Components.CategoryStats[category] do
+			stats[stat] = row[3][i]
+		end
+		Components.Definitions[id] = {
+			DisplayName = row[2],
+			Category = category,
+			MinRarity = info.Min,
+			MaxRarity = info.Max,
+			BaseStats = stats,
+			Variants = info.Variants or DEFAULT_VARIANTS,
+			Line = info.Line,
+			Boss = row.Boss,
+			Season = info.Season,
+			Limited = info.Limited,
+		}
+	end
+end
+
+-- Light and quick: more speed, accuracy and energy, less bulk.
+line({ Line = "Vector", Min = "Uncommon", Max = "Divine" }, {
+	{ "Skeleton_Vector", "Strider Frame", { { 75, 110 }, { 32, 48 }, { 7, 13 } } },
+	{ "Systems_Vector", "Turbine Heart", { { 8, 12 }, { 50, 72 } } },
+	{ "Neuroptics_Vector", "Hawkeye Visor", { { 58, 78 }, { 6, 12 }, { 1, 3 } } },
+	{ "Wiring_Vector", "Fiberline Loom", { { 5, 7 }, { 10, 20 }, { 2, 4 } } },
+	{ "Shell_Vector", "Razor Cowl", { { 10, 18 }, { 7, 12 } } },
+})
+-- Heavy and tough.
+line({ Line = "Bastion", Min = "Uncommon", Max = "Celestial" }, {
+	{ "Skeleton_Bastion", "Bulwark Chassis", { { 95, 135 }, { 52, 72 }, { 6, 11 } } },
+	{ "Systems_Bastion", "Hydraulic Ram Core", { { 10, 14 }, { 38, 56 } } },
+	{ "Neuroptics_Bastion", "Bunker Periscope", { { 52, 74 }, { 5, 10 }, { 2, 4 } } },
+	{ "Wiring_Bastion", "Tesla Harness", { { 4, 6 }, { 14, 25 }, { 3, 5 } } },
+	{ "Shell_Bastion", "Riot Plating", { { 14, 24 }, { 6, 11 } } },
+})
+-- Limited lines.
+line({ Line = "Obsidian", Min = "Epic", Max = "Celestial", Limited = true }, {
+	{ "Skeleton_Obsidian", "Obsidian Frame", { { 105, 150 }, { 50, 68 }, { 10, 16 } } },
+	{ "Systems_Obsidian", "Obsidian Reactor", { { 12, 17 }, { 52, 76 } } },
+	{ "Neuroptics_Obsidian", "Obsidian Mask", { { 66, 86 }, { 9, 15 }, { 2, 5 } } },
+	{ "Wiring_Obsidian", "Obsidian Veins", { { 6, 9 }, { 16, 28 }, { 3, 6 } } },
+	{ "Shell_Obsidian", "Obsidian Carapace", { { 19, 31 }, { 9, 14 } } },
+})
+line({ Line = "Solar", Min = "Epic", Max = "Celestial", Limited = true }, {
+	{ "Skeleton_Solar", "Sunforged Frame", { { 112, 152 }, { 55, 74 }, { 8, 13 } } },
+	{ "Systems_Solar", "Solar Crucible", { { 11, 16 }, { 60, 88 } } },
+	{ "Neuroptics_Solar", "Corona Crown", { { 64, 84 }, { 8, 13 }, { 3, 6 } } },
+	{ "Wiring_Solar", "Flare Conduits", { { 5, 8 }, { 20, 33 }, { 3, 6 } } },
+	{ "Shell_Solar", "Sunplate Armor", { { 18, 29 }, { 10, 17 } } },
+})
+-- Boss parts: Boss = the campaign level that drops it.
+line({ Line = "Boss", Min = "Rare", Max = "Relic", Variants = BOSS_VARIANTS }, {
+	{ "Shell_DrillSergeant", "Drill Sergeant's Plate", { { 15, 25 }, { 8, 13 } }, Boss = 5 },
+	{ "Skeleton_BlockBoss", "Block Boss Girders", { { 105, 145 }, { 55, 75 }, { 8, 13 } }, Boss = 10 },
+	{ "Shell_Warden", "Warden's Portcullis", { { 18, 29 }, { 9, 14 } }, Boss = 15 },
+	{ "Neuroptics_Regent", "Regent's Crown", { { 66, 85 }, { 9, 14 }, { 2, 5 } }, Boss = 20 },
+	{ "Wiring_VoltageQueen", "Queen's Voltage Web", { { 6, 9 }, { 20, 32 }, { 4, 7 } }, Boss = 21 },
+	{ "Skeleton_Colossus", "Colossus Pillars", { { 120, 160 }, { 62, 82 }, { 9, 15 } }, Boss = 22 },
+	{ "Systems_Inferno", "Inferno Engine Block", { { 12, 17 }, { 62, 90 } }, Boss = 23 },
+	{ "Shell_TheWall", "The Wall", { { 22, 34 }, { 9, 15 } }, Boss = 24 },
+	{ "Systems_Omega", "Omega Breaker Fists", { { 14, 19 }, { 55, 80 } }, Boss = 25 },
+	{ "Neuroptics_Champion", "Champion's Helm", { { 70, 90 }, { 10, 16 }, { 3, 7 } }, Boss = 30 },
+})
+-- Seasonal parts.
+line({ Line = "Winter", Season = "Winter", Min = "Rare", Max = "Seasonal" }, {
+	{ "Skeleton_Winter", "Glacier Frame", { { 105, 145 }, { 52, 72 }, { 9, 14 } } },
+	{ "Systems_Winter", "Cryo Reactor", { { 11, 15 }, { 58, 84 } } },
+	{ "Neuroptics_Winter", "Frostbite Optics", { { 64, 84 }, { 8, 13 }, { 2, 5 } } },
+	{ "Wiring_Winter", "Icicle Loom", { { 5, 8 }, { 19, 31 }, { 3, 6 } } },
+	{ "Shell_Winter", "Snowplow Shell", { { 18, 29 }, { 10, 16 } } },
+})
+line({ Line = "Hallow", Season = "Halloween", Min = "Rare", Max = "Seasonal" }, {
+	{ "Neuroptics_Hallow", "Jack-o'-Lens", { { 64, 84 }, { 8, 13 }, { 3, 6 } } },
+	{ "Shell_Hallow", "Crypt Casing", { { 18, 28 }, { 10, 17 } } },
+})
+line({ Line = "Tide", Season = "Summer", Min = "Rare", Max = "Seasonal" }, {
+	{ "Systems_Tide", "Wavebreaker Motor", { { 11, 16 }, { 58, 82 } } },
+	{ "Shell_Tide", "Boardwalk Shell", { { 18, 28 }, { 10, 16 } } },
+})
+line({ Line = "Malfunction", Season = "AprilEvent", Min = "Rare", Max = "Seasonal" }, {
+	{ "Neuroptics_Toaster", "Spare Toaster", { { 50, 90 }, { 6, 15 }, { 1, 7 } } },
+	{ "Systems_WindUp", "Wind-Up Core", { { 9, 18 }, { 40, 95 } } },
+})
+line({ Line = "Overgrowth", Season = "Spring", Min = "Rare", Max = "Seasonal" }, {
+	{ "Wiring_Ivy", "Ivy Loom", { { 5, 8 }, { 20, 32 }, { 3, 6 } } },
+	{ "Skeleton_Ivy", "Trellis Frame", { { 102, 142 }, { 48, 66 }, { 10, 15 } } },
+})
+line({ Line = "Spark", Season = "Valentines", Min = "Rare", Max = "Seasonal" }, {
+	{ "Systems_Spark", "Heartbeat Core", { { 11, 15 }, { 60, 86 } } },
+	{ "Shell_Spark", "Cupid Guard", { { 18, 28 }, { 10, 16 } } },
+})
 
 -- Fill in Id from the key so code can pass definitions around.
 for id, definition in Components.Definitions do
 	(definition :: any).Id = id
+end
+
+-- True if a part of this definition can have this variant: its own, or any season's special one.
+function Components.allowsVariant(definition: any, variantId: any): boolean
+	if type(variantId) ~= "string" then
+		return false
+	end
+	for _, variant in definition.Variants do
+		if variant.Id == variantId then
+			return true
+		end
+	end
+	return Components.EventVariants[variantId] ~= nil
 end
 
 function Components.isCategory(id: any): boolean

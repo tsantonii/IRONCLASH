@@ -27,6 +27,7 @@ local LoadoutService = require(Core:WaitForChild("LoadoutService")) :: any
 local BoostService = require(Core:WaitForChild("BoostService")) :: any
 local ModifierService = require(Core:WaitForChild("ModifierService")) :: any
 local MachineService = require(Core:WaitForChild("MachineService")) :: any
+local SeasonState = require(Core:WaitForChild("SeasonState")) :: any
 local ClickService = require(Core:WaitForChild("ClickService")) :: any
 local PaidRandomPolicy = require(Core:WaitForChild("PaidRandomPolicy")) :: any
 local RemoteGuard = require(Core:WaitForChild("RemoteGuard")) :: any
@@ -53,6 +54,7 @@ local function makeSeasonClock(): (number) -> any?
 	return SeasonClock.new(require(schedulerModule) :: any, require(seasonsModule) :: any)
 end
 local season = makeSeasonClock()
+SeasonState.SetProvider(season) -- seasonal machines, tags and variants
 
 local function reply(value: any, err: string?): any
 	if value == nil or value == false then

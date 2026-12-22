@@ -43,6 +43,7 @@ export type Deps = {
 	serials: any,
 	policy: any,
 	modifiers: any,
+	season: any?, -- SeasonState instance
 	log: (string) -> (),
 }
 
@@ -73,6 +74,10 @@ function Class.OpenMachine(self: any, player: any, poolId: string): (any?, strin
 		return nil, "bad_pool"
 	end
 	if pool.Enabled == false then
+		return nil, "disabled"
+	end
+	local season = deps.season and deps.season:Get()
+	if pool.Rotation == "Season" and season == nil then
 		return nil, "disabled"
 	end
 	if not deps.data:IsLoaded(player) then
@@ -123,6 +128,9 @@ function Class.OpenMachine(self: any, player: any, poolId: string): (any?, strin
 		PaidRandom = pool.PaidRandom == true,
 		Luck = deps.modifiers:GetLuck(player, poolId),
 		MutationChanceMultiplier = deps.modifiers:GetMutationChanceMultiplier(player, poolId),
+		VariantMultiplier = deps.modifiers:GetVariantChanceMultiplier(player, poolId),
+		EventVariant = deps.season and deps.season:EventVariant(),
+		Tag = if definition.Season and season then season.Tag elseif definition.Limited then "Limited" else nil,
 		Serial = serial,
 	})
 

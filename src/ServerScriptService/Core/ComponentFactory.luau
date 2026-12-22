@@ -19,6 +19,10 @@
 	      MutationChanceMultiplier: number?,  -- from ModifierService
 	      Mutation: string?,                  -- force a mutation (rewards); validated
 	      Condition: number?,                 -- force a condition 1..100 (rewards); validated
+	      Variant: string?,                   -- force a variant (rewards); must be possible for the definition
+	      VariantMultiplier: number?,         -- makes special variants likelier (ModifierService)
+	      EventVariant: { Id, Chance, Tag }?, -- the running season's variant (SeasonState)
+	      Tag: string?,                       -- where it is from, shown to players: "Winter 2026", "Limited"
 	      Serial: number?,                    -- from SerialService
 	  }
 
@@ -86,6 +90,34 @@ function Factory._rollMutation(self: any, opts: any): string
 	return Probability.pick(weights, Mutations.Order, self._deps.rng)
 end
 
+-- Chance of the season's special variant.
+function Factory.eventVariantChance(base: number, multiplier: number?): number
+	local m = if type(multiplier) == "number" and multiplier == multiplier and multiplier > 0 then multiplier else 1
+	return math.clamp(base * m, 0, Components.MaxEventVariantChance)
+end
+
+-- Picks the variant: a forced one, else maybe the season's, else one of the definition's own.
+-- Returns the variant and the season's tag if the variant came from the season.
+function Factory._rollVariant(self: any, definition: any, opts: any): (string, string?)
+	local rng = self._deps.rng
+	local event = opts.EventVariant
+	if opts.Variant ~= nil then
+		assert(Components.allowsVariant(definition, opts.Variant), `ComponentFactory: {definition.Id} can't have variant {tostring(opts.Variant)}`)
+		return opts.Variant, if event and event.Id == opts.Variant then event.Tag else nil
+	end
+	-- Serialized one-look editions (Founders) keep their look.
+	if event and definition.EditionCap == nil and rng:NextNumber() < Factory.eventVariantChance(event.Chance, opts.VariantMultiplier) then
+		return event.Id, event.Tag
+	end
+	local boost = if type(opts.VariantMultiplier) == "number" and opts.VariantMultiplier > 0 then opts.VariantMultiplier else 1
+	local weights, ids = {}, {}
+	for _, variant in definition.Variants do
+		weights[variant.Id] = variant.Weight * (if Components.PlainVariants[variant.Id] then 1 else boost)
+		table.insert(ids, variant.Id)
+	end
+	return Probability.pick(weights, ids, rng), nil
+end
+
 function Factory.Create(self: any, definitionId: string, rarity: string, opts: any): { [string]: any }
 	local definition = Components.Definitions[definitionId]
 	assert(definition ~= nil, `ComponentFactory: unknown definition {tostring(definitionId)}`)
@@ -119,12 +151,7 @@ function Factory.Create(self: any, definitionId: string, rarity: string, opts: a
 		rolled[stat] = round(raw)
 	end
 
-	local variantWeights, variantIds = {}, {}
-	for _, variant in definition.Variants do
-		variantWeights[variant.Id] = variant.Weight
-		table.insert(variantIds, variant.Id)
-	end
-	local variant = Probability.pick(variantWeights, variantIds, rng)
+	local variant, variantTag = self:_rollVariant(definition, opts)
 
 	local component = {
 		Uid = self._deps.uid(),
@@ -146,6 +173,7 @@ function Factory.Create(self: any, definitionId: string, rarity: string, opts: a
 		Locked = false,
 		Serial = opts.Serial,
 		EditionCap = definition.EditionCap,
+		Tag = variantTag or opts.Tag,
 	}
 	local ok, reason = ComponentValidator.validate(component)
 	assert(ok, `ComponentFactory produced an invalid component ({definitionId}/{rarity}): {reason}`)

@@ -30,6 +30,7 @@ local Config = ReplicatedStorage.Config
 local Rarities = require(Config.Rarities)
 local Components = require(Config.Components)
 local LuckConfig = require(Config.Luck)
+local LimitedParts = require(Config.LimitedParts)
 local Probability = require(ReplicatedStorage.Shared.Probability)
 
 local Class = {}
@@ -39,6 +40,8 @@ export type Deps = {
 	modifiers: any, -- ModifierService instance (nil allowed in tests => luck 1)
 	rng: Random,
 	pools: { [string]: any }, -- Config.LootPools
+	now: (() -> number)?, -- for rotating pools
+	season: any?, -- SeasonState instance
 }
 
 function Class.new(deps: Deps)
@@ -68,11 +71,42 @@ function Class._weights(self: any, pool: any, luck: number): ({ [string]: number
 	return Probability.applyLuck(base, Rarities.Tiers, applied, LuckConfig.MaxLuck), Probability.clampLuck(applied, LuckConfig.MaxLuck)
 end
 
+-- The entries that can drop right now. Rotating pools (Rotation) offer only the featured limited parts or
+-- the running season's parts. If nothing is featured (no season), all are listed so the odds still make
+-- sense; MachineService keeps such a machine closed.
+function Class._entries(self: any, pool: any): { any }
+	local allowed: ((string) -> boolean)? = nil
+	if pool.Rotation == "Limited" then
+		local parts = LimitedParts.at(if self._deps.now then self._deps.now() else os.time()).Parts
+		allowed = function(id)
+			return table.find(parts, id) ~= nil
+		end
+	elseif pool.Rotation == "Season" then
+		local season = self._deps.season and self._deps.season:Get()
+		if season then
+			allowed = function(id)
+				local def = Components.Definitions[id]
+				return def ~= nil and def.Season == season.Id
+			end
+		end
+	end
+	if allowed == nil then
+		return pool.Entries
+	end
+	local entries = {}
+	for _, entry in pool.Entries do
+		if allowed(entry.DefinitionId) then
+			table.insert(entries, entry)
+		end
+	end
+	return if #entries > 0 then entries else pool.Entries
+end
+
 -- Entries of the pool that can drop at `rarity`.
 function Class._eligible(self: any, pool: any, rarity: string): ({ [string]: number }, { string })
 	local order = Rarities.Tiers[rarity].Order
 	local weights, ids = {}, {}
-	for _, entry in pool.Entries do
+	for _, entry in self:_entries(pool) do
 		local def = Components.Definitions[entry.DefinitionId]
 		if def and order >= Rarities.Tiers[def.MinRarity].Order and order <= Rarities.Tiers[def.MaxRarity].Order and entry.Weight > 0 then
 			if weights[entry.DefinitionId] == nil then

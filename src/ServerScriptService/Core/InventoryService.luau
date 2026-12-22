@@ -19,7 +19,10 @@
 	      Errors: "bad_kind", "bad_source", "bad_amount".
 	  InventoryService.GrantSpecific(player, definitionId, rarity, source, opts?) -> (ComponentInstance?, isNewOrErr, discoveryReward?)
 	      For rewards/events (Person 4, Person 3): a specific definition at a specific rarity.
-	      opts = { SourceId: string?, Mutation: string?, Condition: number? }. YIELDS if the item is serialized.
+	      opts = { SourceId: string?, Mutation: string?, Condition: number?, Variant: string?, Tag: string?,
+	               Lucky: boolean? }. YIELDS if the item is serialized.
+	      Lucky = true rolls it like a machine would: the player's luck, mutation and special-variant boosts
+	      (events and weather included) and the season's variant all count. Boss drops use this.
 	      discoveryReward = Credits paid because this was the player's first part of that
 	      definition at that rarity (0 if not new; see Config.PartEconomy.Discovery).
 	  InventoryService.RemoveComponent(player, uid, reason) -> (ok, err?)
@@ -64,6 +67,8 @@ export type Deps = {
 	serials: any,
 	currency: any, -- CurrencyService instance: discovery rewards, upgrades, salvage, sell
 	bonuses: any?, -- LimitBonuses: live extra capacity (game passes)
+	modifiers: any?, -- ModifierService: luck and boosts for Lucky grants
+	season: any?, -- SeasonState
 	isEquipped: (player: any, uid: string) -> boolean,
 	now: () -> number,
 	log: (string) -> (),
@@ -223,6 +228,9 @@ function Class.GrantSpecific(
 	if options.Mutation ~= nil and not Mutations.isValid(options.Mutation) then
 		return nil, "bad_mutation"
 	end
+	if options.Variant ~= nil and not Components.allowsVariant(definition, options.Variant) then
+		return nil, "bad_variant"
+	end
 	local C = PartEconomy.Condition
 	if
 		options.Condition ~= nil
@@ -244,11 +252,23 @@ function Class.GrantSpecific(
 			return nil, err
 		end
 	end
+	local lucky = if options.Lucky == true then self._deps.modifiers else nil
+	local season = self._deps.season and self._deps.season:Get()
 	local component = self._deps.factory:Create(definitionId, rarity, {
 		Source = string.sub(tostring(source), 1, 32),
 		SourceId = if type(options.SourceId) == "string" then string.sub(options.SourceId, 1, 64) else nil,
 		Mutation = options.Mutation,
 		Condition = options.Condition,
+		Variant = options.Variant,
+		Tag = if type(options.Tag) == "string"
+			then options.Tag
+			elseif definition.Season and season and definition.Season == season.Id then season.Tag
+			elseif definition.Limited then "Limited"
+			else nil,
+		Luck = if lucky then lucky:GetLuck(player) else nil,
+		MutationChanceMultiplier = if lucky then lucky:GetMutationChanceMultiplier(player) else nil,
+		VariantMultiplier = if lucky then lucky:GetVariantChanceMultiplier(player) else nil,
+		EventVariant = if (lucky or options.Variant) and self._deps.season then self._deps.season:EventVariant() else nil,
 		Serial = serial,
 	})
 	local ok, result, reward = self:_insert(player, component)

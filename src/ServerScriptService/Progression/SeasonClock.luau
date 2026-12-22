@@ -7,7 +7,7 @@
 	for this run of it: the season's Id and the year it STARTED ("Winter2026" lasts into January 2027).
 	Everything seasonal a player owns is saved under that key.
 
-	  SeasonClock.new(Scheduler?, Seasons?) -> (now: number) -> { Id, Key, EndsAt, Def }?
+	  SeasonClock.new(Scheduler?, Seasons?) -> (now: number) -> { Id, Key, Tag, EndsAt, Def }?
 	Without Person 3's modules there is simply never a season.
 ]]
 
@@ -28,7 +28,8 @@ function SeasonClock.new(Scheduler: any?, Seasons: any?): (number) -> any?
 		local wraps = def.End.Month * 100 + def.End.Day < def.Start.Month * 100 + def.Start.Day
 		local lastDay = os.date("!*t", endsAt - 1) :: any
 		local startYear = if wraps then lastDay.year - 1 else lastDay.year
-		return { Id = def.Id, Key = def.Id .. startYear, EndsAt = endsAt, Def = def }
+		-- Tag: what seasonal items say they are from, "Winter 2026".
+		return { Id = def.Id, Key = def.Id .. startYear, Tag = (def.TagName or def.Id) .. " " .. startYear, EndsAt = endsAt, Def = def }
 	end
 end
 

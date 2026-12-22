@@ -29,11 +29,12 @@ Inventory.MaxBoostSeconds = 24 * 60 * 60 -- a stacked boost can't run longer tha
 --   ClickScrap      additive click reward multiplier (+0.5 = x1.5)
 --   MutationChance  additive mutation chance multiplier
 --   AutoScavenge    additive auto-scavenge multiplier
-Inventory.ModifierKinds = { "Luck", "ClickScrap", "MutationChance", "AutoScavenge" }
+--   VariantChance   additive special-variant chance multiplier (season looks, Chrome, Neon...)
+Inventory.ModifierKinds = { "Luck", "ClickScrap", "MutationChance", "AutoScavenge", "VariantChance" }
 
 -- Kinds that a boost or event modifier may limit to one machine (its Pool, a Config.LootPools id).
 -- The others (click Scrap, auto-scavenge) have nothing to do with machines.
-Inventory.PoolModifierKinds = { "Luck", "MutationChance" }
+Inventory.PoolModifierKinds = { "Luck", "MutationChance", "VariantChance" }
 
 -- Largest value a single boost or event modifier may have (per kind).
 Inventory.ModifierLimits = {
@@ -41,6 +42,7 @@ Inventory.ModifierLimits = {
 	ClickScrap = { Add = 10, Multiply = 5 },
 	MutationChance = { Add = 5, Multiply = 5 },
 	AutoScavenge = { Add = 10, Multiply = 5 },
+	VariantChance = { Add = 10, Multiply = 5 },
 }
 
 return Inventory

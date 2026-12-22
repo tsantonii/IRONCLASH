@@ -3,14 +3,15 @@
 	Rarities
 	Owner: Person 1 (Core). Colours/effects: Person 3. Prices per rarity: Person 4.
 
-	Ten tiers, lowest to highest. Ids are stable save-data identifiers: never rename one.
+	Twelve tiers, lowest to highest. Ids are stable save-data identifiers: never rename one.
 
 	Per tier:
-	  Order          1..10, used for comparisons ("at least Epic")
+	  Order          1..12, used for comparisons ("at least Epic")
 	  LuckScaling    exponent s in  adjustedWeight = weight * luck ^ s  (see Shared.Probability)
 	  LuckAffected   false = luck never changes this tier's weight
 	  StatMultiplier rolled stats are multiplied by this
 	  Serialized     true = every copy gets a global serial number (SerialService)
+	  Origin         "Boss" or "Season": only parts from there can have it (Rarities.canHave)
 	  Color          placeholder for UI (Person 3 owns final values)
 ]]
 
@@ -25,6 +26,8 @@ Rarities.Order = {
 	"Mythic",
 	"Divine",
 	"Celestial",
+	"Relic",
+	"Seasonal",
 	"Secret",
 	"Exclusive",
 }
@@ -38,10 +41,14 @@ Rarities.Tiers = {
 	Mythic = { Order = 6, LuckScaling = 1.1, StatMultiplier = 2.5, Serialized = false, Color = Color3.fromRGB(255, 60, 90) },
 	Divine = { Order = 7, LuckScaling = 1.2, StatMultiplier = 3.1, Serialized = false, Color = Color3.fromRGB(255, 240, 150) },
 	Celestial = { Order = 8, LuckScaling = 1.3, StatMultiplier = 3.8, Serialized = false, Color = Color3.fromRGB(120, 230, 255) },
+	-- Relic: the best version of a boss part; only bosses drop them.
+	Relic = { Order = 9, LuckScaling = 1.2, StatMultiplier = 4.0, Serialized = false, Origin = "Boss", Color = Color3.fromRGB(214, 92, 40) },
+	-- Seasonal: the best version of an event part; only made while its season runs.
+	Seasonal = { Order = 10, LuckScaling = 1.2, StatMultiplier = 4.0, Serialized = false, Origin = "Season", Color = Color3.fromRGB(90, 255, 225) },
 	-- Secret: luck helps, but less than Celestial so luck stacking can't make Secrets common.
-	Secret = { Order = 9, LuckScaling = 1.0, StatMultiplier = 4.6, Serialized = true, Color = Color3.fromRGB(20, 20, 20) },
+	Secret = { Order = 11, LuckScaling = 1.0, StatMultiplier = 4.6, Serialized = true, Color = Color3.fromRGB(20, 20, 20) },
 	-- Exclusive: event/limited only. Never affected by luck.
-	Exclusive = { Order = 10, LuckScaling = 0, LuckAffected = false, StatMultiplier = 4.0, Serialized = true, Color = Color3.fromRGB(255, 255, 255) },
+	Exclusive = { Order = 12, LuckScaling = 0, LuckAffected = false, StatMultiplier = 4.0, Serialized = true, Color = Color3.fromRGB(255, 255, 255) },
 }
 
 -- Default rarity weights for a pool that doesn't define its own (parts per million).
@@ -54,9 +61,21 @@ Rarities.DefaultWeights = {
 	Mythic = 4000,
 	Divine = 800,
 	Celestial = 180,
+	Relic = 0,
+	Seasonal = 0,
 	Secret = 20,
 	Exclusive = 0,
 }
+
+-- Can a part of this definition ever be this rarity? (Its range, minus tiers that belong to other sources.)
+function Rarities.canHave(definition: any, rarity: string): boolean
+	local tier = Rarities.Tiers[rarity]
+	local low, high = Rarities.Tiers[definition.MinRarity], Rarities.Tiers[definition.MaxRarity]
+	if tier == nil or tier.Order < low.Order or tier.Order > high.Order then
+		return false
+	end
+	return tier.Origin == nil or (tier.Origin == "Boss" and definition.Boss ~= nil) or (tier.Origin == "Season" and definition.Season ~= nil)
+end
 
 function Rarities.isValid(id: any): boolean
 	return type(id) == "string" and Rarities.Tiers[id] ~= nil
