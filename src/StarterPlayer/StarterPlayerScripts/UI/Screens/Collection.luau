@@ -6,7 +6,7 @@
 	Every component definition grouped by slot, discovered ones shown in full
 	(coloured by the best rarity found so far, from Core's Collection data)
 	and undiscovered ones as "???", with overall progress.
-	Tap a part line to see its achievements: one per rarity, earned (✔) or the Credits still waiting
+	Tap a part line to see its achievements: one per rarity, earned (✓) or the Credits still waiting
 	for the first find at that rarity (Core pays them; PartMath.discoveryReward has the amounts).
 ]]
 
@@ -14,6 +14,7 @@ local Ui = require(script.Parent.Parent.Lib.Ui)
 local GameData = require(script.Parent.Parent.Lib.GameData)
 local ItemCard = require(script.Parent.Parent.Components.ItemCard)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
 local Rarities = require(ReplicatedStorage.Config.Rarities)
 
@@ -72,7 +73,7 @@ local function renderAchievements()
 		local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = i, Parent = achievements })
 		Ui.label({ Text = rarity, Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, TextColor3 = Theme.GetRarity(rarity).Color, Size = UDim2.new(0.55, 0, 0, 0), Parent = row })
 		local v = Ui.label({
-			Text = if earned then "✔ Earned" else "+" .. Ui.formatNumber(amount) .. " ◈",
+			Text = if earned then "✓ Earned" else "+" .. Ui.formatNumber(amount),
 			TextSize = Theme.TextSize.Small,
 			TextColor3 = if earned then P.SuccessGreen else P.Steel400,
 			Position = UDim2.fromScale(0.55, 0),
@@ -80,6 +81,10 @@ local function renderAchievements()
 			Parent = row,
 		})
 		v.TextXAlignment = Enum.TextXAlignment.Right
+		if not earned then
+			v.Size = UDim2.new(0.45, -20, 0, 0)
+			CurrencyIcon.new({ Size = 14, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Parent = row }, "Credits")
+		end
 	end
 	Ui.label({ Text = string.format("Still to earn: %s Credits", Ui.formatNumber(waiting)), TextColor3 = P.ElectricBlue, TextSize = Theme.TextSize.Small, LayoutOrder = 100, Parent = achievements })
 end

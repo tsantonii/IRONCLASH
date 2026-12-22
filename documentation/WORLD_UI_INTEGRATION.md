@@ -193,6 +193,10 @@ Hooks for other owners:
 - **Craft** (`UI/Screens/Craft`, the old Machines screen). Only the names players see changed; remotes and pool ids are the same. A first find at a new rarity pops up "Collection reward!" when `DiscoveryReward > 0`.
 - **Collection:** tap a part line to see its achievements: each rarity earned, or the Credits still waiting.
 - **Daily Gift** (`UI/Screens/Daily`): Person 4's seven-day calendar, opened by the giant tree's gift and by the HUD's "Daily gift ready" chip.
+- **Players** (`UI/Screens/Players`, key P): stats card, search by username, leaderboards. Clicking another player (`World/PlayerClick`) opens their card.
+- **Gifts:** the Daily screen now shows this week's seven gifts and a bar with the month's five.
+- **Shop:** a Controllers tab beside Parts, with the ones you own.
+- **Icons:** `UI/Components/CurrencyIcon` draws and animates the three currencies; use it instead of emoji.
 - **Weather chip:** always shows the weather with its boost.
 
 ## Tutorial

@@ -83,7 +83,19 @@ Weekly (resets Monday 00:00 UTC, prizes 15 minutes later or on the next visit), 
 | 11–50 | 3 Cores, 200 Credits |
 | others with 30+ points | 75 Credits |
 
-**Deleting a player's data** (right to erasure): besides Core's player data, remove the key `<UserId>` from the OrderedDataStores `Weekly_v1_<week>`, `Season_v1_<season key>`, `AllTimePvpWins_v1`, `AllTimeCups_v1`, `AllTimeFinds_v1`, `AllTimeRare_v1` and `AllTimeStreak_v1`. Trade history of other players also holds their UserId and name.
+**Deleting a player's data** (right to erasure): besides Core's player data, remove the key `<UserId>` from the OrderedDataStores `Weekly_v1_<week>`, `Season_v1_<season key>`, `AllTimePvpWins_v1`, `AllTimeCups_v1`, `AllTimeFinds_v1`, `AllTimeRare_v1` , `AllTimeStreak_v1`, `AllTimeWorth_v1`, `AllTimePower_v1`, `AllTimeVictories_v1` and `AllTimeMinutes_v1`, and the key `<UserId>` from the DataStore `PublicStats_v1` (the public stats card). Trade history of other players also holds their UserId and name.
+
+### Public stats and net worth
+
+The Players screen shows anyone's card: fights, win rates, streaks, net worth, collection, robot and time played. Net worth is in Credits: money at the rates in `Config.PlayerStats`, parts at their sell value and controllers at half their price. It is only shown and ranked. Losses against challenges are counted from this update on, so older players' win rates start from what was already saved.
+
+## 6b. Gifts: week and month
+
+Numbers in `Config.DailyRewards`. One gift a day (UTC). The week has seven gifts and starts over every Monday; the month adds five bigger gifts for the number of days claimed and starts over on the 1st. Gifts not collected by then are gone.
+
+## 6c. Controllers
+
+`Config.Controllers`: eight, Common to the rarest, 15% to 25% on every fight stat but weight. Three are on sale at each five-minute restock, for Credits, and each can be bought once. One is equipped at a time.
 
 ## 7. Trading: switched on, live test still to do
 

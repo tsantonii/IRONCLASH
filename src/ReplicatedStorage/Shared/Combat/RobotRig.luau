@@ -11,7 +11,8 @@
 -- Parts are anchored and moved with BulkMoveTo each frame: no physics, no Motor6D replication.
 --
 --   local rig = RobotRig.new(visual, { Scale = 1.5, Tint = color?, Name = "...", Detail = 1 })
---     Detail 0..1: how many of each part's pieces to build (background robots use fewer)
+--     Detail 0..1: how many of each part's pieces to build (background robots use fewer); from 0.5 up a robot in
+--     the world also shows its parts' effects (Shared.PartAura)
 --     Heavy = true: walks like a heavy machine (planted feet, servo moves) and calls rig.OnStep(position, strength)
 --     each time a foot lands
 --   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
@@ -28,6 +29,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Data = require(script.Parent.RobotAnimations) :: any
 local CosmeticAnimations = require(script.Parent.CosmeticAnimations)
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
+local PartAura = require(script.Parent.Parent.PartAura)
 local PartModels = require(script.Parent.Parent.PartModels)
 
 local P = CombatConfig.Presentation
@@ -198,6 +200,14 @@ function RobotRig.new(visual: any, options: any?)
 		end
 	end
 	self.GlowColor = wiringGlow or glow
+	local detail = opts.Detail or 1
+	if not self._direct and detail >= 0.5 and next(modelled) then
+		local places = {}
+		for name, joint in self._byName do
+			places[name] = joint.Part
+		end
+		PartAura.attach(places, modelled, scale, if detail >= 0.8 then 1 else 0.5)
+	end
 	for _, j in self._joints do
 		table.insert(self._parts, j.Part)
 	end

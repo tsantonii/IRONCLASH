@@ -8,7 +8,7 @@
 	  service:OnBattle(player, outcome)     outcome: what Combat's SetOnFinished reports
 
 	Saved in Progression:
-	  Counters = { PveWins, PvpWins, Streak, BestStreak }
+	  Counters = { PveWins, PveLosses, PvpWins, BossWins, Streak, BestStreak }
 	  PvpDay   = { Day, Paid, Opponents = { [userId] = paid battles today } }
 	Notice: { Type = "BattleReward", BattleId, Rewards = { [currency] = amount }, Limited = true? }.
 	Limited means a daily PvP limit was reached, so nothing was paid.
@@ -190,6 +190,10 @@ function Class.OnBattle(self: any, player: any, outcome: any)
 	if outcome.Mode == "Pve" then
 		if outcome.Won then
 			pay = self:_pve(player, outcome)
+		elseif not outcome.Draw then
+			self:_count(player, function(c)
+				c.PveLosses = (c.PveLosses or 0) + 1
+			end)
 		end
 	elseif outcome.Mode == "Ranked" or outcome.Mode == "Casual" then
 		pay, points = self:_pvp(player, outcome)

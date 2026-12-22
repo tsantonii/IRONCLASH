@@ -21,6 +21,7 @@ local Dialog = require(script.Parent.Parent.Lib.Dialog)
 local ItemCard = require(script.Parent.Parent.Components.ItemCard)
 local PartIcon = require(script.Parent.Parent.Components.PartIcon)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
+local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
 
@@ -513,7 +514,8 @@ renderDetail = function()
 	end
 	local cost = PartMath.upgradeCost(item.Rarity, item.Level)
 	if cost then
-		local up = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost) .. " ◈", TextSize = 14, Sound = "", LayoutOrder = 2, Parent = buttons }, "Accent")
+		local up = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost), TextSize = 14, Sound = "", LayoutOrder = 2, Parent = buttons }, "Accent")
+		CurrencyIcon.onButton(up, "Credits")
 		up.Activated:Connect(function()
 			up.Text = "..."
 			local ok, err = GameData.RequestUpgrade(item.Uid)
@@ -522,7 +524,7 @@ renderDetail = function()
 				setStatus(item.DisplayName .. " is now level " .. (item.Level + 1), true)
 			else
 				setStatus(GameData.ErrorText(err, "Credits"))
-				up.Text = "Upgrade · " .. Ui.formatNumber(cost) .. " ◈"
+				up.Text = "Upgrade · " .. Ui.formatNumber(cost)
 			end
 		end)
 	end
@@ -530,7 +532,8 @@ renderDetail = function()
 	local repair = PartMath.repairCost(item.Rarity, item.Condition)
 	if repair then
 		local better = PartMath.repairedCondition(item.Condition)
-		local fix = Ui.button({ Text = "Repair to " .. math.floor(better + 0.5) .. "% · " .. Ui.formatNumber(repair) .. " ⚙", TextSize = 14, Sound = "", LayoutOrder = 3, Parent = buttons }, "Accent")
+		local fix = Ui.button({ Text = "Repair to " .. math.floor(better + 0.5) .. "% · " .. Ui.formatNumber(repair), TextSize = 14, Sound = "", LayoutOrder = 3, Parent = buttons }, "Accent")
+		CurrencyIcon.onButton(fix, "Scrap")
 		fix.Activated:Connect(function()
 			fix.Text = "..."
 			local ok, err = GameData.RequestRepair(item.Uid)

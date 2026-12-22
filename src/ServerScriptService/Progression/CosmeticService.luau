@@ -210,6 +210,13 @@ function Class.OpenCrate(self: any, player: any, crateId: string): (any?, string
 	if not ok then
 		return nil, "failed"
 	end
+	-- A new emote goes on the wheel by itself while there is room.
+	if new and crate.Kind == "Emote" then
+		local free = table.find(self:_wheel(player, self:_saved(player)), "")
+		if free then
+			self:SetWheel(player, free, pick)
+		end
+	end
 	local refund = 0
 	if not new and core.add(player, config.Currency, crate.Refund, "CosmeticRefund") then
 		refund = crate.Refund

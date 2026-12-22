@@ -28,6 +28,7 @@ CoreRemotes.REPLICATED_AREAS = {
 	Stats = true,
 	Upgrades = true,
 	Station = true,
+	Controllers = true,
 	Rng = true,
 }
 
@@ -63,6 +64,7 @@ function CoreRemotes.profileView(s: any, player: any): any?
 		Stats = data:GetArea(player, "Stats"),
 		Upgrades = data:GetArea(player, "Upgrades"),
 		Station = data:GetArea(player, "Station"),
+		Controllers = data:GetArea(player, "Controllers"),
 		Rng = data:GetArea(player, "Rng"),
 		MaxLoadouts = s.loadouts:MaxLoadouts(player),
 		Capacity = s.inventory:Capacity(player),
@@ -132,6 +134,14 @@ function CoreRemotes.bind(s: any)
 			return result(false, value)
 		end
 		return { ok = true, Component = value }
+	end)
+
+	guard:Bind("Core_BuyController", function(player, window, index)
+		return result(s.controllers:Buy(player, window, index))
+	end)
+
+	guard:Bind("Core_EquipController", function(player, id)
+		return result(s.controllers:Equip(player, id))
 	end)
 
 	guard:Bind("Core_RepairComponent", function(player, uid)

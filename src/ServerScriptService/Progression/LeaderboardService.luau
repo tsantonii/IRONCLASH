@@ -10,7 +10,8 @@
 	      Entries = { { Rank, UserId, Name, Value } }    "Global" = Person 2's ranked board, with Division
 	  service:AddPoints(player, points)          weekly points
 	  service:SubmitSeason(player, key, total)   Event Tokens earned this season
-	  service:SubmitAllTime(player)              call when data changed; writes only what improved
+	  service:SubmitAllTime(player, slow?)       call when data changed; writes only what improved.
+	                                             slow = true: the boards marked Slow instead (once a minute)
 	  service:PlayerWeek(player) -> { Points, EndsAt }?
 	  service:Flush(all?) / :RefreshNext() / :Settle(player)   yield; run by ProgressionBootstrap's loops
 
@@ -74,6 +75,7 @@ function Class.new(deps: Deps)
 		_entries = {} :: { [string]: any }, -- [board id] = { Store, Entries, UpdatedAt }
 		_final = {} :: { [number]: { [number]: number } }, -- [week][UserId] = rank, read once after the week settled
 		_next = 0,
+		_wanted = nil :: string?, -- a board somebody opened before this server had read it
 		_settling = {} :: { [any]: boolean },
 		_flushing = false,
 	}, Class)
@@ -143,7 +145,7 @@ function Class.SubmitSeason(self: any, player: any, key: string, total: number)
 	self:_submit(self._deps.config.Boards.Season.Store .. "_" .. key, player, total)
 end
 
-function Class.SubmitAllTime(self: any, player: any)
+function Class.SubmitAllTime(self: any, player: any, slow: boolean?)
 	local core = self._deps.core
 	if not core.isLoaded(player) then
 		return
@@ -152,7 +154,7 @@ function Class.SubmitAllTime(self: any, player: any)
 	local sent = core.area(player, "Progression").Boards or {}
 	local improved = {}
 	for id, board in self._deps.config.Boards do
-		if board.Period == "AllTime" then
+		if board.Period == "AllTime" and (board.Slow == true) == (slow == true) then
 			local value = read(board.Metric)
 			if value > (sent[id] or 0) then
 				improved[id] = value
@@ -217,6 +219,9 @@ function Class.Get(self: any, boardId: string): any?
 	if cached and cached.Store ~= storeName then
 		cached = nil -- last period's list: never show it as this one's
 	end
+	if cached == nil and storeName ~= nil then
+		self._wanted = boardId
+	end
 	return {
 		Id = boardId,
 		DisplayName = board.DisplayName,
@@ -269,8 +274,12 @@ end
 
 -- Reads the next board's top list. Yields.
 function Class.RefreshNext(self: any)
-	self._next = self._next % #self._order + 1
-	local id = self._order[self._next]
+	local id = self._wanted
+	self._wanted = nil
+	if id == nil then
+		self._next = self._next % #self._order + 1
+		id = self._order[self._next]
+	end
 	local storeName = self:_period(id)
 	if storeName == nil then
 		return

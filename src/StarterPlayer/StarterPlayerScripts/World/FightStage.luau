@@ -7,7 +7,7 @@
 	billboards' live picture and for the fights other players walk past. The fight is the server's own log
 	(BattleFeed), so everybody sees the same punches at the same moment; nothing here decides anything.
 
-	  local stage = FightStage.new(packet, elapsed, { Parent, Frame, Direct?, Sounds? })
+	  local stage = FightStage.new(packet, elapsed, { Parent, Frame, Direct?, Sounds?, Calm? })
 	      Frame   the middle of the canvas, X from the red corner to the blue one
 	      Direct  true inside a ViewportFrame (parts are moved one by one)
 	  stage:Step(dt)      stage:Focus() -> Vector3 (in the Frame's space)     stage.Down (someone is out)
@@ -20,6 +20,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Combat = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat")
 local MatchPlayback = require(Combat:WaitForChild("MatchPlayback")) :: any
 local RobotRig = require(Combat:WaitForChild("RobotRig")) :: any
+local HitSparks = require(Combat:WaitForChild("HitSparks")) :: any
 local FightMotion = require(Combat:WaitForChild("FightMotion"))
 local CutsceneFx = require(Combat:WaitForChild("CutsceneFx"))
 local CombatPresenter = require(Combat:WaitForChild("CombatPresenter")) :: any
@@ -75,6 +76,10 @@ function FightStage.new(packet: any, elapsed: number, opts: any)
 	self._motion = FightMotion.new(packet, P.FightGap * P.RigScale)
 	self._at = { A = Vector3.new(-CORNER, 0, 0), B = Vector3.new(CORNER, 0, 0) }
 	self._flash = flash(self._folder)
+	if not opts.Direct then -- particles don't show inside a ViewportFrame
+		self._sparks = HitSparks.new(self._folder, P.RigScale)
+		self._sparks.Calm = opts.Calm == true
+	end
 	self._flashLeft = 0
 	self._windups = CombatPresenter.Windups(packet)
 	self._next = 1
@@ -214,6 +219,12 @@ function FightStage:_event(e: any)
 		self._flash.Position = chest
 		self._flashSize = if e.Heavy or e.Crit or e.Kind == "Titan" then 3.4 else 2
 		self._flashLeft = 0.14
+		local from = self.Rigs[e.Actor]
+		if self._sparks and from then
+			local power = if e.Kind == "Titan" or e.Kind == "Inferno" then 1 elseif e.Crit then 0.75 elseif e.Heavy then 0.5 else 0.25
+			local off = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 0.9 * rig.Scale
+			self._sparks:Hit(chest + off, chest - from:GetChest(), if e.Result == "Block" then power * 0.5 else power, if e.Result == "Block" or e.Crit then self._flash.Color else nil)
+		end
 	end
 end
 

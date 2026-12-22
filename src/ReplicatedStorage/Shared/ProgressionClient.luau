@@ -16,7 +16,9 @@
 	  GetAchievements() / ClaimAchievement(id)                the Achievement Book
 	  GetCosmetics() / EquipCosmetic(id) / SetEmoteSlot(slot, id?) / OpenCosmeticCrate(crateId)
 	  Emote(id) / StopEmote()              everybody sees the dance (player attribute "Emote")
-	  GetLeaderboard(boardId)              "Weekly", "Season", "Wins", "Championships", "Collection", "RareFinds", "WinStreak", "Global"
+	  GetLeaderboard(boardId)              "Weekly", "Season", "Wins", "Championships", "Collection", "RareFinds", "WinStreak",
+	                                       "NetWorth", "Power", "Victories", "PlayTime", "Global". No UpdatedAt = not read yet, ask again
+	  GetPlayerStats(userId) / FindPlayer(username)      a public stats card, online or not (PlayerStatsService)
 	  GetTournaments() / JoinTournament() / LeaveTournament()
 	  GetStore() / BuyStoreItem("Pass" | "Product", key)      Robux prices: GetPrice(kind, id)
 	  TradeInvite(userId) / TradeRespond(fromUserId, accept) / TradeSetItem(uid, offered) / TradeConfirm(revision) / TradeCancel()
@@ -108,6 +110,12 @@ function ProgressionClient.ClaimMission(groupId: string, missionId: string)
 end
 function ProgressionClient.GetLeaderboard(boardId: string)
 	return invoke("Progression_GetLeaderboard", boardId)
+end
+function ProgressionClient.GetPlayerStats(userId: number)
+	return invoke("Progression_GetPlayerStats", userId)
+end
+function ProgressionClient.FindPlayer(name: string)
+	return invoke("Progression_FindPlayer", name)
 end
 function ProgressionClient.GetTournaments()
 	return invoke("Progression_GetTournaments")

@@ -107,6 +107,9 @@ end)
 RemoteGuard.Bind("Progression_ClaimDailyReward", function(player)
 	return reply(daily:Claim(player))
 end)
+RemoteGuard.Bind("Progression_ClaimMonthReward", function(player, goal)
+	return reply(daily:ClaimMonth(player, goal))
+end)
 shared.DailyRewards = daily
 
 ---------------------------------------------------------------- The economy
@@ -241,6 +244,25 @@ end
 local combatFolder = ServerScriptService:WaitForChild("Combat", 10)
 local combatServices = if combatFolder then require(combatFolder:WaitForChild("CombatServices")) :: any else {}
 
+-- Public stats cards of players who aren't here (PlayerStatsService). A store of its own: never real player data.
+local statsStore: any = nil
+if boardsAvailable then
+	local name = configs.PlayerStats.Store
+	local ok, store = pcall(function()
+		return DataStoreService:GetDataStore(if RunService:IsStudio() then "Studio_" .. name else name)
+	end)
+	if ok then
+		statsStore = {
+			Get = function(userId: number)
+				return (store:GetAsync(tostring(userId)))
+			end,
+			Set = function(userId: number, card: any)
+				store:SetAsync(tostring(userId), card, { userId })
+			end,
+		}
+	end
+end
+
 -- Proposed to Person 1 in SHARED_CONTRACTS 15.5; used as soon as Core has them.
 local saveNow = PlayerDataService.SaveNow
 local saveTogether = PlayerDataService.SaveTogether
@@ -297,6 +319,17 @@ local economy = ProgressionRoot.build({
 	marketStore = if boardsAvailable then marketStore() else nil,
 	newId = function()
 		return HttpService:GenerateGUID(false)
+	end,
+	statsStore = statsStore,
+	userIdOf = function(name)
+		return Players:GetUserIdFromNameAsync(name)
+	end,
+	players = function()
+		return Players:GetPlayers()
+	end,
+	division = function(rating)
+		local module = combatFolder and combatFolder:FindFirstChild("Rating")
+		return if module then (require(module) :: any).Division(rating) else nil
 	end,
 	-- FriendsHere is set by Services/FriendLuck on the server, so a client can't change what counts here.
 	friendBonus = function(player)
@@ -373,6 +406,7 @@ PlayerDataService.OnReleasing(function(player)
 		economy.Tournaments:RefundUnfinished(player)
 	end
 	log:Flush(player)
+	economy.Stats:Save(player)
 end)
 Players.PlayerRemoving:Connect(function(player)
 	-- Late on purpose: their last battle result and final save arrive after this event.
@@ -433,6 +467,16 @@ every(60, "weekly prizes and analytics", function()
 	log:Flush()
 	for _, player in Players:GetPlayers() do
 		economy.Boards:Settle(player)
+	end
+end)
+every(60, "play time", function()
+	for _, player in Players:GetPlayers() do
+		economy.Stats:Minute(player)
+	end
+end)
+every(configs.PlayerStats.SaveSeconds, "public stats", function()
+	for _, player in Players:GetPlayers() do
+		economy.Stats:Save(player)
 	end
 end)
 every(configs.Store.PassRefreshSeconds, "pass check", function()
@@ -501,6 +545,12 @@ bind("Progression_StopEmote", function(player)
 end)
 bind("Progression_GetLeaderboard", function(_player, boardId)
 	return reply(economy.Boards:Get(boardId), "bad_board")
+end)
+bind("Progression_GetPlayerStats", function(_player, userId)
+	return reply(economy.Stats:Get(userId))
+end)
+bind("Progression_FindPlayer", function(_player, name)
+	return reply(economy.Stats:Find(name))
 end)
 bind("Progression_GetTournaments", function(player)
 	return reply({ View = economy.Tournaments:GetView(), Me = economy.Tournaments:GetPlayer(player) })

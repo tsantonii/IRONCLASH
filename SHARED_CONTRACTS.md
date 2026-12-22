@@ -409,7 +409,18 @@ No schema change: all new saved tables are optional.
 
 No schema change.
 
-### 11d. Achievement Book, cosmetics, shop dressing **(Implemented by Person 1 across areas, v1.7: each owner please review your part)**
+### 11d. Public stats, monthly gifts, controllers, reveal scenes, hit sparks **(Implemented by Person 2 across areas, v1.7: each owner please review your part)**
+
+- **Public stats** (Persons 1, 4): `Progression.PlayerStatsService`, numbers in `Config.PlayerStats`. `Progression_GetPlayerStats(userId)` and `Progression_FindPlayer(username)` return the same public card, for players here or away. Cards of players elsewhere come from the DataStore `PublicStats_v1`, so a player who has not joined since this update has none (`no_stats`).
+- **Boards** (Person 4): NetWorth, Power, Victories and PlayTime added to `Config.Leaderboards`.
+- **Gifts** (Person 4): the week starts over every Monday and the month on the 1st (UTC). `Progression_ClaimMonthReward(goal)`; the state has `Month`. See ECONOMY.
+- **Controllers** (Persons 1, 2): `Core.ControllerService`, `Config.Controllers`. Three offers per restock beside the parts. `Core_BuyController(window, index)`, `Core_EquipController(id?)`. New save field `Controllers = { Owned, Equipped? }`, filled in from defaults; no version change.
+- **Reveals** (Person 3): `UI/RevealScenes` has a scene per rarity; Mythic and up get a flash teaser first.
+- **Part effects** (Persons 2, 3): `Shared.PartAura`, used by `RobotRig` from Detail 0.5 up. At most 4 effects and 45 particles a second per robot.
+- **Hit sparks** (Person 2): `Shared.Combat.HitSparks`, used by the main fight and the fights in the rings.
+- **Sound** (Person 3): calmer hub and fight playlists; loudness evened out in `Config.Sounds`.
+
+### 11e. Achievement Book, cosmetics, shop dressing **(Implemented by Person 1 across areas, v1.8: each owner please review your part)**
 
 - **Achievements** (Person 4): `Config.Achievements`, `Progression.AchievementService`. `Progression_GetAchievements()`, `Progression_ClaimAchievement(id)`. Each is claimed once; the server counts everything itself.
 - **Cosmetics** (Persons 3, 4): `Config.Cosmetics` (ids `Emote_*`, `KO_*`, `Win_*`), `Progression.CosmeticService`. `Progression_GetCosmetics()`, `Progression_EquipCosmetic(id)`, `Progression_SetEmoteSlot(slot, id?)`, `Progression_OpenCosmeticCrate(id)`, `Progression_Emote(id)`, `Progression_StopEmote()`. The dance on now is the player attribute `Emote` (`id:count`). **A cosmetic never changes a fight, a price, luck or a stat.**
@@ -701,4 +712,5 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.3 | 2026-12-20 | Section 15.7 *proposed*: rerolling and refining parts (rules, API, schema v4 plan, questions for Person 4). Nothing built yet. |
 | 1.5 | 2026-12-21 | Section 11b: unique part models and pictures, boss and limited and season parts, item tags, missions, rollable styles, 2x fights, companions, friends currency bonus. No schema change. |
 | 1.6 | 2026-12-21 | Section 11c: parts shop, three rarities, six mutations, `ShopLuck`, weather, events, abilities, crowd sound setting; station upgrades are instant (11a). No schema change. |
-| 1.7 | 2026-12-21 | Section 11d: Achievement Book, emotes, KO finishers, victory cutscenes, cosmetic crates and packs, `Look` in the battle packet, shops dressed by title. No schema change. |
+| 1.7 | 2026-12-21 | Section 11d: public stats and four boards, weekly and monthly gifts, controllers, reveal scenes, part effects, hit sparks. New save field `Controllers`, no version change. |
+| 1.8 | 2026-12-21 | Section 11e: Achievement Book, emotes, KO finishers, victory cutscenes, cosmetic crates and packs, `Look` in the battle packet, shops dressed by title. No schema change. |

@@ -16,11 +16,15 @@ local PartIcon = require(script.Parent.Components.PartIcon)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local Components = require(ReplicatedStorage.Config.Components) :: any
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
+local Controllers = require(ReplicatedStorage.Config.Controllers)
 
 local Theme = Ui.Theme
 local P = Ui.P
 
 local RobotInspect = {}
+
+local statsWanted = Instance.new("BindableEvent")
+RobotInspect.StatsWanted = statsWanted.Event -- (Player): the "Stats" button was pressed
 
 local gui: ScreenGui? = nil
 
@@ -48,8 +52,17 @@ function RobotInspect.Open(player: Player, show: any)
 	if style then
 		table.insert(facts, style.DisplayName)
 	end
+	local controller = show.Controller and Controllers.List[show.Controller]
+	if controller then
+		table.insert(facts, string.format("%s +%d%%", controller.Name, controller.Buff * 100 + 0.5))
+	end
 	Ui.label({ Text = table.concat(facts, "  ·  "), Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small + 1, TextColor3 = P.ElectricBlue, Position = UDim2.fromOffset(18, 46), Size = UDim2.new(1, -90, 0, 0), Parent = panel })
 	Ui.button({ Text = "X", Font = Theme.Fonts.Display, TextSize = 18, Sound = "Cancel", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 12), Size = UDim2.fromOffset(42, 42), Parent = panel }, "Danger").Activated:Connect(RobotInspect.Close)
+
+	Ui.button({ Text = "📊 Stats", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -62, 0, 12), Size = UDim2.fromOffset(104, 42), Parent = panel }, "Primary").Activated:Connect(function()
+		RobotInspect.Close()
+		statsWanted:Fire(player)
+	end)
 
 	local picture = PartIcon.robot({ Position = UDim2.fromOffset(18, 78), Size = UDim2.new(0.4, -18, 1, -96), Parent = panel }, show.Parts, {})
 	Ui.stroke(picture, P.Steel600, 1.5)

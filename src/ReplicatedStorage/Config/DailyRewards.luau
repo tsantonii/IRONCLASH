@@ -6,8 +6,10 @@
 	The daily reward a player collects at the giant tree (Person 3 builds the tree and its prompt).
 
 	  * One claim per UTC day. The day changes at 00:00 UTC for everyone.
-	  * Claiming on the next day continues the streak; missing a day starts it again at day 1.
-	  * The streak walks through the active set's Days and then loops back to day 1.
+	  * The week: each claim gives the next of the active set's seven Days. It starts again at gift 1 every
+	    Monday 00:00 UTC. A missed day only means one gift fewer that week.
+	  * The month: every claim also counts toward Month. A Month gift can be collected once that many days have
+	    been claimed in the calendar month; on the 1st (00:00 UTC) the count starts again at 0.
 	  * The set comes from the active season's LoginRewardsId (Config.World.Seasons), e.g.
 	    "WinterAdvent" during the Winter season. No season, or an id not listed here: Default.
 
@@ -17,9 +19,12 @@
 	      one of Choices at random; the rarity must be within each choice's MinRarity..MaxRarity.
 	      Use rarities that aren't serialized (Divine and below), so claiming never waits on a DataStore.
 
+	Month: { { Days = <claims this month>, Reward = <reward> }, ... }, rising. A set may have its own Month.
+
 	DailyRewardService checks this file when the server starts and refuses to run with a bad entry.
 ]]
 
+local APEX_PARTS = { "Skeleton_Apex", "Systems_Apex", "Neuroptics_Apex", "Wiring_Apex", "Shell_Apex" }
 local MK1_PARTS = { "Skeleton_Mk1", "Systems_Mk1", "Neuroptics_Mk1", "Wiring_Mk1", "Shell_Mk1" }
 
 return {
@@ -34,6 +39,14 @@ return {
 			{ Kind = "Currency", Currency = "Scrap", Amount = 2000 },
 			{ Kind = "Part", Choices = MK1_PARTS, Rarity = "Rare" },
 		},
+	},
+
+	Month = {
+		{ Days = 4, Reward = { Kind = "Currency", Currency = "Credits", Amount = 150 } },
+		{ Days = 8, Reward = { Kind = "Currency", Currency = "Scrap", Amount = 5000 } },
+		{ Days = 14, Reward = { Kind = "Currency", Currency = "Cores", Amount = 10 } },
+		{ Days = 20, Reward = { Kind = "Part", Choices = APEX_PARTS, Rarity = "Epic" } },
+		{ Days = 26, Reward = { Kind = "Part", Choices = APEX_PARTS, Rarity = "Legendary" } },
 	},
 
 	Sets = {

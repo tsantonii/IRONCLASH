@@ -5,7 +5,8 @@
 -- from CombatConfig.Formulas. Never trusts its input: missing categories, unknown stats, negative,
 -- NaN, infinite or absurd values are rejected.
 --
---   RobotAssembler.Build(parts) -> (CombatStats?, reason?)
+--   RobotAssembler.Build(parts, buff?) -> (CombatStats?, reason?)
+--     buff: the player's controller (Config.Controllers), 0.15 = every stat but Weight 15% higher
 --     parts: { [Category]: { Stats = { [StatId]: number }, ... } }
 --     (Core's LoadoutService.GetActiveLoadout returns exactly this shape: ComponentInstances)
 
@@ -99,10 +100,17 @@ function RobotAssembler.FromRaw(raw: { [string]: number }): CombatStats
 	}
 end
 
-function RobotAssembler.Build(parts: any): (CombatStats?, string?)
+function RobotAssembler.Build(parts: any, buff: number?): (CombatStats?, string?)
 	local raw, reason = RobotAssembler.SumStats(parts)
 	if not raw then
 		return nil, reason
+	end
+	if buff and buff > 0 then
+		for stat, value in raw do
+			if stat ~= "Weight" then
+				raw[stat] = value * (1 + buff)
+			end
+		end
 	end
 	return RobotAssembler.FromRaw(raw)
 end

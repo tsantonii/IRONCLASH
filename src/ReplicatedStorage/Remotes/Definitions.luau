@@ -24,6 +24,7 @@ local PartEconomy = require(script.Parent.Parent.Config.PartEconomy)
 
 local MachineBatch = require(script.Parent.Parent.Config.MachineBatch)
 local PartShop = require(script.Parent.Parent.Config.PartShop)
+local Controllers = require(script.Parent.Parent.Config.Controllers)
 local Weld = require(script.Parent.Parent.Config.Weld)
 
 local UID = { Type = "string", MaxLength = 64 }
@@ -77,6 +78,20 @@ local Definitions = {
 		From = "Client",
 		Args = { { Type = "integer", Min = 0, Max = 2 ^ 31 - 1 }, { Type = "integer", Min = 1, Max = #PartShop.Slots } },
 		Rate = { Capacity = 4, PerSecond = 2 },
+	},
+	-- (window the player is looking at, offer index in Stock.Controllers) -> { ok, err? }   buys a controller (Credits)
+	Core_BuyController = {
+		Kind = "Function",
+		From = "Client",
+		Args = { { Type = "integer", Min = 0, Max = 2 ^ 31 - 1 }, { Type = "integer", Min = 1, Max = Controllers.Offers } },
+		Rate = { Capacity = 4, PerSecond = 2 },
+	},
+	-- (controller id, or nothing to take it off) -> { ok, err? }
+	Core_EquipController = {
+		Kind = "Function",
+		From = "Client",
+		Args = { { Type = "enum", Values = Controllers.Order, Optional = true } },
+		Rate = { Capacity = 6, PerSecond = 3 },
 	},
 	-- (Stock) to everyone when the parts shop gets new parts
 	Core_ShopRestocked = { Kind = "Event", From = "Server" },

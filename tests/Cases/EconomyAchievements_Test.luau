@@ -262,6 +262,9 @@ return function(t)
 		expect.equal(wheel[1], "")
 		expect.truthy(c:SetWheel(p, 5, nil))
 		expect.equal(c:GetState(p).Wheel[5], "")
+		kit:give(p, "Credits", 1000)
+		local got = assert(c:OpenCrate(p, "EmoteCrate"))
+		expect.equal(got.State.Wheel[1], got.Id) -- the first free place
 	end)
 
 	t.test("emotes count now and then, not per button press, and only owned ones play", function()

@@ -745,7 +745,10 @@ function CombatPresenter:_attack(e: any)
 		local color = if e.Result == "Block" then COLORS.Block
 			elseif e.Kind == "Inferno" then COLORS.Burn
 			elseif e.Crit then COLORS.Crit else Color3.fromRGB(255, 235, 200)
-		self.Effects:Sparks(chest, color, if e.Crit or e.Heavy then 26 else 12)
+		-- How hard it landed decides how much flies off; what it looks like is different every time.
+		local power = math.clamp(0.15 + share * 4 + (if e.Heavy then 0.2 else 0) + (if e.Crit then 0.35 else 0) + (if e.Kind == "Titan" or e.Kind == "Inferno" then 0.5 else 0), 0, 1)
+		local from = attacker:GetChest()
+		self.Effects:HitSparks(chest:Lerp(from, 0.08), chest - from, if e.Result == "Block" then power * 0.5 else power, if e.Result == "Block" or e.Crit or e.Kind == "Inferno" then color else nil, target.Scale)
 		if P.DamageNumbers and (e.Damage or 0) > 0 then
 			self.Effects:Number(chest + Vector3.new(0, 2, 0), tostring(math.floor(e.Damage + 0.5)) .. (if e.Crit then "!" else ""), color, e.Crit)
 		end

@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local GameData = require(script.Parent.Parent.Lib.GameData)
+local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local Weld = require(ReplicatedStorage.Config.Weld)
 
@@ -61,8 +62,9 @@ local function renderCard(station: any)
 	do
 		local cost = nextLevel.Cost :: number
 		local have = GameData.GetCurrencies()[Weld.Currency] or 0
-		local btn = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost) .. " ⚙", Font = Theme.Fonts.Display, TextSize = 20, Size = UDim2.new(1, 0, 0, 52), Sound = "", LayoutOrder = 3, Parent = box }, if have >= cost then "Accent" else "Ghost")
+		local btn = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost), Font = Theme.Fonts.Display, TextSize = 20, Size = UDim2.new(1, 0, 0, 52), Sound = "", LayoutOrder = 3, Parent = box }, if have >= cost then "Accent" else "Ghost")
 		local line = Ui.label({ Text = if message ~= "" then message elseif have < cost then "You need " .. Ui.formatNumber(cost - have) .. " more Scrap" else "", TextSize = Theme.TextSize.Small, TextColor3 = P.NeonOrange, LayoutOrder = 4, Parent = box })
+		CurrencyIcon.onButton(btn, Weld.Currency, 26)
 		local busy = false
 		btn.Activated:Connect(function()
 			if busy then
@@ -92,8 +94,12 @@ local function renderLadder(station: any)
 		Ui.label({ Text = if done then "✓" else tostring(i), Font = Theme.Fonts.Display, TextColor3 = color, Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(30, 0), Parent = row })
 		Ui.label({ Text = def.Name, Font = Theme.Fonts.Heading, TextColor3 = if current or done then P.White else P.Steel400, Position = UDim2.fromOffset(46, 4), Size = UDim2.new(0.55, -46, 0, 0), Parent = row })
 		Ui.label({ Text = Screen.BonusText(i), TextSize = Theme.TextSize.Small - 1, TextColor3 = P.Steel400, Position = UDim2.fromOffset(46, 24), Size = UDim2.new(0.6, -46, 0, 0), Parent = row })
-		local price = Ui.label({ Text = if def.Cost then Ui.formatNumber(def.Cost) .. " ⚙" else "Start", TextSize = Theme.TextSize.Small - 1, TextColor3 = color, Position = UDim2.new(0.6, 0, 0, 5), Size = UDim2.new(0.4, -12, 0, 0), Parent = row })
+		local price = Ui.label({ Text = if def.Cost then Ui.formatNumber(def.Cost) else "Start", TextSize = Theme.TextSize.Small - 1, TextColor3 = color, Position = UDim2.new(0.6, 0, 0, 5), Size = UDim2.new(0.4, -12, 0, 0), Parent = row })
 		price.TextXAlignment = Enum.TextXAlignment.Right
+		if def.Cost then
+			CurrencyIcon.new({ Size = 14, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 5), Parent = row }, Weld.Currency)
+			price.Size = UDim2.new(0.4, -30, 0, 0)
+		end
 	end
 end
 

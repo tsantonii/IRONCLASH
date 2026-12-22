@@ -11,9 +11,11 @@
 ]]
 
 local GuiService = game:GetService("GuiService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local Settings = require(script.Parent.Parent.Lib.Settings)
 local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
 local Theme = Ui.Theme
 local P = Ui.P
@@ -32,6 +34,7 @@ local window: Frame
 local titleLabel: TextLabel
 local body: Frame
 local windowScale: UIScale
+local spark: Frame
 
 local opened = Instance.new("BindableEvent")
 ScreenManager.Opened = opened.Event -- (name | nil)
@@ -65,8 +68,13 @@ function ScreenManager.Init()
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		Position = UDim2.new(0, 0, 1, -2),
 		Size = UDim2.new(1, 0, 0, 2),
+		ClipsDescendants = true,
 		Parent = header,
 	})
+	-- A light that runs along the title's line now and then.
+	spark = Ui.make("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Position = UDim2.fromScale(-0.25, 0), Size = UDim2.fromScale(0.22, 1), Parent = accent })
+	Ui.make("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }), Parent = spark })
+	TweenService:Create(spark, TweenInfo.new(2.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 1.6), { Position = UDim2.fromScale(1.05, 0) }):Play()
 	Ui.gradient(accent, { P.ElectricBlue, P.EnergyPurple, P.NeonOrange })
 	titleLabel = Ui.label({
 		Font = Theme.Fonts.Display,
@@ -139,6 +147,7 @@ function ScreenManager.Open(name: string)
 	end
 	container.Visible = true
 	titleLabel.Text = string.upper(def.Title)
+	spark.Visible = not Settings.Get("ReduceEffects")
 	if window.Visible then
 		-- Switching screens: the new one slides and fades in.
 		container.Position = UDim2.fromOffset(0, 14)

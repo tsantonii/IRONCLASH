@@ -18,6 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextService = game:GetService("TextService")
 
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
+local Controllers = require(ReplicatedStorage.Config.Controllers)
 local RobotAssembler = require(script.Parent.RobotAssembler)
 local Abilities = require(script.Parent.Abilities)
 
@@ -282,7 +283,8 @@ function RobotService:GetFighter(player: any, options: any?): (any?, string?)
 	if type(parts) ~= "table" then
 		return nil, "NotLoaded"
 	end
-	local stats, reason = RobotAssembler.Build(parts)
+	local data = self._data.WaitForData(player)
+	local stats, reason = RobotAssembler.Build(parts, Controllers.buff(data and data.Controllers))
 	if not stats then
 		return nil, "Incomplete:" .. tostring(reason)
 	end
