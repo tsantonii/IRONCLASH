@@ -1,15 +1,15 @@
 --!strict
 --[[
-	Shop screen (Robux store)
+	Store screen (Robux store)
 	Owner: Person 4 (Economy and Progression), in Person 3's screen style (Lib/Ui, ScreenManager)
 
 	Game passes and developer products from Person 4's StoreService (ProgressionClient.GetStore). The server
 	decides what may be shown to this player and opens Roblox's own purchase window; prices are read live from
-	Roblox, never from code. Opened by the HUD's Shop button, the "+" by Cores and the offer pop-ups (UI/Offers).
+	Roblox, never from code. Opened by the HUD's Store button, the "+" by Cores and the offer pop-ups (UI/Offers).
 
-	  Shop.Load()            fetches the store again
-	  Shop.GetItems()        the last list (for UI/Offers): { Kind, Key, Id, DisplayName, Description, Owned }
-	  Shop.Changed           fires after every load
+	  Store.Load()            fetches the store again
+	  Store.GetItems()        the last list (for UI/Offers): { Kind, Key, Id, DisplayName, Description, Owned }
+	  Store.Changed           fires after every load
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,10 +23,10 @@ local P = Ui.P
 
 local ROBUX = utf8.char(0xE002) -- Roblox's Robux icon in its own fonts
 
-local Shop = { Title = "Shop" }
+local Store = { Title = "Robux Store" }
 
 local changed = Instance.new("BindableEvent")
-Shop.Changed = changed.Event
+Store.Changed = changed.Event
 
 local ICONS = {
 	DoubleLuck = "🍀", DoubleScrap = "⚙", VipWorkshop = "👑", AutoScavenge = "🧲", AutoOpen = "📦", FasterProduction = "⏩",
@@ -129,7 +129,7 @@ local function fetchPrices()
 	end
 end
 
-function Shop.Load()
+function Store.Load()
 	if loading then
 		return
 	end
@@ -154,16 +154,16 @@ function Shop.Load()
 	end)
 end
 
-function Shop.GetItems(): { any }
+function Store.GetItems(): { any }
 	return items
 end
 
 -- A Robux price already read from Roblox, or nil.
-function Shop.GetPrice(kind: string, key: string): number?
+function Store.GetPrice(kind: string, key: string): number?
 	return prices[itemKey(kind, key)]
 end
 
-function Shop.Build(container: Frame)
+function Store.Build(container: Frame)
 	note = Ui.label({ Text = "", TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small, TextXAlignment = Enum.TextXAlignment.Center, Parent = container })
 	list = Ui.make("ScrollingFrame", {
 		BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 1, -28),
@@ -171,11 +171,11 @@ function Shop.Build(container: Frame)
 	})
 	Ui.list(list, Enum.FillDirection.Vertical, 10, Enum.HorizontalAlignment.Center)
 	render()
-	Shop.Load()
+	Store.Load()
 end
 
-function Shop.Refresh()
-	Shop.Load()
+function Store.Refresh()
+	Store.Load()
 end
 
 -- Thanks banners and a fresh list after anything is bought.
@@ -186,10 +186,10 @@ ProgressionClient.OnNotice(function(notice)
 	if notice.Type == "Purchase" then
 		SoundKit.Play("Gift")
 		Announcer.Show({ Title = "Thank you!", Subtitle = tostring(notice.DisplayName or "Purchase") .. " is yours", Accent = P.Gold, Icon = "🛒" })
-		Shop.Load()
+		Store.Load()
 	elseif notice.Type == "PassesChanged" then
-		Shop.Load()
+		Store.Load()
 	end
 end)
 
-return Shop
+return Store

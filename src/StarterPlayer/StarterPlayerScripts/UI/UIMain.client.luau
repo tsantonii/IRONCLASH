@@ -41,7 +41,7 @@ ScreenManager.Register("Settings", require(UI.Screens.SettingsScreen))
 -- Person 4: the Robux shop, the player market and trading.
 local Market = require(UI.Screens.Market)
 local Trade = require(UI.Screens.Trade)
-ScreenManager.Register("Shop", require(UI.Screens.Shop))
+ScreenManager.Register("Store", require(UI.Screens.Store))
 ScreenManager.Register("Market", Market)
 ScreenManager.Register("Trade", Trade)
 

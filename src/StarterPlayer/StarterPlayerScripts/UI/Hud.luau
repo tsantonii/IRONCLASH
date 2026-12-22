@@ -12,7 +12,7 @@
 	  - navigation: five big buttons (right column on desktop/gamepad, bottom row on touch), every
 	    screen one tap away; Settings is the small gear at the top right
 	  - a gift chip when the daily gift is ready (opens the Daily screen)
-	  - Market and Shop in the navigation, and a "+" on the Cores pill that opens the Shop (Person 4)
+	  - Market and Store (Robux) in the navigation, and a "+" on the Cores pill that opens the Store (Person 4)
 ]]
 
 local Players = game:GetService("Players")
@@ -46,7 +46,7 @@ local NAV = {
 	{ Screen = "Collection", Text = "Collection", Icon = "★", Key = Enum.KeyCode.C },
 	{ Screen = "Events", Text = "Events", Icon = "⚡", Key = Enum.KeyCode.E },
 	{ Screen = "Market", Text = "Market", Icon = "🏪", Key = Enum.KeyCode.T },
-	{ Screen = "Shop", Text = "Shop", Icon = "🛒", Key = Enum.KeyCode.B },
+	{ Screen = "Store", Text = "Store", Icon = "💎", Key = Enum.KeyCode.B },
 }
 local navButtons: { [string]: TextButton } = {}
 local forgeButton: TextButton? = nil
@@ -94,11 +94,11 @@ local function buildCurrencies()
 			Parent = pill,
 		})
 		if c.Id == "Cores" then
-			-- Cores are bought with Robux: the "+" opens the Shop.
+			-- Cores are bought with Robux: the "+" opens the Store.
 			local plus = Ui.button({ Name = "GetCores", Text = "+", Font = Theme.Fonts.Display, TextSize = 20, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.fromOffset(28, 28), Parent = pill }, "Primary")
 			plus.BackgroundColor3 = c.Color
 			plus.Activated:Connect(function()
-				ScreenManager.Open("Shop")
+				ScreenManager.Open("Store")
 			end)
 		end
 	end
@@ -309,7 +309,7 @@ local function buildNav()
 	nav = Ui.make("Frame", { Name = "Nav", BackgroundTransparency = 1, Parent = gui })
 	Ui.list(nav, Enum.FillDirection.Vertical, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
 	for i, entry in NAV do
-		local btn = Ui.button({ Name = entry.Screen, LayoutOrder = i, TextXAlignment = Enum.TextXAlignment.Center, Parent = nav }, if entry.Screen == "Shop" then "Accent" else "Ghost")
+		local btn = Ui.button({ Name = entry.Screen, LayoutOrder = i, TextXAlignment = Enum.TextXAlignment.Center, Parent = nav }, if entry.Screen == "Store" then "Accent" else "Ghost")
 		navButtons[entry.Screen] = btn
 		btn.Activated:Connect(function()
 			ScreenManager.Toggle(entry.Screen)

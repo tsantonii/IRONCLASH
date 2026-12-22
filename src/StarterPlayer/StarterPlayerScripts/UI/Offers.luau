@@ -4,7 +4,7 @@
 	Owner: Person 4 (Economy and Progression)
 
 	A small card in the bottom left that shows one shop item: what it does, its real Robux price, "See it"
-	(opens the Shop) and a close button. Kept polite on purpose:
+	(opens the Robux Store) and a close button. Kept polite on purpose:
 	  - the first one after 4 minutes of play, then at most one every 15 minutes, 4 per session
 	  - never during a fight, never over an open screen, never for a pass the player owns
 	  - no countdowns or "limited time" claims: it only says what the item is and costs
@@ -14,7 +14,7 @@
 local Players = game:GetService("Players")
 
 local Ui = require(script.Parent.Lib.Ui)
-local Shop = require(script.Parent.Screens.Shop)
+local Store = require(script.Parent.Screens.Store)
 local Theme = Ui.Theme
 local P = Ui.P
 
@@ -50,7 +50,7 @@ local function close(byPlayer: boolean)
 end
 
 local function pick(): any?
-	local items = Shop.GetItems()
+	local items = Store.GetItems()
 	for _ = 1, #items do
 		local item = items[(nextIndex - 1) % math.max(#items, 1) + 1]
 		nextIndex += 1
@@ -63,7 +63,7 @@ end
 
 local function show(item: any)
 	close(false)
-	local price = Shop.GetPrice(item.Kind, item.Key)
+	local price = Store.GetPrice(item.Kind, item.Key)
 	local card = Ui.panel({ Name = "Offer", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, -100), Size = UDim2.fromOffset(320, 116), Parent = gui })
 	Ui.stroke(card, P.Gold, 2)
 	Ui.label({ Text = "🛒 " .. item.DisplayName .. (if price then "  ·  " .. ROBUX .. " " .. Ui.formatNumber(price) else ""), Font = Theme.Fonts.Heading, Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -44, 0, 0), Parent = card })
@@ -73,7 +73,7 @@ local function show(item: any)
 	see.Activated:Connect(function()
 		dismissedInARow = 0
 		close(false)
-		manager.Open("Shop")
+		manager.Open("Store")
 	end)
 	x.Activated:Connect(function()
 		close(true)
@@ -89,14 +89,14 @@ end
 
 -- True when a pop-up may appear right now.
 local function quiet(): boolean
-	return not inFight() and not manager.IsOpen("Shop")
+	return not inFight() and not manager.IsOpen("Store")
 end
 
 function Offers.Init(screens: any)
 	manager = screens
 	gui = Ui.screenGui("IRONCLASH_Offers", 5)
 	Ui.attachScale(gui)
-	Shop.Load() -- the list and prices are ready before the first offer
+	Store.Load() -- the list and prices are ready before the first offer
 	-- Any screen opening hides an offer.
 	manager.Opened:Connect(function(name)
 		if name then

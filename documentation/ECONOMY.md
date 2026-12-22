@@ -164,7 +164,7 @@ Use `Shared.ProgressionClient`; each call returns `{ ok, Value }` or `{ ok = fal
 | Trade | `TradeInvite` … `TradeCancel`, `OnTrade(fn)` | `Mine, Theirs, MyConfirmed, TheirConfirmed, Revision, ReviewEndsAt?, OneSided` |
 | Market | `MarketBrowse(rarity?, slot?)`, `MarketMine()`, `MarketList(uid, price)`, `MarketCancel(id)`, `MarketBuy(id, price)` | `Listings = { { Id, SellerName, Price, ExpiresAt, Part } }`, `Mine = { Listings, Pending, History, Max }`, `FeePercent` |
 
-Person 4 built the Shop, Market and Trade screens and the shop pop-ups (`UI/Offers`) in this style; Person 3 is welcome to restyle them.
+Person 4 built the Robux Store (`Screens/Store`; the parts shop is Person 3's `Screens/Shop`), Market and Trade screens and the shop pop-ups (`UI/Offers`) in this style; Person 3 is welcome to restyle them.
 
 Show `OnNotice` as pop-ups (types are listed in `ProgressionClient`). "stale" means: reload the shop and let the player press again.
 
