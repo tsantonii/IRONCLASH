@@ -73,14 +73,14 @@ PartMeshes.Rest = rest
 
 -- all, mix: how much of this colour the painted plates take; m material; shine reflectance; dark: the same for the parts
 -- that aren't painted (they can only get darker); g light; crack / patch: colour of the cracks or blotches; extra: what
--- grows on it; see: transparency
+-- grows on it; see: transparency; trim: colour of the trim, else the rarity's
 local VARIANTS: { [string]: any } = {
 	Weathered = { all = rgb(112, 92, 76), mix = 0.22, m = M.CorrodedMetal, patch = rgb(142, 82, 46), pm = M.CorrodedMetal },
 	Chrome = { all = rgb(236, 240, 246), mix = 0.92, m = M.Metal, shine = 0.42 },
 	Gilded = { all = rgb(255, 196, 62), mix = 0.92, m = M.Metal, shine = 0.26, dark = rgb(255, 226, 160), g = rgb(255, 236, 150) },
-	Carbon = { all = rgb(66, 69, 77), mix = 0.95, m = M.Fabric, shine = 0.1 },
+	Carbon = { all = rgb(66, 69, 77), mix = 0.95, m = M.Metal, shine = 0.16 },
 	Neon = { all = rgb(34, 38, 50), mix = 0.85, m = M.SmoothPlastic, shine = 0.06, g = rgb(60, 232, 240), crack = "g", cracks = 0.55 },
-	Founders = { all = rgb(96, 128, 196), mix = 0.3, m = M.Metal, shine = 0.16 },
+	Founders = { all = rgb(38, 56, 112), mix = 0.8, m = M.Metal, shine = 0.18, g = rgb(255, 214, 90), trim = rgb(240, 186, 66) },
 	Warlord = { all = rgb(66, 26, 28), mix = 0.82, m = M.Metal, g = rgb(255, 70, 40), crack = rgb(150, 26, 24), extra = "spike" },
 	Frozen = { all = rgb(186, 226, 255), mix = 0.78, m = M.Ice, shine = 0.08, g = rgb(120, 214, 255), patch = rgb(240, 250, 255), pm = M.Ice, extra = "icicle" },
 	Phantom = { all = rgb(136, 84, 214), mix = 0.72, m = M.SmoothPlastic, g = rgb(170, 84, 255), see = 0.38, extra = "wisp" },
@@ -175,7 +175,7 @@ function PartMeshes.style(look: any, own: any): Style
 			material = M.CorrodedMetal
 		end
 	end
-	local accent = own.Accent or rarity
+	local accent = (variant and variant.trim) or own.Accent or rarity
 	if wear > 0.4 then
 		accent = accent:Lerp(rust, (wear - 0.4) * 0.6)
 	end

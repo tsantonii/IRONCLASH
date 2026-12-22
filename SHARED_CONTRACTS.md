@@ -460,6 +460,7 @@ No schema change: the new saved tables in `Progression` are optional.
 - `Combat_GetBody(characterId) -> { ok, Value = body, err? }`: a campaign robot's modelled body, about 80 KB, fetched by `Shared.Combat.MeshRobots` when that robot is first shown. Looks only. Others don't call it: `RobotRig.new({ Character = id }, ...)` does everything.
 - `RobotRig.ViewScale` (1 or more): how many times further back a picture's camera must stand to fit this robot. It can change once, when the body arrives. `PartIcon.robot` (Person 3, please review) and `VersusIntro` use it.
 - No change to fights, stats, saves or character ids. See documentation/ROBOT_MODELS.md.
+- v1.13: `Combat_GetBody` also takes a component's DefinitionId (players' parts are modelled too) and allows bursts of 60, 15 a second. `PartIcon` (Person 3, please review) and `World/Companions`, `World/ShopStall` show these models; how they are called is unchanged.
 
 ## 12. Proposals awaiting agreement *(Proposed)*
 
@@ -748,3 +749,4 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.10 | 2026-12-21 | Section 11g: ranked removed, eight challenge modes and best of five, timing circles (`Combat_HitCircle`, `Combat_BattleUpdate`, `Combat_FeedUpdate`), smaller collection rewards, Showcase replaced by the parts shop. No schema change. |
 | 1.11 | 2026-12-22 | Section 11h: next fight on the result card, versus screen instead of the spiral, `RobotMath` and `BestParts` shared modules. No new remotes, no schema change. |
 | 1.12 | 2026-12-22 | Section 11i: modelled bodies for all 60 campaign robots, one new remote (`Combat_GetBody`), `RobotRig.ViewScale`. No schema change. |
+| 1.13 | 2026-12-22 | Section 11i: modelled meshes for players' 74 parts, served by `Combat_GetBody`. No new remote, no schema change. |

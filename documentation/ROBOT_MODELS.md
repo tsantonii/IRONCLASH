@@ -45,7 +45,7 @@ A body is a few meshes fixed to each joint of the ordinary combat rig. Statistic
 rewards, character ids and animations are untouched and never look at the meshes. Collision, touch and queries are off.
 
 **Loading.** Nothing is sent when a player joins. A client asks for a body when it first shows that robot (the campaign
-screen shows 5, a fight 1), builds it a few milliseconds per frame, and keeps the last 3 that nobody is wearing. When
+screen shows 5, a fight 1), builds it a few milliseconds per frame, and keeps the last 6 that nobody is wearing. When
 the device runs out of mesh memory, unused bodies are dropped and the build is tried again.
 
 **Switch it off:** `MeshRobots.Enabled = false` in `Shared/Combat/MeshRobots/init.luau`.
@@ -92,7 +92,7 @@ shape and baked shading, and every triangle uses the limited mesh memory of phon
 | Fetching and building one body | about 0.1 s in a quiet game; 24 different ones in a row took 8.6 s |
 | Fight at level 10 | 60 frames a second, slowest frame 33 ms |
 | 24 bodies one after another | memory grew by about 50 MB and stayed there |
-| Bodies a client can hold at once | about 12 (mesh memory, not number of meshes) |
+| Bodies a client can hold at once | 5 to 11: all loaded meshes together may have about 60,000 to 140,000 triangles, by the free memory of the device |
 
 **Not measured on a real phone or tablet.**
 
@@ -191,3 +191,28 @@ Measured in a Studio playtest of the shared game on a desktop: 60 fps while open
 (Tumbler juggles and trips, Chronos ticks like a clock, Moonwalker drop-kicks). They go over the shared moves in
 `Characters`; walks, quick punches and knock-outs are still the shared ones. The big punch must land at 0.4 s and end at
 0.8 s, and a taunt must end by 1.5 s: `Combat_CharacterAnimations_Test` checks that, and that no two are alike.
+
+## Players' robots: the 74 parts
+
+Every Skeleton, Systems, Neuroptics, Wiring and Shell part has its own modelled mesh, all on one shared mechanical frame.
+Looks only: ids, stats, rarities, saves, hitboxes, animations and campaign robots are untouched.
+
+```
+tools/blender/robots/player/      the 74 parts, the frame and 17 growths (icicles, flames, vines, ...)
+  build.py --export               all parts, about 20 s, then writes the index
+        |
+        +--> ServerScriptService/Combat/PartBodies/<Part>.luau     meshes: full, light, crack and patch layers
+        +--> Shared/Combat/MeshRobots/PartIndex.luau               colours and anchor points of every part
+Shared/PartMeshes.luau            finishes (13 variants, 11 mutations, and Standard), and which meshes a look needs
+```
+
+- Parts are fetched with `Combat_GetBody` too, by part id, and shared by all robots wearing them.
+- **Finishes** recolour, change material and add cracks, blotches or growths. Edit them in `PartMeshes.luau`; no export needed.
+- **Full and light models.** A full robot is about 17,000 triangles, a light one 4,000 to 5,000. Fights, the versus screen
+  and big previews ask for full; small pictures and other players' companions for light.
+- **When mesh memory runs short** `MeshRobots` learns this device's limit and frees, in this order: unused bodies, pictures
+  out of sight, and companions in the lobby (own robot to light, then the furthest to blocks). A robot that still can't get
+  its full model takes the light one, then the old block look. Judge memory only in a playtest: Edit mode allows more.
+- A new part needs a model in `player/` and an export. Without one it keeps its block look.
+
+Tests: `Combat_PartMeshes_Test` (every part and finish builds, light models, memory, fallbacks).
