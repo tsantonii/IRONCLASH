@@ -1,10 +1,10 @@
 """
 Builds the mesh robots: geometry -> game data (Luau), GLB files, a .blend and preview pictures.
 
-  blender --background --factory-startup --python build.py -- [names or levels, 11-15...] [--preview DIR] [--export]
+  blender --background --factory-startup --python build.py -- [names or levels, 11-15...] [--preview DIR] [--export [--glb]]
   blender --background --factory-startup --python build.py -- --index      after exporting: rewrites the game's list
 
---export writes  src/ServerScriptService/Combat/RobotBodies/<Name>.luau  and  assets/robots/mesh/<Name>.{glb,blend}
+--export writes  src/ServerScriptService/Combat/RobotBodies/<Name>.luau  and  assets/robots/mesh/<Name>.blend (and .glb with --glb)
 Adding or redesigning a robot: edit its function in roster/, run with --preview, then with --export, then --index.
 """
 import bpy, bmesh, sys, os, math, struct, base64
@@ -325,7 +325,8 @@ def main():
             out = os.path.join(REPO, "assets", "robots", "mesh")
             os.makedirs(out, exist_ok=True)
             bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, name + ".blend"), compress=True)
-            bpy.ops.export_scene.gltf(filepath=os.path.join(out, name + ".glb"), export_format="GLB", export_yup=True)
+            if "--glb" in args:  # for other apps or an upload; not kept in git
+                bpy.ops.export_scene.gltf(filepath=os.path.join(out, name + ".glb"), export_format="GLB", export_yup=True)
         if folder:
             preview(r, empties, folder)
 

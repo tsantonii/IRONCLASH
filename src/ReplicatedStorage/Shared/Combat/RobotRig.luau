@@ -171,6 +171,8 @@ local function newPart(name: string, size: Vector3, color: Color3, material: Enu
 	return part
 end
 
+local VIEW_HEIGHT = 6.4 -- a robot this tall fits a picture whose ViewScale is 1
+
 function RobotRig.new(visual: any, options: any?)
 	local opts = options or {}
 	local character = if type(visual) == "table" then Characters.Get(visual.Character) else nil
@@ -286,6 +288,8 @@ function RobotRig.new(visual: any, options: any?)
 		table.insert(self._parts, d.Part)
 	end
 	self.Model.PrimaryPart = self._byName.Torso.Part
+	self._size = if character then character.Scale else 1
+	self.ViewScale = math.max(1, self._size) -- pictures of this robot: the camera this many times further away
 	if meshId then
 		self:_wear(meshId)
 	elseif wanted then
@@ -373,6 +377,7 @@ function RobotRig:_wear(id: string)
 		end
 	end
 	self.GlowColor = body.Glow
+	self.ViewScale = math.max(1, self._size * body.Height / VIEW_HEIGHT)
 	self._boots = true
 end
 

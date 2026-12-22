@@ -27,11 +27,11 @@ local RunService = game:GetService("RunService")
 local Index = require(script.Index)
 
 export type Piece = { Joint: string, Group: string, Centre: Vector3, Size: Vector3, Part: MeshPart, Mesh: any }
-export type Body = { Joints: { [string]: Vector3 }, Glow: Color3, Pieces: { Piece }, Triangles: number, Users: number, Used: number }
+export type Body = { Joints: { [string]: Vector3 }, Glow: Color3, Pieces: { Piece }, Triangles: number, Height: number, Users: number, Used: number }
 
 local MeshRobots = {
 	Enabled = true,
-	Keep = 6, -- unused bodies kept ready; the longest unused goes first
+	Keep = 3, -- unused bodies kept ready; the longest unused goes first
 }
 
 local SMOOTH, METAL = Enum.Material.SmoothPlastic, Enum.Material.Metal
@@ -137,10 +137,13 @@ local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: 
 	breathe()
 end
 
+-- Devices give editable meshes a fixed amount of memory (a desktop: about a dozen whole robots, measured 2026-12-22).
+local NO_MEMORY = "no memory left for meshes"
+
 local function buildPart(data: buffer, chunks: { any }, spec: any): (MeshPart, any)
 	local mesh = AssetService:CreateEditableMesh()
 	if mesh == nil then
-		error("no memory left for editable meshes")
+		error(NO_MEMORY, 0)
 	end
 	-- A device allows only a handful of meshes that can still grow, but hundreds of fixed ones.
 	local fixed: any = nil
@@ -149,6 +152,9 @@ local function buildPart(data: buffer, chunks: { any }, spec: any): (MeshPart, a
 			addChunk(mesh, data, chunks[math.abs(use)], use < 0, spec.Centre)
 		end
 		fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(mesh), { FixedSize = true })
+		if fixed == nil then
+			error(NO_MEMORY, 0)
+		end
 		return AssetService:CreateMeshPartAsync(Content.fromObject(fixed), { CollisionFidelity = Enum.CollisionFidelity.Box })
 	end)
 	mesh:Destroy()
@@ -184,6 +190,17 @@ local function fetch(id: string): any
 	return (require :: any)((game:GetService("ServerScriptService") :: any).Combat.BodyLibrary).Get(id)
 end
 
+-- Standing up straight, in studs at scale 1.
+local function height(joints: { [string]: Vector3 }, pieces: { Piece }): number
+	local top = 0
+	for _, piece in pieces do
+		if piece.Joint == "Head" then
+			top = math.max(top, piece.Centre.Y + piece.Size.Y / 2)
+		end
+	end
+	return joints.Hips.Y + joints.Torso.Y + joints.Head.Y + top
+end
+
 local function build(id: string): Body
 	local source = fetch(id)
 	local data = EncodingService:DecompressBuffer(source.Data, Enum.CompressionAlgorithm.Zstd)
@@ -212,11 +229,11 @@ local function build(id: string): Body
 		scrap(pieces)
 		error(err, 0)
 	end
-	return { Joints = source.Joints, Glow = source.Looks.glow, Pieces = pieces, Triangles = source.Triangles, Users = 0, Used = os.clock() }
+	return { Joints = source.Joints, Height = height(source.Joints, pieces), Glow = source.Looks.glow, Pieces = pieces, Triangles = source.Triangles, Users = 0, Used = os.clock() }
 end
 
--- Lets go of the longest unused bodies beyond Keep, so a long session doesn't fill a phone's memory.
-local function tidy(spare: string?)
+-- Lets go of the longest unused bodies beyond `keep`. Returns how many went.
+local function tidy(keep: number, spare: string?): number
 	local idle = {}
 	for id, body in bodies do
 		if body.Users <= 0 and id ~= spare then
@@ -226,11 +243,12 @@ local function tidy(spare: string?)
 	table.sort(idle, function(a, b)
 		return bodies[a].Used > bodies[b].Used
 	end)
-	for i = #idle, math.max(MeshRobots.Keep, 0) + 1, -1 do
+	for i = #idle, math.max(keep, 0) + 1, -1 do
 		local body = bodies[idle[i]]
 		bodies[idle[i]] = nil
 		scrap(body.Pieces)
 	end
+	return math.max(#idle - math.max(keep, 0), 0)
 end
 
 function MeshRobots.Hold(id: string, part: BasePart)
@@ -269,15 +287,19 @@ local function work()
 			wanted = wanted or w.Wanted == nil or w.Wanted()
 		end
 		if wanted and MeshRobots.Supported() then
-			tidy()
+			tidy(MeshRobots.Keep)
 			local ok, result = pcall(build, id)
+			while not ok and result == NO_MEMORY and tidy(0) > 0 do -- worn ones stay; a retry needs the room at once
+				task.wait()
+				ok, result = pcall(build, id)
+			end
 			if ok then
 				bodies[id] = result
-				tidy(id)
+				tidy(MeshRobots.Keep, id)
 			else
 				failed[id] = true
 				warn(`[MeshRobots] {id} keeps its original look: {result}`)
-				task.delay(60, function()
+				task.delay(if result == NO_MEMORY then 10 else 60, function()
 					failed[id] = nil -- it may have been the connection, or memory
 				end)
 			end

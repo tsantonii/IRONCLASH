@@ -44,14 +44,21 @@ local function easeIn(a: number): number
 	return math.clamp(a, 0, 1) ^ 3
 end
 
+-- Far enough away for the whole robot (its modelled body can arrive while the intro is on screen).
+local function aim(camera: Camera, rig: any)
+	local k = rig.ViewScale
+	camera.CFrame = CFrame.lookAt(Vector3.new(0, 4.3, -11) * k, Vector3.new(0, 3.7, 0) * k)
+end
+
 -- One robot from the knees up, turned a little toward the other.
 local function portrait(root: Instance, side: any, turn: number): (ViewportFrame, any)
 	local view = make("ViewportFrame", { Name = "Robot", BackgroundTransparency = 1, AnchorPoint = CENTER, Ambient = rgb(150, 150, 170), LightColor = rgb(255, 250, 240), LightDirection = Vector3.new(turn * 1.2, -1, 1.2), ZIndex = 4, Parent = root })
-	local camera = make("Camera", { FieldOfView = 34, CFrame = CFrame.lookAt(Vector3.new(0, 4.3, -11), Vector3.new(0, 3.7, 0)), Parent = view })
+	local camera = make("Camera", { FieldOfView = 34, Parent = view })
 	view.CurrentCamera = camera
 	local rig = RobotRig.new(side.Visual, { Scale = 1, Tint = side.Tint, Name = "Versus", Parent = view, Direct = true })
 	rig:SetBase(CFrame.Angles(0, turn, 0))
 	rig:Step(0)
+	aim(camera, rig)
 	return view, rig
 end
 
@@ -158,6 +165,7 @@ function VersusIntro.Play(info: any): ScreenGui?
 			s.View.Size = UDim2.fromOffset(box, box)
 			s.View.Position = UDim2.fromOffset(W / 2 + s.Dir * (W * 0.27 + far * apart - drift), foot - box / 2)
 			s.Rig:Step(if calm then 0 else dt)
+			aim(s.View.CurrentCamera, s.Rig)
 			local slide = if calm then 0 else (1 - easeOut((t - 0.26) / 0.3)) + easeIn(open)
 			local plateWidth = W * 0.4
 			s.Plate.Size = UDim2.fromOffset(plateWidth, H * 0.13)

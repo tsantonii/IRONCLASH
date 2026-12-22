@@ -169,10 +169,11 @@ def buckle(r, style="disc", rim="edge", glow="glow", s=1.0, z=.22):
 def skirt(r, slot, n=5, l=.72, w=.42, edge=None, spread=150, flare=16, tip=.75, y=0, z=.12):
     """Armour plates hanging from the belt."""
     r.joint("Hips")
-    hw, hd = .7 * r.f.hw, .52 * r.f.hd
+    hw, hd = r.f.hw, .52 * r.f.hd
     for i in range(n):
         a = math.radians(-90 - spread / 2 + spread * i / (n - 1) if n > 1 else -90)
-        loc = (math.cos(a) * hw, math.sin(a) * hd + y, z)
+        side = math.cos(a)  # the side plates stand further out: the thigh swings up behind them
+        loc = (side * hw * (.7 + .2 * side * side), math.sin(a) * hd + y, z)
         rot = (-flare, 0, math.degrees(a) + 90)
         r.poly(slot, [(-w / 2, 0), (w / 2, 0), (w / 2 * tip * 1.15, -l * .8), (0, -l), (-w / 2 * tip * 1.15, -l * .8)], .08, loc, rot, bevel=.022, tip=.94)
         if edge:

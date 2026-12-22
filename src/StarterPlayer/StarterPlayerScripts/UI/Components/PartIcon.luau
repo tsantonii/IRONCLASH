@@ -225,7 +225,6 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 	local options = opts or {}
 	local frame = background(props, options.Color or P.ElectricBlue)
 	local view, camera = newViewport(frame)
-	camera.CFrame = CFrame.lookAt(Vector3.new(0, 3.6, -15.5), Vector3.new(0, 2.95, 0))
 	if options.Dark then
 		view.ImageColor3 = Color3.new(0, 0, 0)
 		view.ImageTransparency = 0.25
@@ -235,6 +234,11 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 	local nextMove, move = 0.6, 0
 	local show: string? = options.Show
 	local showFor, scene = 0, nil :: any
+	local viewScale = 0
+	local function aim() -- a tall robot's camera stands further back
+		viewScale = rig.ViewScale
+		camera.CFrame = CFrame.lookAt(Vector3.new(0, 3.6, -15.5) * viewScale, Vector3.new(0, 2.95, 0) * viewScale)
+	end
 	local function clearScene()
 		if scene then
 			scene:Destroy()
@@ -262,6 +266,8 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 		rig:SetBase(CFrame.Angles(0, angle, 0))
 		if show then
 			perform()
+		else
+			aim()
 		end
 		rig:Step(0)
 	end
@@ -279,6 +285,9 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 				end
 			elseif options.Turn ~= false then
 				angle += dt * 0.5
+			end
+			if not show and rig.ViewScale ~= viewScale then
+				aim() -- its modelled body arrived
 			end
 			if options.Moves and not show then -- shows off: throws these one after the other
 				nextMove -= dt
