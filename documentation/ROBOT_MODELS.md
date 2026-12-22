@@ -3,6 +3,8 @@
 Owner: Person 2 (Combat). Prototype: **Practice Dummy (#1), Neon Viper (#9), Block Boss (#10)**. The other 57 campaign
 robots still use the block-built look, and nothing of the original models was removed.
 
+![The three prototypes](../assets/robots/mesh/preview.png)
+
 ## How it fits together
 
 ```
@@ -67,7 +69,8 @@ Loading a body the first time takes about 0.1 s, spread over several frames. Not
 ## Before publishing
 
 The meshes are built on each player's device from the packed data (`EditableMesh`). In a **published** game Roblox only
-allows that when the experience may use its mesh and image APIs (Game Settings, Security). Without it the game quietly
-keeps the original robots. Roblox also limits how many such meshes a device may hold: fixed-size ones (what we use) are cheap, 150
+allows that when the experience may use its mesh and image APIs (Experience Settings, Security tab, owner's account).
+**On 2026-12-22 this was still off in the shared game, so it shows the original robots there**; the output says "EditableMesh is
+not accessible". The modelled ones were tested in a local copy: `rojo build default.project.json -o test.rbxl`, open, play. Roblox also limits how many such meshes a device may hold: fixed-size ones (what we use) are cheap, 150
 fitted without reaching the limit, but 60 robots would need about 1,800. So **before going past a handful of robots, upload
 the GLB files as Roblox assets** and have `MeshRobots` clone those instead; everything else stays the same.
