@@ -196,20 +196,43 @@ end
 local gridKey = ""
 local gridCards: { [string]: GuiObject } = {}
 
+-- Hundreds of cards in one frame are a hitch. Every part gets an empty cell at once, so order and scrolling are right;
+-- the cards in sight are made at once too, and the others a few per frame.
+local CELL, GAP = Vector2.new(132, 150), 10
+local CARDS_PER_FRAME = 6
+local gridRun = 0 -- goes up when the list is made anew: the old one stops filling
+
+-- The first and last card in sight.
+local function cardsInSight(): (number, number)
+	local scale = tabs.AbsoluteSize.Y / 40 -- on-screen sizes include the window's UIScale; the tab row is 40 tall
+	if scale <= 0 or grid.AbsoluteSize.X <= 0 then
+		return 1, 24
+	end
+	local columns = math.max(1, math.floor((grid.AbsoluteSize.X / scale - 4 + GAP) / (CELL.X + GAP)))
+	local row = CELL.Y + GAP
+	local top = math.max(0, math.floor((grid.CanvasPosition.Y / scale - 4) / row))
+	local bottom = math.ceil((grid.CanvasPosition.Y + grid.AbsoluteSize.Y) / scale / row)
+	return top * columns + 1, bottom * columns
+end
+
+local function markCard(uid: string, card: GuiObject)
+	local mark = card:FindFirstChild("Mark")
+	if mark then
+		mark:Destroy()
+	end
+	if selecting and picked[uid] then
+		local tick = Ui.make("TextLabel", { Name = "Mark", Text = "✓", Font = Theme.Fonts.Display, TextSize = 26, TextColor3 = P.White, BackgroundColor3 = P.SuccessGreen, Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.32), ZIndex = 4, Parent = card })
+		Ui.corner(tick, 17)
+	elseif not selecting and uid == selectedUid then
+		local ring = Ui.make("Frame", { Name = "Mark", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = card })
+		Ui.corner(ring, 10)
+		Ui.stroke(ring, P.White, 3)
+	end
+end
+
 local function markCards()
 	for uid, card in gridCards do
-		local mark = card:FindFirstChild("Mark")
-		if mark then
-			mark:Destroy()
-		end
-		if selecting and picked[uid] then
-			local tick = Ui.make("TextLabel", { Name = "Mark", Text = "✓", Font = Theme.Fonts.Display, TextSize = 26, TextColor3 = P.White, BackgroundColor3 = P.SuccessGreen, Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.32), ZIndex = 4, Parent = card })
-			Ui.corner(tick, 17)
-		elseif not selecting and uid == selectedUid then
-			local ring = Ui.make("Frame", { Name = "Mark", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = card })
-			Ui.corner(ring, 10)
-			Ui.stroke(ring, P.White, 3)
-		end
+		markCard(uid, card)
 	end
 end
 
@@ -227,7 +250,15 @@ local function renderGrid()
 	gridKey = key
 	table.clear(gridCards)
 	clear(grid)
-	for i, item in list do
+	gridRun += 1
+	local run = gridRun
+	local cells: { [number]: Frame } = {} -- those without their card yet
+	for i in list do
+		cells[i] = Ui.make("Frame", { Name = "Cell", BackgroundTransparency = 1, LayoutOrder = i, Parent = grid })
+	end
+	local function fill(i: number)
+		local item, cell = list[i], cells[i]
+		cells[i] = nil
 		local card = ItemCard.new({
 			DisplayName = item.DisplayName,
 			Rarity = item.Rarity,
@@ -236,7 +267,6 @@ local function renderGrid()
 			Model = item.Model,
 			Tag = item.Tag,
 			Equipped = GameData.IsEquipped(item.Uid),
-			LayoutOrder = i,
 		})
 		badge(card, item)
 		gridCards[item.Uid] = card
@@ -257,9 +287,40 @@ local function renderGrid()
 				renderAll()
 			end
 		end)
-		card.Parent = grid
+		markCard(item.Uid, card)
+		card.Parent = cell
 	end
-	markCards()
+	local from, to = cardsInSight()
+	for i = from, math.min(to, #list) do
+		fill(i)
+	end
+	if next(cells) then
+		task.spawn(function()
+			local upcoming = 1
+			while next(cells) do
+				task.wait()
+				if run ~= gridRun or not grid.Parent then
+					return
+				end
+				local seen, last = cardsInSight() -- where the player has scrolled to comes first
+				for _ = 1, CARDS_PER_FRAME do
+					while seen <= last and cells[seen] == nil do
+						seen += 1
+					end
+					while upcoming <= #list and cells[upcoming] == nil do
+						upcoming += 1
+					end
+					if seen <= last then
+						fill(seen)
+					elseif upcoming <= #list then
+						fill(upcoming)
+					else
+						return
+					end
+				end
+			end
+		end)
+	end
 	if #list == 0 then
 		Ui.label({ Text = if GameData.IsReady() then "No parts here yet. Craft some at the Craft station!" else "Loading your parts...", TextColor3 = P.Steel400, Parent = grid })
 	end
@@ -705,7 +766,7 @@ function Screen.Build(container: Frame)
 		ScrollBarImageColor3 = P.Steel600,
 		Parent = left,
 	})
-	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(132, 150), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(CELL.X, CELL.Y), CellPadding = UDim2.fromOffset(GAP, GAP), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 	Ui.make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), Parent = grid })
 	startBar = Ui.panel({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 52), BackgroundColor3 = P.Steel900, Parent = left })
 	Ui.label({ Text = "Too many parts? Clear out lots at once.", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -260, 0, 40), AutomaticSize = Enum.AutomaticSize.None, TextYAlignment = Enum.TextYAlignment.Center, Parent = startBar })

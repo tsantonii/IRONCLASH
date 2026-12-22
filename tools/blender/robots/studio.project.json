@@ -57,6 +57,11 @@
           "UI": {
             "$className": "Folder",
             "$ignoreUnknownInstances": true,
+            "Screens": {
+              "$className": "Folder",
+              "$ignoreUnknownInstances": true,
+              "Robots": { "$path": "../../../src/StarterPlayer/StarterPlayerScripts/UI/Screens/Robots.luau" }
+            },
             "Components": {
               "$className": "Folder",
               "$ignoreUnknownInstances": true,
