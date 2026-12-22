@@ -10,12 +10,14 @@ Pictures from the game: [1-10](../assets/robots/lineup/1-10.jpg) · [11-20](../a
 
 ![Robots 51-60](../assets/robots/lineup/51-60.jpg)
 
-## Before anyone sees them in the published game
+## The setting it depends on
 
-Bodies are built on the player's device with `EditableMesh`. Roblox only allows that when the experience has its
-**mesh and image APIs switched on (Experience Settings, Security tab, owner's account)**. On 2026-12-22 this was
-still off in the shared game, so the original robots show there, without errors for the player. Everything below
-was tested in a local copy: `rojo build default.project.json -o test.rbxl`, open, play.
+Bodies are built on the player's device with `EditableMesh`. Roblox only allows that while the experience has its
+**mesh and image APIs switched on (Experience Settings, Security tab, owner's account)**. In the shared game it was off at
+first and was found on later on 2026-12-22. If it is ever switched off, every robot shows its original look instead.
+
+To try things away from the shared game: `rojo build default.project.json -o test.rbxl`, open, play. After a sync into a
+Studio that was already open, reopen the place before running the tests: Studio keeps using the old code until then.
 
 ## How it fits together
 
