@@ -188,6 +188,11 @@ function BattleService:_start(mode: string, players: any, fighters: any, options
 		Games = games,
 		Winner = seriesWinner,
 		StartedAt = now,
+		PlayTime = playTime, -- battle seconds from the entrances to the end of the last pose
+		Speed = 1, -- how fast it plays; Position battle seconds had played at SpeedAt
+		SpeedAt = now,
+		Position = 0,
+		SpeedVotes = {}, -- side -> wants it fast
 		EndsAt = now + playTime,
 		Spectators = {},
 		Pve = options.Pve,
@@ -206,6 +211,47 @@ function BattleService:_start(mode: string, players: any, fighters: any, options
 		self:_broadcast_("Combat_FeedStarted", self:_packet(battle, nil, 0))
 	end
 	return battle
+end
+
+-- How many battle seconds have played.
+local function played(battle: any, now: number): number
+	return math.clamp(battle.Position + (now - battle.SpeedAt) * battle.Speed, 0, battle.PlayTime)
+end
+
+-- A fighter asks for the fight to play at FastSpeed (or normally again). With two players in the fight both
+-- must want it. The result was decided when the fight started; only how long it takes to watch changes.
+function BattleService:SetSpeed(player: any, fast: any): (any?, string?)
+	local battle = self:GetBattleOf(player)
+	if battle == nil or battle.Finished then
+		return nil, "InvalidBattle"
+	end
+	local side = if battle.Players.A == player then "A" else "B"
+	battle.SpeedVotes[side] = if fast == true then true else nil
+	local everyone, votes = true, 0
+	for s in battle.Players do
+		if battle.SpeedVotes[s] then
+			votes += 1
+		else
+			everyone = false
+		end
+	end
+	local speed = if everyone then B.FastSpeed else 1
+	local now = self._now()
+	if speed ~= battle.Speed then
+		battle.Position = played(battle, now)
+		battle.SpeedAt = now
+		battle.Speed = speed
+		battle.EndsAt = now + (battle.PlayTime - battle.Position) / speed
+	end
+	local info = { BattleId = battle.Id, Speed = speed, Position = played(battle, now), Votes = votes }
+	if battle.Private then
+		for _, fighter in battle.Players do
+			self:_send_(fighter, "Combat_BattleSpeed", info)
+		end
+	else
+		self:_broadcast_("Combat_BattleSpeed", info) -- the fighters, spectators and every screen
+	end
+	return info
 end
 
 -- The lowest-numbered ring no live battle is using, or nil (no rings, or all busy).
@@ -244,7 +290,7 @@ function BattleService:GetFeed(): { any }
 	local now = self._now()
 	for _, battle in self._battles do
 		if not battle.Private and not battle.Finished then
-			table.insert(list, self:_packet(battle, nil, now - battle.StartedAt))
+			table.insert(list, self:_packet(battle, nil, played(battle, now)))
 		end
 	end
 	return list
@@ -264,6 +310,8 @@ function BattleService:_packet(battle: any, side: string?, elapsed: number): any
 		YourSide = side, -- nil for spectators
 		RingId = battle.RingId, -- the ring it plays in (nil: the nearest arena)
 		Elapsed = elapsed, -- seconds already played (spectators joining late)
+		Speed = battle.Speed, -- 1, or CombatConfig.Battle.FastSpeed
+		SpeedVoters = if battle.Players.A and battle.Players.B then 2 else 1, -- how many players must ask for it
 		Intro = B.IntroSeconds,
 		Outro = B.OutroSeconds,
 		Gap = B.SeriesGapSeconds,
@@ -296,9 +344,7 @@ function BattleService:StartPve(player: any, level: any): (any?, string?)
 		return nil, reason
 	end
 	self:LeaveQueue(player)
-	local opp = table.clone(opponentFighter)
-	opp.Visual = { Tint = opponent.Visual.Color }
-	return self:_start("Pve", { A = player }, { A = fighter, B = opp }, { Pve = opponent, MaxDuration = Opponents.MaxDuration(opponent) })
+	return self:_start("Pve", { A = player }, { A = fighter, B = opponentFighter }, { Pve = opponent, MaxDuration = Opponents.MaxDuration(opponent) })
 end
 
 ---------------------------------------------------------------- Tutorial
@@ -311,7 +357,7 @@ local function tutorialDummy(): any
 	stats.Damage *= T.DummyDamageMult
 	return {
 		Name = T.DummyName, Stats = stats, Style = base.Style, Abilities = {}, Mechanics = {},
-		PowerRating = RobotAssembler.PowerRating(stats), Visual = { Tint = Color3.fromRGB(150, 150, 160) },
+		PowerRating = RobotAssembler.PowerRating(stats), Visual = base.Visual,
 	}
 end
 
@@ -604,7 +650,7 @@ function BattleService:ListLive(): { any }
 			table.insert(list, {
 				BattleId = battle.Id, Mode = battle.Mode, BestOf = battle.BestOf,
 				A = battle.Fighters.A.Name, B = battle.Fighters.B.Name,
-				Spectators = #battle.Spectators, Elapsed = now - battle.StartedAt,
+				Spectators = #battle.Spectators, Elapsed = played(battle, now),
 			})
 		end
 	end
@@ -628,7 +674,7 @@ function BattleService:Spectate(player: any, battleId: any): (boolean?, string?)
 	end
 	self:StopSpectating(player)
 	table.insert(battle.Spectators, player)
-	self:_send_(player, "Combat_BattleStarted", self:_packet(battle, nil, self._now() - battle.StartedAt))
+	self:_send_(player, "Combat_BattleStarted", self:_packet(battle, nil, played(battle, self._now())))
 	return true
 end
 

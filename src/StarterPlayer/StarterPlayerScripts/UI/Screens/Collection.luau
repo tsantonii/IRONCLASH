@@ -20,6 +20,8 @@ local Rarities = require(ReplicatedStorage.Config.Rarities)
 local Theme = Ui.Theme
 local P = Ui.P
 
+local Seasons = require(game:GetService("ReplicatedStorage").Config.World.Seasons) :: any
+
 local Screen = { Title = "Collection" }
 
 local scroll: ScrollingFrame
@@ -28,11 +30,11 @@ local progressText: TextLabel
 local achievements: ScrollingFrame
 local selectedDef: string? = nil
 
--- Rarities that pay a first-find reward, in order.
-local function rewardRarities(): { string }
+-- Rarities this part can have that pay a first-find reward, in order.
+local function rewardRarities(definition: any): { string }
 	local list = {}
 	for _, r in Rarities.Order do
-		if PartMath.discoveryReward(r) > 0 then
+		if PartMath.discoveryReward(r) > 0 and Rarities.canHave(definition, r) then
 			table.insert(list, r)
 		end
 	end
@@ -54,7 +56,14 @@ local function renderAchievements()
 	local have = entry and entry.Rarities or {}
 	Ui.label({ Text = def.DisplayName, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, LayoutOrder = 0, Parent = achievements })
 	local waiting = 0
-	for i, rarity in rewardRarities() do
+	local where = if def.Boss then "Dropped only by the boss of level " .. def.Boss
+		elseif def.Season then "Only during " .. (Seasons.Get(def.Season) and Seasons.Get(def.Season).DisplayName or def.Season)
+		elseif def.Limited then "Only from the Limited Press while it is featured"
+		else nil
+	if where then
+		Ui.label({ Text = where, TextColor3 = P.Gold, TextSize = Theme.TextSize.Small, LayoutOrder = 0, Parent = achievements })
+	end
+	for i, rarity in rewardRarities(def) do
 		local earned = have[rarity] == true
 		local amount = PartMath.discoveryReward(rarity)
 		if not earned then
@@ -133,11 +142,12 @@ local function render()
 				Rarity = bestRarity(discovered[def.Id]),
 				Slot = def.Slot,
 				Locked = not discovered[def.Id],
+				Model = { DefinitionId = def.Id, Rarity = bestRarity(discovered[def.Id]), Condition = 95 },
 				LayoutOrder = i,
 			})
 			local entry = discovered[def.Id]
 			local earned, possible = 0, 0
-			for _, r in rewardRarities() do
+			for _, r in rewardRarities(def) do
 				possible += 1
 				if entry and entry.Rarities and entry.Rarities[r] then
 					earned += 1

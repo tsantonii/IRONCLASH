@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Combat = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat")
 local MatchPlayback = require(Combat:WaitForChild("MatchPlayback")) :: any
 local RobotRig = require(Combat:WaitForChild("RobotRig")) :: any
+local FightMotion = require(Combat:WaitForChild("FightMotion"))
 local CombatPresenter = require(Combat:WaitForChild("CombatPresenter")) :: any
 local SoundKit = require(ReplicatedStorage.Shared:WaitForChild("SoundKit"))
 local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
@@ -64,9 +65,11 @@ function FightStage.new(packet: any, elapsed: number, opts: any)
 	for _, side in { "A", "B" } do
 		local f = packet.Fighters[side]
 		local visual = f.Visual
-		local tint = if type(visual) == "table" and typeof(visual.Tint) == "Color3" then visual.Tint elseif typeof(f.Color) == "Color3" then f.Color else nil
-		self.Rigs[side] = RobotRig.new(visual, { Scale = P.RigScale * (if f.Boss then 1.25 else 1), Tint = tint, Name = "Robot" .. side, Parent = self._folder, Direct = opts.Direct })
+		local tint = if type(visual) == "table" and typeof(visual.Tint) == "Color3" then visual.Tint elseif visual == nil and typeof(f.Color) == "Color3" then f.Color else nil
+		self.Rigs[side] = RobotRig.new(visual, { Scale = P.RigScale * (if f.Boss then 1.25 else 1), Tint = tint, Name = "Robot" .. side, Parent = self._folder, Direct = opts.Direct, Detail = opts.Detail or 0.5 })
 	end
+	self._motion = FightMotion.new(packet, P.FightGap * P.RigScale)
+	self._at = { A = Vector3.new(-CORNER, 0, 0), B = Vector3.new(CORNER, 0, 0) }
 	self._flash = flash(self._folder)
 	self._flashLeft = 0
 	self._windups = CombatPresenter.Windups(packet)
@@ -87,10 +90,25 @@ end
 
 function FightStage:_place()
 	local intro = math.max(self.Packet.Intro - 0.9, 0.3)
-	local a = math.clamp(self.Playback:GetTime() / intro, 0, 1)
-	local x = CORNER + (HALF - CORNER) * a
-	self.Rigs.A:SetBase(self.Frame * CFrame.new(-x, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0))
-	self.Rigs.B:SetBase(self.Frame * CFrame.new(x, 0, 0) * CFrame.Angles(0, math.pi / 2, 0))
+	local time = self.Playback:GetTime()
+	local a = math.clamp(time / intro, 0, 1)
+	local at = self._at
+	if a < 1 then
+		local x = CORNER + (HALF - CORNER) * a
+		at.A, at.B = Vector3.new(-x, 0, 0), Vector3.new(x, 0, 0)
+	else
+		local speedA, speedB
+		at.A, at.B, speedA, speedB = self._motion:Track(time)
+		self.Rigs.A:SetStride(if self.Down == "A" then 0 else speedA / P.StrideSpeed)
+		self.Rigs.B:SetStride(if self.Down == "B" then 0 else speedB / P.StrideSpeed)
+		-- Between the games of a series the one who fell gets up before walking back.
+		if self.Down and self.Playback:GetState().Phase == "Gap" and speedA > 0.5 then
+			self.Rigs[self.Down]:Play("Idle", { Fade = 0.4 })
+			self.Down = nil
+		end
+	end
+	self.Rigs.A:SetBase(self.Frame * CFrame.lookAt(at.A, at.B))
+	self.Rigs.B:SetBase(self.Frame * CFrame.lookAt(at.B, at.A))
 	local walking = a > 0 and a < 1
 	if walking ~= self._walking then
 		self._walking = walking
@@ -202,10 +220,9 @@ end
 
 -- Where a camera should look: between the robots, or toward the one that went down.
 function FightStage:Focus(): Vector3
-	local mid = Vector3.new(0, 4.4, 0)
+	local mid = (self._at.A + self._at.B) / 2 + Vector3.new(0, 4.4, 0)
 	if self.Down then
-		local x = if self.Down == "A" then -HALF else HALF
-		return mid:Lerp(Vector3.new(x, 2.4, 0), 0.4)
+		return mid:Lerp(self._at[self.Down] + Vector3.new(0, 2.4, 0), 0.4)
 	end
 	return mid
 end

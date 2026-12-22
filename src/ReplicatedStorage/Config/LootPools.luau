@@ -17,21 +17,40 @@
 	  LuckAllowed    false = luck is ignored for this pool
 	  PaidRandom     true if Cost.Currency can be bought with Robux (directly or indirectly).
 	                 These pools enforce PolicyService.ArePaidRandomItemsRestricted on the server.
+	  Rotation       optional: only some Entries can drop right now. "Limited" = the featured limited parts,
+	                 "Season" = parts of the running season (closed when there is none). RngService decides.
 	  Pity           optional list of { Rarity, Threshold }: after Threshold - 1 opens in a row without
 	                 at least that rarity, the next open is guaranteed at least that rarity.
 ]]
 
-local MK1 = {
-	{ DefinitionId = "Skeleton_Mk1", Weight = 1 },
-	{ DefinitionId = "Systems_Mk1", Weight = 1 },
-	{ DefinitionId = "Neuroptics_Mk1", Weight = 1 },
-	{ DefinitionId = "Wiring_Mk1", Weight = 1 },
-	{ DefinitionId = "Shell_Mk1", Weight = 1 },
-}
+local Components = require(script.Parent.Components) :: any
 
-local MK1_AND_APEX = table.clone(MK1)
-for _, id in { "Skeleton_Apex", "Systems_Apex", "Neuroptics_Apex", "Wiring_Apex", "Shell_Apex" } do
-	table.insert(MK1_AND_APEX, { DefinitionId = id, Weight = 1 })
+local function with(list: { any }, line: string, weight: number): { any }
+	local result = table.clone(list)
+	for _, category in Components.Categories do
+		table.insert(result, { DefinitionId = category .. "_" .. line, Weight = weight })
+	end
+	return result
+end
+
+-- The Scrap Heap is mostly Mk1 parts with a few of the Vector and Bastion lines.
+local SCRAP = with(with(with({}, "Mk1", 1), "Vector", 0.35), "Bastion", 0.35)
+local STANDARD = with(with(with(with({}, "Mk1", 1), "Vector", 1), "Bastion", 1), "Apex", 1)
+
+-- Every part marked with `field` in Config.Components, in a fixed order.
+local function marked(field: string): { any }
+	local ids: { string } = {}
+	for id, definition in Components.Definitions do
+		if definition[field] ~= nil then
+			table.insert(ids, id)
+		end
+	end
+	table.sort(ids)
+	local entries = {}
+	for _, id in ids do
+		table.insert(entries, { DefinitionId = id, Weight = 1 })
+	end
+	return entries
 end
 
 local LootPools = {
@@ -40,7 +59,7 @@ local LootPools = {
 		Enabled = true,
 		Cost = { Currency = "Scrap", Amount = 250 },
 		RarityWeights = { Common = 700000, Uncommon = 220000, Rare = 65000, Epic = 13000, Legendary = 2000 },
-		Entries = MK1,
+		Entries = SCRAP,
 		LuckAllowed = true,
 		PaidRandom = false,
 	},
@@ -58,7 +77,7 @@ local LootPools = {
 			Divine = 1200,
 			Celestial = 300,
 		},
-		Entries = MK1_AND_APEX,
+		Entries = STANDARD,
 		LuckAllowed = true,
 		PaidRandom = false,
 	},
@@ -76,24 +95,34 @@ local LootPools = {
 			Celestial = 2200,
 			Secret = 300,
 		},
-		Entries = MK1_AND_APEX,
+		Entries = STANDARD,
 		LuckAllowed = true,
 		PaidRandom = true,
 		Pity = { { Rarity = "Legendary", Threshold = 50 } },
 	},
-	EventCrate = {
-		DisplayName = "Event Crate",
-		Enabled = false, -- turned on for events (Person 4 / Person 3)
-		Cost = { Currency = "EventTokens", Amount = 100 },
-		RarityWeights = { Rare = 600000, Epic = 300000, Legendary = 90000, Exclusive = 10000 },
-		Entries = {
-			{ DefinitionId = "Skeleton_Mk1", Weight = 1 },
-			{ DefinitionId = "Systems_Mk1", Weight = 1 },
-			{ DefinitionId = "Shell_Apex", Weight = 1 },
-			{ DefinitionId = "Shell_Founders", Weight = 1 },
-		},
+	-- Limited parts: which ones can drop changes on a timer (Config.LimitedParts), for everyone at once.
+	LimitedPress = {
+		DisplayName = "Limited Press",
+		Enabled = true,
+		Cost = { Currency = "Credits", Amount = 300 },
+		RarityWeights = { Epic = 700000, Legendary = 230000, Mythic = 55000, Divine = 12000, Celestial = 3000 },
+		Entries = marked("Limited"),
+		Rotation = "Limited",
 		LuckAllowed = true,
 		PaidRandom = false,
+		Pity = { { Rarity = "Legendary", Threshold = 20 } },
+	},
+	-- The season's machine: open while a season runs, and drops only that season's parts.
+	EventCrate = {
+		DisplayName = "Season Forge",
+		Enabled = true,
+		Cost = { Currency = "EventTokens", Amount = 100 },
+		RarityWeights = { Rare = 560000, Epic = 300000, Legendary = 100000, Mythic = 30000, Seasonal = 10000 },
+		Entries = marked("Season"),
+		Rotation = "Season",
+		LuckAllowed = true,
+		PaidRandom = false,
+		Pity = { { Rarity = "Legendary", Threshold = 30 } },
 	},
 }
 

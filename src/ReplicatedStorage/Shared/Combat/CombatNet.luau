@@ -10,7 +10,8 @@
 --   CombatNet.JoinQueue("Casual" | "Ranked")    CombatNet.LeaveQueue()
 --   CombatNet.Challenge(userId, bestOf, private)  CombatNet.RespondChallenge(challengeId, accept)
 --   CombatNet.ListBattles()                     CombatNet.Spectate(battleId) / StopSpectating()
---   CombatNet.On(eventName, callback)           server events: Combat_BattleStarted, Combat_BattleFinished,
+--   CombatNet.SetSpeed(fast)                    CombatNet.GetStyles() / RollStyle()
+--   CombatNet.On(eventName, callback)           server events: Combat_BattleSpeed, Combat_BattleStarted, Combat_BattleFinished,
 --                                               Combat_ChallengeReceived, Combat_ChallengeAnswered, Combat_ProfileChanged
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -61,6 +62,9 @@ function CombatNet.StopSpectating() return invoke("Combat_StopSpectating") end
 function CombatNet.GetLeaderboard() return invoke("Combat_GetLeaderboard") end
 function CombatNet.StartTutorial() return invoke("Combat_StartTutorial") end
 function CombatNet.GetFeed() return invoke("Combat_GetFeed") end
+function CombatNet.SetSpeed(fast: boolean) return invoke("Combat_SetSpeed", fast) end
+function CombatNet.GetStyles() return invoke("Combat_GetStyles") end
+function CombatNet.RollStyle() return invoke("Combat_RollStyle") end
 
 -- Connects to a server -> client combat event, waiting as long as needed for it to exist (yields).
 -- Returns the connection, or nil if it exists but isn't an event.

@@ -25,7 +25,7 @@ local P = Ui.P
 
 local Reveal = {}
 
-export type Item = { DisplayName: string, Rarity: string, Slot: string?, Variant: string? }
+export type Item = { DisplayName: string, Rarity: string, Slot: string?, Variant: string?, Model: any?, Tag: string? }
 
 local gui: ScreenGui
 local playing = false
@@ -193,7 +193,9 @@ function Reveal.Play(item: Item)
 		Rarity = item.Rarity,
 		Slot = item.Slot,
 		Variant = item.Variant,
-		Size = UDim2.fromOffset(170, 196),
+		Model = item.Model,
+		Tag = item.Tag,
+		Size = UDim2.fromOffset(190, 220),
 	})
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
@@ -307,7 +309,7 @@ function Reveal.PlayMany(items: { Item })
 	local gap = if reduce then 0 else math.clamp(2 / #sorted, 0.04, 0.22)
 	local tally: { [string]: number } = {}
 	for i, item in sorted do
-		local card = ItemCard.new({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Variant, LayoutOrder = i })
+		local card = ItemCard.new({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Variant, Model = item.Model, Tag = item.Tag, LayoutOrder = i })
 		local scale = Ui.make("UIScale", { Scale = if reduce then 1 else 0.3, Parent = card })
 		card.Parent = grid
 		Ui.tween(scale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back)

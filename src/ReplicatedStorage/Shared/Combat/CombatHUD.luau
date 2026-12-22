@@ -10,7 +10,8 @@
 --   SetTimer(seconds) / SetSeries(winners, current)
 --   Banner(text, color, seconds?)   big centre text (KO!, ability names, VICTORY ...)
 --   ShowResult(lines, color)        result card with a Close button
---   OnSkip(callback)
+--   OnSpeed(callback)               the 2x button was pressed
+--   SetSpeed(speed, votes, voters)  how the button looks; voters = players who must want it (0 hides it)
 --   Step(dt) / Destroy()
 
 local Players = game:GetService("Players")
@@ -155,25 +156,43 @@ function CombatHUD.new(parent: Instance?)
 	self._bannerScale.Parent = self._banner
 	self._bannerToken = 0
 
-	local skip = Instance.new("TextButton")
-	skip.AnchorPoint = Vector2.new(1, 1)
-	skip.Position = UDim2.new(1, -16, 1, -16)
-	skip.Size = UDim2.fromOffset(110, 44) -- big enough to tap
-	skip.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-	skip.TextColor3 = Color3.new(1, 1, 1)
-	skip.Font = Enum.Font.GothamBold
-	skip.TextSize = 16
-	skip.Text = "Skip >>"
-	skip.Parent = gui
-	corner(skip, 6)
-	self._skip = skip
+	local fast = Instance.new("TextButton")
+	fast.Name = "Speed"
+	fast.AnchorPoint = Vector2.new(1, 1)
+	fast.Position = UDim2.new(1, -16, 1, -16)
+	fast.Size = UDim2.fromOffset(110, 50) -- big enough to tap
+	fast.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+	fast.TextColor3 = Color3.new(1, 1, 1)
+	fast.Font = Enum.Font.GothamBlack
+	fast.TextSize = 22
+	fast.Text = ">> 2x"
+	fast.Visible = false
+	fast.Parent = gui
+	corner(fast, 10)
+	local fastStroke = Instance.new("UIStroke")
+	fastStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	fastStroke.Thickness = 2
+	fastStroke.Color = Color3.fromRGB(90, 90, 105)
+	fastStroke.Parent = fast
+	self._fast = fast
+	self._fastStroke = fastStroke
 
 	gui.Parent = parent or (Players.LocalPlayer and Players.LocalPlayer:FindFirstChildOfClass("PlayerGui"))
 	return self
 end
 
-function CombatHUD:OnSkip(callback: () -> ())
-	self._skip.Activated:Connect(callback)
+function CombatHUD:OnSpeed(callback: () -> ())
+	self._fast.Activated:Connect(callback)
+end
+
+function CombatHUD:SetSpeed(speed: number, votes: number, voters: number)
+	local on = speed > 1
+	local waiting = not on and votes > 0 and voters > 1
+	self._fast.Visible = voters > 0 and self._result == nil
+	self._fast.Text = if waiting then string.format(">> 2x  %d/%d", votes, voters) else ">> 2x"
+	self._fast.BackgroundColor3 = if on then Color3.fromRGB(255, 150, 40) else Color3.fromRGB(30, 30, 38)
+	self._fast.TextColor3 = if on then Color3.fromRGB(25, 20, 15) else Color3.new(1, 1, 1)
+	self._fastStroke.Color = if on or waiting then Color3.fromRGB(255, 205, 110) else Color3.fromRGB(90, 90, 105)
 end
 
 function CombatHUD:SetFighters(packet: any)
@@ -280,7 +299,7 @@ function CombatHUD:Banner(text: string, color: Color3?, seconds: number?)
 end
 
 function CombatHUD:ShowResult(lines: { string }, color: Color3, onClose: (() -> ())?)
-	self._skip.Visible = false
+	self._fast.Visible = false
 	local card = frame(self.Gui, {
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.58), Size = UDim2.fromOffset(360, 80 + #lines * 26),
 		BackgroundColor3 = Color3.fromRGB(18, 18, 24), BackgroundTransparency = 0.1, ZIndex = 10,

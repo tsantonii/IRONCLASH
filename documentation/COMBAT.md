@@ -35,7 +35,9 @@ Fights are **automatic**. The server simulates the whole battle from both robots
 | `RobotAnimations` | `ReplicatedStorage.Shared.Combat` | **Generated** from Blender: the rig and 14 keyframed animations. |
 | `RobotRig` | `ReplicatedStorage.Shared.Combat` | Builds the robot from that data, coloured by component rarity, and plays animations with crossfades. |
 | `CombatEffects` | `ReplicatedStorage.Shared.Combat` | Pooled sparks, shockwaves, auras, fire, damage numbers, camera shake and sounds. |
-| `CombatHUD` | `ReplicatedStorage.Shared.Combat` | Health and energy bars, ability cooldowns, timer, series pips, banners, result card, Skip. |
+| `CombatHUD` | `ReplicatedStorage.Shared.Combat` | Health and energy bars, ability cooldowns, timer, series pips, banners, result card, 2x button. |
+| `FightMotion` | `ReplicatedStorage.Shared.Combat` | Where both robots stand at any moment of a fight: circling, stepping in for punches. Worked out from the packet, so every screen agrees. |
+| `StyleService` | `ServerScriptService.Combat` | Rolling for fighting styles (`Config.StyleRolls`): exact odds, refund for repeats, guaranteed new style. |
 | `CombatPresenter` | `ReplicatedStorage.Shared.Combat` | Plays a battle in the world and fires crowd and moment signals. |
 | `CombatNet` | `ReplicatedStorage.Shared.Combat` | Client API for menus: `StartPve`, `JoinQueue`, `Challenge`, `Spectate`... |
 | `CombatClient` | `StarterPlayerScripts.IRONCLASH.Combat` | Shows battles the server sends and challenge invitations. |

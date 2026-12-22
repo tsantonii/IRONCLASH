@@ -383,6 +383,19 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 - **Friends luck**: `Core.FriendBonus`, `Config.FriendLuck`; counted by the server, added like other luck.
 - **Sound**: play everything through `Shared.SoundKit.Play(name)`; names are in `Config.Sounds`.
 
+### 11b. Looks, boss parts, missions, styles, companions **(Implemented by Person 2 across areas, v1.5: each owner please review your part)**
+
+- **Parts** (Persons 1, 3): every definition has its own model in `Shared.PartShapes`, drawn by `Shared.PartModels` with rarity, variant, mutation and wear (Condition). `UI/Components/PartIcon` shows the same models in menus. A new definition needs a `PartShapes` entry (tested).
+- **Where parts come from** (Person 1): definitions may carry `Season`, `Boss` or `Limited`. `Config.LimitedParts` rotates the Limited Press by the clock, `EventCrate` drops the running season's parts, and components may carry `Tag` ("Winter 2026"). New rarities Relic (bosses) and Seasonal. `GrantSpecific` opts gain `Variant`, `Tag`, `Lucky`.
+- **Boss drops** (Person 4): `Config.BossDrops`, paid by `BattleRewardService`; first win certain (`Progression.BossFirst[level]`), then by chance and luck. Sent as `Drop` or `DropFull` in the `BattleReward` notice. New counter and metric `BossWins`.
+- **Missions** (Person 4): `Config.Missions`, `Progression.MissionService`, `Progression_GetMissions()`, `Progression_ClaimMission(group, id)`, notice `Missions`. Saved in `Progression.Missions[group] = { Key, Start, Claimed }`. Part rewards may name a `Variant`.
+- **Styles** (Person 2): `Robots.Styles = { Unlocked, SinceNew }`; `Combat_GetStyles()`, `Combat_RollStyle()`; `Combat_SetStyle` answers `StyleLocked` for a style not rolled yet. The five first styles stay free.
+- **2x** (Person 2): `Combat_SetSpeed(fast)`; the server moves `EndsAt`, event `Combat_BattleSpeed`. In PvP both players must ask for it. Replaces Skip.
+- **Companions** (Person 3): the server sets player attributes `Showcase` (JSON: looks of the active robot) and `Fighting`; `World/Companions` draws the robots on each client, `UI/RobotInspect` opens their parts.
+- **Friends** (Persons 1, 4): `FriendLuck.CurrencyPerFriend` adds to welding Scrap and battle Credits as well as luck.
+
+No schema change: all new saved tables are optional.
+
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
@@ -647,3 +660,4 @@ When the answers are in, Core builds it with tests, raises the schema to v4 and 
 | 1.1 | 2026-12-20 | Live limit bonuses for game passes: `InventoryService.SetBonusCapacity`, `LoadoutService.SetBonusLoadouts`, `Config.Inventory.MaxBonus`; `MaxLoadouts` hard cap 8 → 10. `Core_DataChanged("Limits", …)` keeps the client's `MaxLoadouts` / `Capacity` current. No schema change. |
 | 1.2 | 2026-12-20 | One-machine luck: boosts (`AddTimed` opts `{ Pool }`) and event modifiers (`Pool`) for one `Config.LootPools` id; `poolId` argument on `GetLuck`, `GetMutationChanceMultiplier`, `Aggregate`, and as the third argument to sources. Machine opens and odds use the machine's luck. Saved boosts may carry `Pool`. No schema version change. |
 | 1.3 | 2026-12-20 | Section 15.7 *proposed*: rerolling and refining parts (rules, API, schema v4 plan, questions for Person 4). Nothing built yet. |
+| 1.5 | 2026-12-21 | Section 11b: unique part models and pictures, boss and limited and season parts, item tags, missions, rollable styles, 2x fights, companions, friends currency bonus. No schema change. |

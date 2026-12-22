@@ -8,10 +8,11 @@
 ]]
 
 local Inventory = require(script.Parent.Parent.Config.Inventory)
+local CombatConfig = require(script.Parent.Parent.Config.CombatConfig)
 
 local INDEX = { Type = "integer", Min = 1, Max = Inventory.MaxLoadouts }
 local NAME = { Type = "string", MaxLength = 80 }
-local STYLE = { Type = "enum", Values = { "Aggressor", "Heavyweight", "Technical", "Defensive", "Berserker" } }
+local STYLE = { Type = "enum", Values = table.clone(CombatConfig.StyleOrder) }
 local ABILITY = { Type = "enum", Optional = true, Values = { "Overdrive", "TitanPunch", "EmpBurst", "ReinforcedGuard", "AdrenalineSurge", "Counterstrike", "InfernoDrive", "CriticalProtocol" } }
 local ID = { Type = "string", MaxLength = 32 }
 
@@ -47,7 +48,15 @@ return {
 	-- () -> { ok, Value = { packet } }  every public battle in progress (spectator packets with Elapsed), for screens
 	Combat_GetFeed = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 } },
 
+	-- (fast) -> { ok, Value = { BattleId, Speed, Position, Votes } }  2x: how fast your own fight plays; PvP needs both
+	Combat_SetSpeed = { Kind = "Function", From = "Client", Args = { { Type = "boolean" } }, Rate = { Capacity = 5, PerSecond = 1 } },
+	-- () -> { ok, Value = StyleService state }  rollable fighting styles: owned, exact odds, price
+	Combat_GetStyles = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 5, PerSecond = 1 } },
+	-- () -> { ok, Value = { Style, New, Refund, State } }  rolls one style for Credits
+	Combat_RollStyle = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 4, PerSecond = 1 }, Exclusive = true },
+
 	---------------------------------------------------------------- Combat: server -> client
+	Combat_BattleSpeed = { Kind = "Event", From = "Server" }, -- ({ BattleId, Speed, Position, Votes }) a fight changed speed
 	Combat_BattleStarted = { Kind = "Event", From = "Server" }, -- (packet) the whole battle, once
 	Combat_BattleFinished = { Kind = "Event", From = "Server" }, -- (summary) results, after playback time
 	Combat_ChallengeReceived = { Kind = "Event", From = "Server" }, -- (challenge)

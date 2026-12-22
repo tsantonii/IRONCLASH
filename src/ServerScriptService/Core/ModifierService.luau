@@ -151,6 +151,14 @@ function Class.GetMutationChanceMultiplier(self: any, player: any, poolId: strin
 	return if isFinite(m) and m > 0 then m else 1
 end
 
+-- How much more likely special variants are (season looks, Chrome, Neon...): seasonal weather and events.
+function Class.GetVariantChanceMultiplier(self: any, player: any, poolId: string?): number
+	local eventAdd, eventMult = self._deps.events:Aggregate("VariantChance", poolId)
+	local sourceAdd, sourceMult = self:_sourceTotals(player, "VariantChance", poolId)
+	local m = (1 + self._deps.boosts:Aggregate(player, "VariantChance", poolId) + eventAdd + sourceAdd) * eventMult * sourceMult
+	return if isFinite(m) and m > 0 then m else 1
+end
+
 -- permanentOnly: leave out timed boosts and event modifiers (used for offline earnings,
 -- so a boost or event active at join time can't multiply hours of absence).
 function Class.GetAutoScavengePerTick(self: any, player: any, permanentOnly: boolean?): number
@@ -185,6 +193,9 @@ function ModifierService.GetClick(player: Player)
 end
 function ModifierService.GetMutationChanceMultiplier(player: Player, poolId: string?)
 	return shared():GetMutationChanceMultiplier(player, poolId)
+end
+function ModifierService.GetVariantChanceMultiplier(player: Player, poolId: string?)
+	return shared():GetVariantChanceMultiplier(player, poolId)
 end
 function ModifierService.GetAutoScavengePerTick(player: Player, permanentOnly: boolean?)
 	return shared():GetAutoScavengePerTick(player, permanentOnly)

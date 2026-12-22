@@ -12,6 +12,10 @@
 	  PvpDay   = { Day, Paid, Opponents = { [userId] = paid battles today } }
 	Notice: { Type = "BattleReward", BattleId, Rewards = { [currency] = amount }, Limited = true? }.
 	Limited means a daily PvP limit was reached, so nothing was paid.
+
+	Bosses can drop their own part (Config.BossDrops): Drop = the component in the notice, or DropFull = true when
+	the inventory had no room. The first drop of each boss is certain and stays waiting until it was really given:
+	Progression.BossFirst = { [level] = true }.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,6 +29,8 @@ Class.__index = Class
 export type Deps = {
 	core: any,
 	config: any, -- Config.BattleRewards
+	bossDrops: any, -- Config.BossDrops
+	friendBonus: (player: any) -> number, -- extra Credits for friends in the server, as a share
 	upgradeLevel: (player: any, id: string) -> number,
 	passCreditBonus: (player: any) -> number,
 	addPoints: (player: any, points: number) -> (), -- weekly board
@@ -38,7 +44,52 @@ end
 
 function Class.CreditMultiplier(self: any, player: any): number
 	local deps: Deps = self._deps
-	return 1 + Upgrades.value("CreditBonus", deps.upgradeLevel(player, "CreditBonus")) + deps.passCreditBonus(player)
+	return 1 + Upgrades.value("CreditBonus", deps.upgradeLevel(player, "CreditBonus")) + deps.passCreditBonus(player) + deps.friendBonus(player)
+end
+
+-- The boss's own part, if this win drops one. Returns the component, or nil and "full" when there was no room.
+function Class._bossDrop(self: any, player: any, level: number): (any?, string?)
+	local deps: Deps = self._deps
+	local core, drops = deps.core, deps.bossDrops
+	local definitionId = drops.part(level)
+	if definitionId == nil then
+		return nil, nil
+	end
+	local key = tostring(level)
+	local first = not (core.area(player, "Progression").BossFirst or {})[key]
+	if not first and core.rng:NextNumber() >= drops.chance(core.luck(player)) then
+		return nil, nil
+	end
+	local weights, total = drops.weights(level), 0
+	local order = {}
+	for rarity, weight in weights do
+		total += weight
+		table.insert(order, rarity)
+	end
+	table.sort(order)
+	local at, rarity = core.rng:NextNumber() * total, order[#order]
+	for _, id in order do
+		at -= weights[id]
+		if at < 0 then
+			rarity = id
+			break
+		end
+	end
+	local component, err = core.grantPart(player, definitionId, rarity, "Boss", { SourceId = "Boss:" .. key, Lucky = true })
+	if component == nil then
+		if err ~= "full" then
+			core.log(`[BattleRewards] boss {key} drop failed: {tostring(err)}`)
+		end
+		return nil, err
+	end
+	if first then
+		core.update(player, "Progression", function(p)
+			p.BossFirst = p.BossFirst or {}
+			p.BossFirst[key] = true
+			return p
+		end)
+	end
+	return component, nil
 end
 
 -- Whole Credits after bonuses. The tiny nudge stops 8 * 1.25 landing on 9.999.
@@ -83,6 +134,9 @@ function Class._pve(self: any, player: any, outcome: any): { [string]: number }
 	local mult = if outcome.FirstClear then config.FirstClearMultiplier else 1
 	self:_count(player, function(c)
 		c.PveWins = (c.PveWins or 0) + 1
+		if outcome.Boss then
+			c.BossWins = (c.BossWins or 0) + 1
+		end
 	end)
 	return {
 		Scrap = math.floor((declared.Scrap or 0) * mult),
@@ -160,7 +214,14 @@ function Class.OnBattle(self: any, player: any, outcome: any)
 	if points > 0 then
 		deps.addPoints(player, points)
 	end
-	deps.notify(player, { Type = "BattleReward", BattleId = outcome.BattleId, Rewards = paid })
+	local drop, dropErr = nil, nil
+	if outcome.Mode == "Pve" and outcome.Won and outcome.Boss then
+		drop, dropErr = self:_bossDrop(player, outcome.Level)
+	end
+	deps.notify(player, {
+		Type = "BattleReward", BattleId = outcome.BattleId, Rewards = paid,
+		Drop = drop, DropFull = if dropErr == "full" then true else nil,
+	})
 end
 
 function Class.Forget(self: any, player: any)

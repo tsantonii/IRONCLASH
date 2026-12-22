@@ -26,7 +26,7 @@ local Rewards = {}
 
 local MAX_AMOUNT = 1000000
 
-local function partProblem(definitionId: any, rarity: any): string?
+local function partProblem(definitionId: any, rarity: any, variant: any?): string?
 	local def = Components.Definitions[definitionId]
 	local tier = Rarities.Tiers[rarity]
 	if def == nil then
@@ -37,6 +37,8 @@ local function partProblem(definitionId: any, rarity: any): string?
 		return `{definitionId} at {rarity} is serialized; use an unserialized part`
 	elseif tier.Order < Rarities.Tiers[def.MinRarity].Order or tier.Order > Rarities.Tiers[def.MaxRarity].Order then
 		return `{definitionId} can't be {rarity}`
+	elseif variant ~= nil and not Components.allowsVariant(def, variant) then
+		return `{definitionId} has no variant {tostring(variant)}`
 	end
 	return nil
 end
@@ -69,7 +71,7 @@ function Rewards.validate(list: any, where: string, allowedKinds: { string }?): 
 				fail("Part needs Choices")
 			else
 				for _, id in r.Choices do
-					local problem = partProblem(id, r.Rarity)
+					local problem = partProblem(id, r.Rarity, r.Variant)
 					if problem then
 						fail(problem)
 					end
@@ -159,9 +161,9 @@ function Rewards.grant(core: any, player: any, list: { any }, reason: string): {
 		core.log(`[Rewards] {tostring(player.Name)} ({tostring(player.UserId)}): {reason}: {r.Kind} not paid: {tostring(err)}`)
 	end
 	local function part(r: any, definitionId: string)
-		local component, err = core.grantPart(player, definitionId, r.Rarity, "Event", { SourceId = reason })
+		local component, err = core.grantPart(player, definitionId, r.Rarity, "Event", { SourceId = reason, Variant = r.Variant })
 		if component then
-			table.insert(granted, { Kind = "Part", Uid = component.Uid, DefinitionId = definitionId, Rarity = r.Rarity })
+			table.insert(granted, { Kind = "Part", Uid = component.Uid, DefinitionId = definitionId, Rarity = r.Rarity, Component = component })
 		else
 			failed(r, err)
 		end

@@ -86,19 +86,26 @@ CombatConfig.Formulas = table.freeze({
 -- Fight timing.
 CombatConfig.Battle = table.freeze({
 	TickRate = 20, -- simulation steps per second (simulation only; nothing runs per frame on the server)
-	MaxDuration = table.freeze({ Standard = 30, Boss = 60 }),
+	MaxDuration = table.freeze({ Standard = 30, Boss = 75 }),
+	FastSpeed = 2, -- how fast a fight plays with the 2x button on
 	IntroSeconds = 3, -- entrances before the first punch
 	OutroSeconds = 4, -- KO / victory pose after the last punch
 	SeriesGapSeconds = 3, -- between games of a best-of-three
 	DrawMargin = 0.005, -- health fractions this close at time-out count as equal
 	StartDelay = table.freeze({ 0.2, 0.6 }), -- first punch lands after this fraction of an interval
-	BossHealthMult = 1.9, -- bosses get this much more health so their fights last 20 to 40 seconds
-	BossDamageMult = 0.85,
+	BossHealthMult = 2.1, -- bosses get this much more health so their fights last 25 to 50 seconds
+	BossDamageMult = 0.75,
 })
+
+-- The campaign gets steeper: on top of its better parts, every opponent after level EasyLevels has this much
+-- more health and damage per level.
+CombatConfig.Campaign = table.freeze({ EasyLevels = 3, HealthPerLevel = 0.02, DamagePerLevel = 0.01 })
 
 --[[
 	Fighting styles. Each changes how the fight is simulated, not just how it looks.
 	Multipliers: 1 = no change. Chances: 0 to 1.
+	Styles with a Rarity are unlocked by rolling (Config.StyleRolls); the rest everyone has. Rarer styles are
+	rarer, not much stronger: every style beats and loses to others.
 ]]
 CombatConfig.DefaultStyle = "Aggressor"
 CombatConfig.Styles = table.freeze({
@@ -115,7 +122,7 @@ CombatConfig.Styles = table.freeze({
 		DisplayName = "Heavyweight",
 		Description = "Slow, crushing punches that stagger and knock opponents back.",
 		IntervalMult = 1.35,
-		DamageMult = 1.45,
+		DamageMult = 1.5,
 		StaggerBonus = 0.2,
 		Heavy = true,
 	}),
@@ -132,8 +139,8 @@ CombatConfig.Styles = table.freeze({
 	Defensive = table.freeze({
 		DisplayName = "Defensive",
 		Description = "Blocks punches, shrugs off damage and counters after a block.",
-		DamageMult = 0.85,
-		IncomingMult = 0.92,
+		DamageMult = 0.92,
+		IncomingMult = 0.9,
 		BlockChance = 0.2,
 		BlockReduction = 0.6,
 		CounterOnBlock = 0.2,
@@ -143,9 +150,56 @@ CombatConfig.Styles = table.freeze({
 		DisplayName = "Berserker",
 		Description = "Gets faster and hits harder as its health drops. Risky but built for comebacks.",
 		IncomingMult = 1.1,
-		LowHealthDamage = 0.8, -- +80% damage at 0 health, scaling linearly
-		LowHealthSpeed = 0.35, -- up to 35% shorter interval
+		LowHealthDamage = 0.45, -- +45% damage at 0 health, scaling linearly
+		LowHealthSpeed = 0.2, -- up to 20% shorter interval
 	}),
+
+	Southpaw = table.freeze({
+		DisplayName = "Southpaw", Rarity = "Uncommon",
+		Description = "Leads from the other side: awkward angles that land more often and follow up.",
+		HitBonus = 0.08, EvasionBonus = 0.03, ComboChance = 0.12, ComboDamage = 0.5,
+	}),
+	Swarmer = table.freeze({
+		DisplayName = "Swarmer", Rarity = "Uncommon",
+		Description = "Never stops punching. Each hit is light, but they come in flurries.",
+		IntervalMult = 0.68, DamageMult = 0.76, IncomingMult = 1.08, ComboChance = 0.28, ComboDamage = 0.5,
+	}),
+	Outfighter = table.freeze({
+		DisplayName = "Outfighter", Rarity = "Rare",
+		Description = "Stays on the move. Very hard to hit, and picks its punches.",
+		EvasionBonus = 0.14, HitBonus = 0.05, IntervalMult = 1.05,
+	}),
+	Counterpuncher = table.freeze({
+		DisplayName = "Counterpuncher", Rarity = "Rare",
+		Description = "Waits for you to swing first, then makes you pay for it.",
+		IntervalMult = 1.15, EvasionBonus = 0.05, CounterOnDodge = 0.7, BlockChance = 0.15, BlockReduction = 0.5, CounterOnBlock = 0.6, CounterDamage = 0.9,
+	}),
+	Bulldozer = table.freeze({
+		DisplayName = "Bulldozer", Rarity = "Epic",
+		Description = "Walks through punches and throws heavy ones back.",
+		IntervalMult = 1.25, DamageMult = 1.25, IncomingMult = 0.9, StaggerBonus = 0.15, Heavy = true,
+	}),
+	Precision = table.freeze({
+		DisplayName = "Precision", Rarity = "Epic",
+		Description = "Finds the weak spots: far more critical hits.",
+		CritBonus = 0.15, HitBonus = 0.1, DamageMult = 0.95,
+	}),
+	Phoenix = table.freeze({
+		DisplayName = "Phoenix", Rarity = "Legendary",
+		Description = "Slips punches early and burns brighter the closer it is to going down.",
+		EvasionBonus = 0.04, LowHealthDamage = 0.25, LowHealthSpeed = 0.12,
+	}),
+	Grandmaster = table.freeze({
+		DisplayName = "Grandmaster", Rarity = "Mythic",
+		Description = "A bit of everything: flurries, slips, blocks and counters.",
+		EvasionBonus = 0.03, HitBonus = 0.04, ComboChance = 0.08, ComboDamage = 0.5,
+		BlockChance = 0.08, BlockReduction = 0.5, CounterOnDodge = 0.25, CounterOnBlock = 0.25, CounterDamage = 0.7,
+	}),
+})
+-- How menus list them: the ones everyone has, then common to rare.
+CombatConfig.StyleOrder = table.freeze({
+	"Aggressor", "Heavyweight", "Technical", "Defensive", "Berserker",
+	"Southpaw", "Swarmer", "Outfighter", "Counterpuncher", "Bulldozer", "Precision", "Phoenix", "Grandmaster",
 })
 
 --[[
@@ -286,10 +340,12 @@ CombatConfig.Leaderboard = table.freeze({
 -- Client presentation (pure visuals; never affects results). Person 3 may restyle any of this.
 CombatConfig.Presentation = table.freeze({
 	RigScale = 1.5, -- robot rig is ~5.5 studs tall at scale 1
+	StrideSpeed = 3.4, -- studs per second at which a robot's legs walk at full stride
 	FightGap = 5.6, -- studs between the two fighters' centres, before scale
 	TakeCamera = true, -- fight camera for players in the battle and spectators
-	CameraDistance = 26,
-	CameraHeight = 8,
+	CameraDistance = 21,
+	CameraHeight = 6,
+	FieldOfView = 54,
 	CameraMargin = 1.5, -- the camera stops this far in front of ropes, walls and stands
 	CameraMinDistance = 6, -- but never closer to the fighters than this
 	SlowMoSpeed = 0.3, -- playback speed during KO and big-hit slow motion
@@ -310,6 +366,7 @@ CombatConfig.Presentation = table.freeze({
 		Common = Color3.fromRGB(190, 190, 190), Uncommon = Color3.fromRGB(90, 200, 90), Rare = Color3.fromRGB(70, 140, 255),
 		Epic = Color3.fromRGB(170, 80, 255), Legendary = Color3.fromRGB(255, 170, 40), Mythic = Color3.fromRGB(255, 60, 90),
 		Divine = Color3.fromRGB(255, 240, 150), Celestial = Color3.fromRGB(120, 230, 255), Secret = Color3.fromRGB(30, 30, 30),
+		Relic = Color3.fromRGB(255, 120, 50), Seasonal = Color3.fromRGB(90, 255, 225),
 		Exclusive = Color3.fromRGB(255, 90, 200),
 	}),
 	-- Mechanic banners.

@@ -37,6 +37,9 @@ function BattleFeed._add(packet: any, now: number?): boolean
 	if not ok then
 		return false
 	end
+	if type(packet.Speed) == "number" and packet.Speed > 0 and packet.Speed <= 10 then
+		playback:SetSpeed(packet.Speed)
+	end
 	battles[packet.BattleId] = { Packet = packet, Playback = playback, Clock = now or os.clock() }
 	BattleFeed.Changed:Fire()
 	return true
@@ -52,6 +55,24 @@ function BattleFeed._finish(summary: any, now: number?)
 		entry.FinishedAt = now or os.clock()
 		BattleFeed.Changed:Fire()
 	end
+end
+
+-- A fight's 2x button was used: { BattleId, Speed, Position }.
+function BattleFeed._speed(info: any, now: number?)
+	local entry = type(info) == "table" and battles[info.BattleId]
+	if not entry or type(info.Speed) ~= "number" or info.Speed <= 0 or info.Speed > 10 then
+		return
+	end
+	local t = now or os.clock()
+	entry.Playback:Advance(math.max(0, t - entry.Clock))
+	entry.Clock = t
+	entry.Playback:SetSpeed(info.Speed)
+end
+
+-- How fast a fight is playing (1 if it isn't known).
+function BattleFeed.GetSpeed(id: string): number
+	local entry = battles[id]
+	return if entry then entry.Playback:GetSpeed() else 1
 end
 
 function BattleFeed._clear()
@@ -109,7 +130,7 @@ function BattleFeed.GetPacket(id: string): (any, number)
 	if entry == nil then
 		return nil, 0
 	end
-	return entry.Packet, entry.Playback:GetTime() + math.max(0, os.clock() - entry.Clock)
+	return entry.Packet, entry.Playback:GetTime() + math.max(0, os.clock() - entry.Clock) * entry.Playback:GetSpeed()
 end
 
 -- Connects to the server's feed and fetches battles already running. Yields until the remotes exist,
@@ -121,6 +142,9 @@ function BattleFeed.Start()
 	started = true
 	task.spawn(CombatNet.On, "Combat_FeedStarted", function(packet)
 		BattleFeed._add(packet)
+	end)
+	task.spawn(CombatNet.On, "Combat_BattleSpeed", function(info)
+		BattleFeed._speed(info)
 	end)
 	task.spawn(CombatNet.On, "Combat_FeedFinished", function(summary)
 		BattleFeed._finish(summary)

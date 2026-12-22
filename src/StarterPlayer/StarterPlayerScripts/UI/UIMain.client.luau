@@ -52,12 +52,21 @@ for name, mod in {
 	ChampionStatue = require(WorldFolder:WaitForChild("ChampionStatue")),
 	RingFights = require(WorldFolder:WaitForChild("RingFights")),
 	Music = require(WorldFolder:WaitForChild("Music")),
+	Companions = require(WorldFolder:WaitForChild("Companions")),
 } :: { [string]: { Init: () -> () } } do
 	local ok, err = pcall(mod.Init)
 	if not ok then
 		warn("[UIMain] " .. name .. " failed: " .. tostring(err))
 	end
 end
+
+-- A robot's part list makes way for a full screen.
+local RobotInspect = require(UI.RobotInspect)
+ScreenManager.Opened:Connect(function(name)
+	if name then
+		RobotInspect.Close()
+	end
+end)
 
 -- Roblox's own player list opens in the top right corner, over the Settings button and the menu, and takes
 -- their clicks. Everyone in the server is still listed in the Esc menu.
@@ -112,6 +121,24 @@ task.spawn(function()
 		if Daily.CanClaim() == false then
 			Daily.Load()
 		end
+	end
+end)
+
+-- A boss dropped its part: reveal it once the player is back from the fight.
+local playerGui = (game:GetService("Players").LocalPlayer :: Player):WaitForChild("PlayerGui")
+require(ReplicatedStorage.Shared.ProgressionClient).OnNotice(function(notice)
+	if notice.Type ~= "BattleReward" or not (notice.Drop or notice.DropFull) then
+		return
+	end
+	while playerGui:FindFirstChild("CombatHUD") or Reveal.IsPlaying() do
+		task.wait(0.3)
+	end
+	local item = notice.Drop and GameData.ToItem(notice.Drop)
+	if item then
+		Announcer.Show({ Title = "Boss drop!", Subtitle = item.DisplayName .. ": only this boss has it", Accent = Color3.fromRGB(214, 92, 40), Icon = "★" })
+		Reveal.Play({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look, Model = item.Model, Tag = item.Tag })
+	elseif notice.DropFull then
+		Announcer.Show({ Title = "No room for the boss drop", Subtitle = "Your inventory is full. Make space and beat the boss again.", Accent = Color3.fromRGB(255, 80, 80) })
 	end
 end)
 

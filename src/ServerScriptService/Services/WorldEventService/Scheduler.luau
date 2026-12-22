@@ -61,6 +61,18 @@ function Scheduler.PickWeighted<T>(defs: { T }, rng: Rng): T?
 	return last -- floating point safety
 end
 
+-- Weathers and events marked with a Season only happen while that season runs.
+local function inSeason(state: State, defs: { any }): { any }
+	local id = if state.Season then state.Season.Id else nil
+	local list = {}
+	for _, def in defs do
+		if def.Season == nil or def.Season == id then
+			table.insert(list, def)
+		end
+	end
+	return list
+end
+
 local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * t
 end
@@ -200,7 +212,7 @@ function Scheduler.UpdateWeather(state: State, now: number, rng: Rng, config: Co
 		table.insert(changes, { Kind = "Weather", Action = "End", Id = old.Id })
 		state.Weather = { Id = w.Clear.Id, StartedAt = now, EndsAt = now + lerp(w.ClearMin, w.ClearMax, rng:NextNumber()) }
 	else
-		local def = Scheduler.PickWeighted(w.List, rng)
+		local def = Scheduler.PickWeighted(inSeason(state, w.List), rng)
 		if def then
 			local d = def :: any
 			state.Weather = {
@@ -284,7 +296,7 @@ function Scheduler.RollEvent(state: State, now: number, rng: Rng, config: Config
 		return nil
 	end
 	local eligible: { WeightedDef } = {}
-	for _, def in g.List do
+	for _, def in inSeason(state, g.List) do
 		local ready = state.Cooldowns[def.Id] or -math.huge
 		if def.Weight > 0 and not isActive(state, def.Id) and now >= ready then
 			table.insert(eligible, def)

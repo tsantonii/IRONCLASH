@@ -40,7 +40,7 @@ GameData.Changed = changed.Event
 -- Fired with Core's ClickResult { Scrap, Crit, Combo, Auto, ... } once the server has paid a click.
 GameData.ClickConfirmed = CoreClient.ClickConfirmed
 
-export type Definition = { Id: string, DisplayName: string, Slot: string, ModelRef: string? }
+export type Definition = { Id: string, DisplayName: string, Slot: string, ModelRef: string?, Season: string?, Boss: number?, Limited: boolean?, MinRarity: string, MaxRarity: string }
 export type Item = {
 	Uid: string,
 	DefinitionId: string,
@@ -58,6 +58,8 @@ export type Item = {
 	Condition: number, -- 1..100 (PartMath.conditionLabel)
 	Level: number, -- upgrade level, 0..Config.PartEconomy.Upgrade.MaxLevel
 	Raw: any, -- Core's component, for PartMath prices
+	Tag: string?, -- where it is from: "Winter 2026", "Limited"
+	Model: any, -- what its picture shows (Components.PartIcon)
 }
 export type Robot = { Id: number, Name: string, Parts: { [string]: string }, Active: boolean }
 export type Machine = {
@@ -65,6 +67,8 @@ export type Machine = {
 	DisplayName: string,
 	Price: { Currency: string, Amount: number },
 	PaidRandom: boolean,
+	Rotation: string?, -- "Limited" or "Season": its parts change with time
+	Entries: { { DefinitionId: string, Weight: number } },
 }
 export type OddsRow = { DefinitionId: string, Rarity: string, Percent: number }
 export type Odds = { Luck: number, Items: { OddsRow }, Pity: { { Rarity: string, Threshold: number } }? }
@@ -91,6 +95,12 @@ local ERRORS = {
 	max_condition = "Repairs can't improve it any further",
 	not_welding = "Stand at your welding station",
 	nothing = "Nothing to open",
+	not_done = "That mission isn't finished yet",
+	claimed = "You already claimed that",
+	Complete = "You have every style",
+	NotLoaded = "Still loading, try again",
+	rate_limited = "One moment, try again",
+	busy = "One moment, try again",
 }
 
 function GameData.ErrorText(err: string?, currency: string?): string
@@ -105,7 +115,10 @@ end
 
 local DEFINITIONS: { [string]: Definition } = {}
 for id, d in Components.Definitions do
-	DEFINITIONS[id] = { Id = id, DisplayName = d.DisplayName, Slot = d.Category, ModelRef = d.ModelRef }
+	DEFINITIONS[id] = {
+		Id = id, DisplayName = d.DisplayName, Slot = d.Category, ModelRef = d.ModelRef,
+		Season = d.Season, Boss = d.Boss, Limited = d.Limited, MinRarity = d.MinRarity, MaxRarity = d.MaxRarity,
+	}
 end
 
 function GameData.IsReady(): boolean
@@ -148,6 +161,15 @@ local function toItem(c: any): Item?
 		Condition = if type(c.Condition) == "number" then c.Condition else 50,
 		Level = if type(c.Level) == "number" then c.Level else 0,
 		Raw = c,
+		Tag = if type(c.Tag) == "string" then c.Tag else nil,
+		Model = {
+			DefinitionId = c.DefinitionId,
+			Rarity = c.Rarity,
+			Variant = variant,
+			Mutation = mutation,
+			Seed = type(c.Visual) == "table" and c.Visual.Seed or nil,
+			Condition = c.Condition,
+		},
 	}
 end
 GameData.ToItem = toItem
@@ -238,6 +260,20 @@ function GameData.IsEquipped(uid: string): boolean
 	return false
 end
 
+-- The active robot as RobotRig draws it: { [slot] = Model }.
+function GameData.GetActiveVisual(): any
+	local inventory = GameData.GetInventory()
+	local visual = {}
+	for _, robot in GameData.GetRobots() do
+		if robot.Active then
+			for slot, uid in robot.Parts do
+				visual[slot] = inventory[uid] and inventory[uid].Model
+			end
+		end
+	end
+	return visual
+end
+
 local CURRENCY_ORDER = { Scrap = 1, Credits = 2, Cores = 3, EventTokens = 4 }
 
 function GameData.GetMachines(): { Machine }
@@ -249,6 +285,8 @@ function GameData.GetMachines(): { Machine }
 				DisplayName = pool.DisplayName,
 				Price = { Currency = pool.Cost.Currency, Amount = pool.Cost.Amount },
 				PaidRandom = pool.PaidRandom == true,
+				Rotation = pool.Rotation,
+				Entries = pool.Entries,
 			})
 		end
 	end

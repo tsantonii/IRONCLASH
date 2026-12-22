@@ -25,7 +25,7 @@ return function(t)
 		for level = 21, 25 do
 			local fighter, cfg = Opponents.Get(level)
 			expect.truthy(cfg.Boss); expect.truthy(#fighter.Mechanics > 0)
-			expect.equal(Opponents.MaxDuration(cfg), 60)
+			expect.equal(Opponents.MaxDuration(cfg), 75)
 		end
 		expect.equal(Opponents.MaxDuration(select(2, Opponents.Get(2))), 30)
 	end)

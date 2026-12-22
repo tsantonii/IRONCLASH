@@ -6,10 +6,13 @@
 -- its animations with crossfades. Every body section shows one equipped component:
 --   Skeleton = legs, hips and upper arms   Systems = torso and fists   Neuroptics = head and visor
 --   Wiring   = glowing cables and core     Shell   = chest plate and shoulder armour
--- Colours come from each component's rarity, so better gear visibly changes the robot.
+-- A component with a DefinitionId shows its own model (Shared.PartModels: shape, variant, mutation, wear);
+-- one without shows the plain rig coloured by rarity (statues, tests).
 -- Parts are anchored and moved with BulkMoveTo each frame: no physics, no Motor6D replication.
 --
---   local rig = RobotRig.new(visual, { Scale = 1.5, Tint = color?, Name = "..." })
+--   local rig = RobotRig.new(visual, { Scale = 1.5, Tint = color?, Name = "...", Detail = 1 })
+--     Detail 0..1: how many of each part's pieces to build (background robots use fewer)
+--   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
 --   rig:SetBase(cframe)            ground position, facing along LookVector
 --   rig:Play("Jab", { Speed = 1 })  one-shots return to Idle; KO and Defeat hold their last pose
 --   rig:Step(dt)                    advance and draw
@@ -19,10 +22,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Data = require(script.Parent.RobotAnimations) :: any
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
+local PartModels = require(script.Parent.Parent.PartModels)
 
 local P = CombatConfig.Presentation
 local HOLD = { KO = true, Defeat = true }
 local DEFAULT_FADE = 0.08
+local SLIM = Vector3.new(0.58, 1, 0.58)
+local LEGS = { "ThighL", "ThighR", "ShinL", "ShinR" }
+local STRIDE_RESPONSE = 9 -- how fast the legs pick up or stop walking
 
 -- Precompute key poses as CFrames (rotation only) and root offsets as Vector3.
 local function quatCFrame(q: { number }): CFrame
@@ -126,14 +133,30 @@ function RobotRig.new(visual: any, options: any?)
 	self._byName = {}
 	self._parts = {}
 	self._glow = {}
+	self._ownGlow = {} :: { [BasePart]: Color3 }
+	local modelled: { [string]: any } = {}
+	if type(visual) == "table" and opts.Tint == nil then
+		for category in colors do
+			local look = visual[category]
+			if type(look) == "table" and PartModels.has(look.DefinitionId) then
+				modelled[category] = look
+			end
+		end
+	end
 	for _, spec in Data.Parts do
-		local part = newPart(spec.Name, v3(spec.Size, scale), colors[spec.Category], Enum.Material.DiamondPlate, self.Model)
+		-- Under a modelled part only a slim inner frame shows.
+		local own = modelled[spec.Category] ~= nil
+		local size = if own then v3(spec.Size, scale) * SLIM else v3(spec.Size, scale)
+		local part = newPart(spec.Name, size, if own then P.Colors.DarkMetal else colors[spec.Category], if own then Enum.Material.Metal else Enum.Material.DiamondPlate, self.Model)
 		local joint = { Name = spec.Name, Parent = spec.Parent, Joint = v3(spec.Joint, scale), Offset = v3(spec.Offset, scale), Part = part }
 		table.insert(self._joints, joint)
 		self._byName[spec.Name] = joint
 	end
 	self._decor = {}
 	for _, spec in Data.Decor do
+		if modelled[spec.Category] then
+			continue
+		end
 		local color = if spec.Glow then glow else colors[spec.Category]
 		local part = newPart(spec.Name, v3(spec.Size, scale), color, if spec.Glow then Enum.Material.Neon else Enum.Material.Metal, self.Model)
 		table.insert(self._decor, { Parent = spec.Parent, Offset = v3(spec.Offset, scale), Part = part })
@@ -141,6 +164,23 @@ function RobotRig.new(visual: any, options: any?)
 			table.insert(self._glow, part)
 		end
 	end
+	local wiringGlow: Color3? = nil
+	for category, look in modelled do
+		for _, piece in PartModels.pieces(look, opts.Detail) do
+			local joint = self._byName[piece.Joint]
+			local part, offset = PartModels.make(piece, scale)
+			part.Parent = self.Model
+			table.insert(self._decor, { Parent = piece.Joint, Local = CFrame.new(joint.Offset) * offset, Part = part })
+			if piece.Role == "g" then
+				table.insert(self._glow, part)
+				self._ownGlow[part] = part.Color
+				if category == "Wiring" then
+					wiringGlow = wiringGlow or part.Color
+				end
+			end
+		end
+	end
+	self.GlowColor = wiringGlow or glow
 	for _, j in self._joints do
 		table.insert(self._parts, j.Part)
 	end
@@ -160,6 +200,8 @@ function RobotRig.new(visual: any, options: any?)
 	self._fadeTime = 0
 	self._from = nil -- pose snapshot we are fading from
 	self._pose = { Rot = {}, Root = Vector3.zero }
+	self._walkPose = { Rot = {}, Root = Vector3.zero }
+	self._strideTarget, self._strideNow, self._strideTime = 0, 0, 0
 	self:Play("Idle", { Fade = 0 })
 	self.Model.Parent = opts.Parent or workspace
 	self:Step(0)
@@ -201,7 +243,7 @@ end
 
 function RobotRig:SetGlow(color: Color3?)
 	for _, part in self._glow do
-		part.Color = color or self.GlowColor
+		part.Color = color or self._ownGlow[part] or self.GlowColor
 	end
 end
 
@@ -285,7 +327,34 @@ function RobotRig:Step(dt: number)
 			self._pose.Root = self._from.Root:Lerp(self._pose.Root, w)
 		end
 	end
+	self:_stride(dt)
 	self:_draw()
+end
+
+-- How fast the robot is moving over the ground, 0 (standing) .. 1 (walking) .. more (running).
+function RobotRig:SetStride(speed: number)
+	self._strideTarget = math.max(0, speed)
+end
+
+-- Blends the walk cycle's legs under whatever the upper body is doing.
+function RobotRig:_stride(dt: number)
+	local s = self._strideNow + (self._strideTarget - self._strideNow) * (1 - math.exp(-STRIDE_RESPONSE * dt))
+	self._strideNow = s
+	local name = self._current and self._current.Name
+	if s < 0.02 or name == "KO" or name == "Defeat" or name == "Walk" then
+		return
+	end
+	local walk = ANIMS.Walk
+	self._strideTime = (self._strideTime + dt * math.clamp(s, 0.6, 2.4)) % walk.Length
+	sample(walk, self._strideTime, self._walkPose)
+	local w = math.min(1, s)
+	for _, leg in LEGS do
+		local rot, walkRot = self._pose.Rot[leg], self._walkPose.Rot[leg]
+		if rot and walkRot then
+			self._pose.Rot[leg] = rot:Lerp(walkRot, w)
+		end
+	end
+	self._pose.Root += Vector3.new(0, self._walkPose.Root.Y * w, 0)
 end
 
 function RobotRig:_draw()

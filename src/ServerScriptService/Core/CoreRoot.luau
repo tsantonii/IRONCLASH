@@ -35,6 +35,7 @@ local ClickService = require(script.Parent.ClickService)
 local AutoScavengeService = require(script.Parent.AutoScavengeService)
 local SettingsService = require(script.Parent.SettingsService)
 local StationService = require(script.Parent.StationService)
+local SeasonState = require(script.Parent.SeasonState)
 local AdminService = require(script.Parent.AdminService)
 local CoreRemotes = require(script.Parent.CoreRemotes)
 local ConfigValidator = require(script.Parent.ConfigValidator)
@@ -89,7 +90,8 @@ function CoreRoot.build(deps: BuildDeps)
 		clickConfig = clickConfig,
 	})
 	s.currency = CurrencyService.new({ data = deps.data, log = deps.log })
-	s.rng = RngService.new({ modifiers = s.modifiers, rng = deps.rng, pools = pools })
+	s.season = SeasonState.new({ now = deps.now })
+	s.rng = RngService.new({ modifiers = s.modifiers, rng = deps.rng, pools = pools, now = deps.now, season = s.season })
 	s.factory = ComponentFactory.new({ rng = deps.rng, uid = deps.uid, now = deps.now })
 	s.serials = SerialService.new({ store = deps.serialStore, wait = deps.wait, log = deps.log, attempts = 3 })
 	s.policy = PaidRandomPolicy.new({ getPolicy = deps.getPolicy, log = deps.log })
@@ -101,6 +103,8 @@ function CoreRoot.build(deps: BuildDeps)
 		serials = s.serials,
 		currency = s.currency,
 		bonuses = s.bonuses,
+		modifiers = s.modifiers,
+		season = s.season,
 		isEquipped = function(player, uid)
 			return s.loadouts:IsEquipped(player, uid)
 		end,
@@ -118,6 +122,7 @@ function CoreRoot.build(deps: BuildDeps)
 		serials = s.serials,
 		policy = s.policy,
 		modifiers = s.modifiers,
+		season = s.season,
 		log = deps.log,
 	})
 	s.settings = SettingsService.new({ data = deps.data })

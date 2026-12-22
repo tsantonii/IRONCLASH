@@ -1,0 +1,252 @@
+--!strict
+--[[
+	PartIcon
+	Owner: Person 3 (World, UI and Events)
+
+	Pictures of robot parts and robots for the UI, drawn from the same models the robots wear
+	(Shared.PartModels), on a plain background. So a picture always shows the real variant, rarity and wear.
+
+	  PartIcon.part(props, look, { Locked = false }) -> Frame
+	      look = { DefinitionId, Rarity, Variant?, Mutation?, Seed?, Condition? }
+	      Locked shows only the outline (collection: not found yet).
+	  PartIcon.robot(props, visual, { Turn = true }) -> (Frame, setVisual: (visual) -> ())
+	      Moves = { "Jab", ... } makes it throw punches, Angle is where it starts looking
+	      a robot that breathes and slowly turns; stops when its frame is destroyed or hidden
+
+	Pictures are built when they are first on screen, a few per frame, so long lists open at once.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Ui = require(script.Parent.Parent.Lib.Ui)
+local PartModels = require(ReplicatedStorage.Shared.PartModels)
+local RobotRig = require(ReplicatedStorage.Shared.Combat.RobotRig) :: any
+local Rest = require(ReplicatedStorage.Shared.Combat.RobotAnimations) :: any
+local Components = require(ReplicatedStorage.Config.Components) :: any
+
+local Theme = Ui.Theme
+local P = Ui.P
+
+local PartIcon = {}
+
+local BUILD_SECONDS = 0.003 -- time spent building pictures per frame
+local CHECK_EVERY = 0.1
+
+----------------------------------------------------------------------
+-- Where body parts are when the robot stands still
+----------------------------------------------------------------------
+
+local CENTRES: { [string]: Vector3 } = {}
+do
+	local joints: { [string]: Vector3 } = {}
+	for _, part in Rest.Parts do
+		local at = Vector3.new(part.Joint[1], part.Joint[2], part.Joint[3])
+		if part.Parent then
+			at += joints[part.Parent]
+		end
+		joints[part.Name] = at
+		CENTRES[part.Name] = at + Vector3.new(part.Offset[1], part.Offset[2], part.Offset[3])
+	end
+end
+
+-- From which side each category looks best (direction from the part to the camera).
+local VIEW = {
+	Skeleton = Vector3.new(-0.5, 0.12, -1),
+	Systems = Vector3.new(-0.55, 0.25, -1),
+	Neuroptics = Vector3.new(-0.55, 0.2, -1),
+	Wiring = Vector3.new(-0.8, 0.3, -1),
+	Shell = Vector3.new(-0.5, 0.3, -1),
+}
+local FOV = 28
+
+local function newViewport(parent: Instance): (ViewportFrame, Camera)
+	local view: ViewportFrame = Ui.make("ViewportFrame", {
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Ambient = Color3.fromRGB(165, 170, 185),
+		LightColor = Color3.fromRGB(255, 248, 235),
+		LightDirection = Vector3.new(0.6, -1, 0.9),
+	})
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = FOV
+	camera.Parent = view
+	view.CurrentCamera = camera
+	view.Parent = parent
+	return view, camera
+end
+
+local function background(props: any, color: Color3): Frame
+	local merged = { BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ClipsDescendants = true }
+	for k, v in props do
+		merged[k] = v
+	end
+	local frame: Frame = Ui.make("Frame", merged)
+	Ui.corner(frame, 8)
+	Ui.gradient(frame, { P.Steel700:Lerp(color, 0.3), P.Steel900 }, false, 90)
+	return frame
+end
+
+local function build(frame: Frame, look: any, locked: boolean)
+	local definition = Components.Definitions[look.DefinitionId]
+	local category = if definition then definition.Category else "Shell"
+	local view, camera = newViewport(frame)
+	local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
+	local model = Instance.new("Model")
+	for _, piece in PartModels.pieces(look, 1) do
+		local part, offset = PartModels.make(piece, 1)
+		part.CFrame = CFrame.new(CENTRES[piece.Joint]) * offset
+		local half = Vector3.one * (part.Size.Magnitude * 0.36)
+		low = low:Min(part.Position - half)
+		high = high:Max(part.Position + half)
+		part.Parent = model
+	end
+	if category == "Wiring" then
+		-- Cables need something to hang on: a dark stand-in for the torso.
+		local stand = Instance.new("Part")
+		stand.Size = Vector3.new(1.7, 1.5, 1.1)
+		stand.Color = Color3.fromRGB(44, 48, 58)
+		stand.Material = Enum.Material.Metal
+		stand.Position = CENTRES.Torso
+		stand.Anchored = true
+		stand.Parent = model
+	end
+	model.Parent = view
+	if low.X < high.X then
+		local centre = (low + high) / 2
+		local radius = (high - low).Magnitude * 0.42
+		local from = (VIEW[category] or VIEW.Shell).Unit
+		camera.CFrame = CFrame.lookAt(centre + from * (radius / math.sin(math.rad(FOV / 2))), centre)
+	end
+	if locked then
+		view.ImageColor3 = Color3.new(0, 0, 0)
+		view.ImageTransparency = 0.25
+	end
+end
+
+----------------------------------------------------------------------
+-- Build when seen
+----------------------------------------------------------------------
+
+local waiting: { [Frame]: () -> () } = {}
+local loop: RBXScriptConnection? = nil
+
+local function onScreen(frame: GuiObject): boolean
+	local position, size = frame.AbsolutePosition, frame.AbsoluteSize
+	if size.X < 1 then
+		return false
+	end
+	local at: Instance? = frame
+	while at and at:IsA("GuiObject") do
+		if not at.Visible then
+			return false
+		end
+		if at:IsA("ScrollingFrame") then
+			local p, s = at.AbsolutePosition, at.AbsoluteSize
+			if position.Y > p.Y + s.Y + 60 or position.Y + size.Y < p.Y - 60 then
+				return false
+			end
+		end
+		at = at.Parent
+	end
+	return at ~= nil and (not at:IsA("ScreenGui") or at.Enabled)
+end
+PartIcon.OnScreen = onScreen
+
+local function whenSeen(frame: Frame, fn: () -> ())
+	waiting[frame] = fn
+	frame.Destroying:Connect(function()
+		waiting[frame] = nil
+	end)
+	if loop then
+		return
+	end
+	local nextCheck = 0
+	local ready: { Frame } = {}
+	loop = RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		if #ready == 0 then
+			if now < nextCheck then
+				return
+			end
+			nextCheck = now + CHECK_EVERY
+			for f in waiting do
+				if onScreen(f) then
+					table.insert(ready, f)
+				end
+			end
+			if next(waiting) == nil and loop then
+				loop:Disconnect()
+				loop = nil
+				return
+			end
+		end
+		while #ready > 0 and os.clock() - now < BUILD_SECONDS do
+			local f = table.remove(ready) :: Frame
+			local make = waiting[f]
+			waiting[f] = nil
+			if make and f.Parent then
+				make()
+			end
+		end
+	end)
+end
+
+----------------------------------------------------------------------
+
+function PartIcon.part(props: any, look: any, opts: any?): Frame
+	local locked = opts ~= nil and opts.Locked == true
+	local color = if locked then P.Steel600 else Theme.GetRarity(look.Rarity).Color
+	local frame = background(props, color)
+	whenSeen(frame, function()
+		build(frame, look, locked)
+	end)
+	return frame
+end
+
+function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> ())
+	local options = opts or {}
+	local frame = background(props, options.Color or P.ElectricBlue)
+	local view, camera = newViewport(frame)
+	camera.CFrame = CFrame.lookAt(Vector3.new(0, 3.6, -15.5), Vector3.new(0, 2.95, 0))
+	local rig: any = nil
+	local angle = options.Angle or 0.5
+	local nextMove, move = 0.6, 0
+	local function setVisual(next: any)
+		if rig then
+			rig:Destroy()
+		end
+		rig = RobotRig.new(next, { Scale = 1, Parent = view, Direct = true })
+		rig:SetBase(CFrame.Angles(0, angle, 0))
+		rig:Step(0)
+	end
+	setVisual(visual)
+	local connection: RBXScriptConnection
+	connection = RunService.RenderStepped:Connect(function(dt)
+		if not frame.Parent then
+			return
+		end
+		if onScreen(frame) then
+			if options.Turn ~= false then
+				angle += dt * 0.5
+			end
+			if options.Moves then -- shows off: throws these one after the other
+				nextMove -= dt
+				if nextMove <= 0 then
+					move = move % #options.Moves + 1
+					nextMove = RobotRig.Length(options.Moves[move]) + 0.35
+					rig:Play(options.Moves[move], { Fade = 0.08 })
+				end
+			end
+			rig:SetBase(CFrame.Angles(0, angle, 0))
+			rig:Step(dt)
+		end
+	end)
+	frame.Destroying:Connect(function()
+		connection:Disconnect()
+		rig:Destroy()
+	end)
+	return frame, setVisual
+end
+
+return PartIcon

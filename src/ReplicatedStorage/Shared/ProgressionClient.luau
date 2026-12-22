@@ -12,6 +12,7 @@
 	  GetUpgrades() / BuyUpgrade(id, level)        level = the Level shown on the card; "stale" = refresh the shop
 	  SetProduction(poolId?)
 	  GetSeason() / BuySeasonItem(id)
+	  GetMissions() / ClaimMission("Daily" | "Weekly" | "Event", id)
 	  GetLeaderboard(boardId)              "Weekly", "Season", "Wins", "Championships", "Collection", "RareFinds", "WinStreak", "Global"
 	  GetTournaments() / JoinTournament() / LeaveTournament()
 	  GetStore() / BuyStoreItem("Pass" | "Product", key)      Robux prices: GetPrice(kind, id)
@@ -20,7 +21,8 @@
 	Events (each returns a connection):
 	  OnNotice(fn(notice))        notice.Type = "Milestone" | "Quest" | "BattleReward" | "Produced" | "ProductionStopped" |
 	                              "WeeklyPrize" | "TournamentPrize" | "TournamentDropped" | "Purchase" | "PassesChanged" |
-	                              "TradeInvite" | "TradeClosed"
+	                              "TradeInvite" | "TradeClosed" | "Missions" ({ Ready } = rewards waiting)
+	                              A "BattleReward" from a boss can carry Drop (the part) or DropFull
 	  OnTournament(fn({ View, Event? }))
 	  OnTrade(fn(view?))
 ]]
@@ -66,6 +68,12 @@ function ProgressionClient.GetSeason()
 end
 function ProgressionClient.BuySeasonItem(id: string)
 	return invoke("Progression_BuySeasonItem", id)
+end
+function ProgressionClient.GetMissions()
+	return invoke("Progression_GetMissions")
+end
+function ProgressionClient.ClaimMission(groupId: string, missionId: string)
+	return invoke("Progression_ClaimMission", groupId, missionId)
 end
 function ProgressionClient.GetLeaderboard(boardId: string)
 	return invoke("Progression_GetLeaderboard", boardId)

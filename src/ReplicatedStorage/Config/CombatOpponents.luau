@@ -63,7 +63,7 @@ local list: { any } = {
 	{ "Scrap Brawler", "Street", 3, "Aggressor", { "Overdrive" }, {}, parts("Mk1", "Uncommon", 0.45), 50, 1 },
 	{ "Pipe Wrench", "Street", 4, "Heavyweight", { "TitanPunch" }, {}, parts("Mk1", "Uncommon", 0.55, { Skeleton = { "Mk1", "Rare", 0.5 } }), 55, 1 },
 	{ "Neon Viper", "Street", 4, "Berserker", { "AdrenalineSurge" }, {}, parts("Mk1", "Uncommon", 0.65), 60, 2 },
-	{ "Block Boss", "Street", 5, "Defensive", { "ReinforcedGuard", "Counterstrike" }, { "SecondWind" }, parts("Mk1", "Rare", 0.4), 100, 3 },
+	{ "Block Boss", "Street", 5, "Defensive", { "ReinforcedGuard", "Counterstrike" }, { "SecondWind" }, parts("Mk1", "Rare", 0.15), 100, 3 },
 	-- Arena Challengers: Rare parts, two abilities.
 	{ "Circuit Breaker", "Arena", 5, "Technical", { "EmpBurst", "Counterstrike" }, {}, parts("Mk1", "Rare", 0.45), 80, 3 },
 	{ "Firebrand", "Arena", 6, "Aggressor", { "InfernoDrive", "Overdrive" }, {}, parts("Mk1", "Rare", 0.65), 90, 3 },
@@ -87,7 +87,7 @@ local list: { any } = {
 	{ "Titan Prime", "Champion", 10, "Heavyweight", { "TitanPunch", "Overdrive" }, { "ArmoredPhase" }, parts("Apex", "Mythic", 0.95), 475, 22 },
 	{ "Aegis Eternal", "Champion", 10, "Defensive", { "ReinforcedGuard", "EmpBurst" }, { "SecondWind", "ArmoredPhase" }, parts("Apex", "Divine", 0.8), 525, 26 },
 	{ "Crimson Fury", "Champion", 10, "Berserker", { "AdrenalineSurge", "InfernoDrive" }, { "Enrage" }, parts("Apex", "Divine", 0.45), 500, 24 },
-	{ "The Champion", "Champion", 10, "Aggressor", { "Overdrive", "CriticalProtocol" }, { "Enrage", "SecondWind", "Overcharged" }, parts("Apex", "Celestial", 0.7), 1000, 50 },
+	{ "The Champion", "Champion", 10, "Aggressor", { "Overdrive", "CriticalProtocol" }, { "Enrage", "SecondWind", "Overcharged" }, parts("Apex", "Divine", 0.5), 1000, 50 },
 }
 
 local tierById = {}

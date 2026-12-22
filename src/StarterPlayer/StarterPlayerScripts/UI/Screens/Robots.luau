@@ -19,6 +19,7 @@ local Ui = require(script.Parent.Parent.Lib.Ui)
 local GameData = require(script.Parent.Parent.Lib.GameData)
 local Dialog = require(script.Parent.Parent.Lib.Dialog)
 local ItemCard = require(script.Parent.Parent.Components.ItemCard)
+local PartIcon = require(script.Parent.Parent.Components.PartIcon)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
@@ -40,6 +41,9 @@ local slotsRow: Frame
 local readyRow: Frame
 local detail: ScrollingFrame
 local status: TextLabel
+
+local setPreview: (any) -> () = function() end -- shows the robot wearing its parts
+local previewKey = ""
 
 local filter = "All"
 local selectedUid: string? = nil
@@ -168,26 +172,56 @@ local function refreshRecycleBar()
 	recycleLabel.Text = if #items == 0 then "Tap parts to pick them (locked and equipped parts can't be picked)" else string.format("%d picked · Salvage: %s Scrap · Sell: %s Credits", #items, Ui.formatNumber(scrap), Ui.formatNumber(credits))
 end
 
+-- What the list looked like last time: picking or selecting a part only moves the marks, so the pictures stay.
+local gridKey = ""
+local gridCards: { [string]: GuiObject } = {}
+
+local function markCards()
+	for uid, card in gridCards do
+		local mark = card:FindFirstChild("Mark")
+		if mark then
+			mark:Destroy()
+		end
+		if selecting and picked[uid] then
+			local tick = Ui.make("TextLabel", { Name = "Mark", Text = "✔", Font = Theme.Fonts.Display, TextSize = 26, TextColor3 = P.White, BackgroundColor3 = P.SuccessGreen, Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.32), ZIndex = 4, Parent = card })
+			Ui.corner(tick, 17)
+		elseif not selecting and uid == selectedUid then
+			local ring = Ui.make("Frame", { Name = "Mark", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = card })
+			Ui.corner(ring, 10)
+			Ui.stroke(ring, P.White, 3)
+		end
+	end
+end
+
 local function renderGrid()
-	clear(grid)
 	local list = sortedParts()
+	local keys = { filter, tostring(selecting), tostring(GameData.IsReady()) }
+	for _, item in list do
+		table.insert(keys, string.format("%s:%d:%g:%s:%s", item.Uid, item.Level, item.Condition, tostring(item.Locked), tostring(GameData.IsEquipped(item.Uid))))
+	end
+	local key = table.concat(keys, "|")
+	if key == gridKey then
+		markCards()
+		return
+	end
+	gridKey = key
+	table.clear(gridCards)
+	clear(grid)
 	for i, item in list do
 		local card = ItemCard.new({
 			DisplayName = item.DisplayName,
 			Rarity = item.Rarity,
 			Slot = item.Slot,
 			Variant = item.Look,
+			Model = item.Model,
+			Tag = item.Tag,
 			Equipped = GameData.IsEquipped(item.Uid),
 			LayoutOrder = i,
 		})
 		badge(card, item)
-		if selecting and picked[item.Uid] then
-			local tick = Ui.make("TextLabel", { Text = "✔", Font = Theme.Fonts.Display, TextSize = 26, TextColor3 = P.White, BackgroundColor3 = P.SuccessGreen, Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.32), ZIndex = 4, Parent = card })
-			Ui.corner(tick, 17)
-		elseif selecting and not canPick(item) then
+		gridCards[item.Uid] = card
+		if selecting and not canPick(item) then
 			card.BackgroundTransparency = 0.5
-		elseif item.Uid == selectedUid then
-			Ui.stroke(card, P.White, 3)
 		end
 		card.Activated:Connect(function()
 			if selecting then
@@ -205,6 +239,7 @@ local function renderGrid()
 		end)
 		card.Parent = grid
 	end
+	markCards()
 	if #list == 0 then
 		Ui.label({ Text = if GameData.IsReady() then "No parts here yet. Craft some at the Craft station!" else "Loading your parts...", TextColor3 = P.Steel400, Parent = grid })
 	end
@@ -343,6 +378,20 @@ local function renderSlots()
 		return
 	end
 	local inventory = GameData.GetInventory()
+	local visual, visualKey = {}, {}
+	for slot, uid in robot.Parts do
+		local item = inventory[uid]
+		if item then
+			visual[slot] = item.Model
+			table.insert(visualKey, slot .. uid .. item.Condition)
+		end
+	end
+	table.sort(visualKey)
+	local newKey = table.concat(visualKey, "|")
+	if newKey ~= previewKey then
+		previewKey = newKey
+		setPreview(visual)
+	end
 	local filled = 0
 	for i, slot in GameData.GetSlots() do
 		local uid = robot.Parts[slot]
@@ -354,7 +403,7 @@ local function renderSlots()
 		Ui.label({ Text = string.upper(slot), Font = Theme.Fonts.Display, TextSize = 10, TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, Parent = holder })
 		local card: GuiButton
 		if item then
-			card = ItemCard.new({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = slot, Variant = item.Look, Size = UDim2.fromOffset(132, 150) })
+			card = ItemCard.new({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = slot, Variant = item.Look, Model = item.Model, Tag = item.Tag, Size = UDim2.fromOffset(132, 150) })
 			Ui.make("UIScale", { Scale = 84 / 132, Parent = card })
 		else
 			card = Ui.make("TextButton", { Text = "+\nEmpty", Font = Theme.Fonts.Heading, TextSize = 14, TextColor3 = P.Steel400, BackgroundColor3 = P.Steel900, AutoButtonColor = false, Size = UDim2.fromOffset(84, 96) })
@@ -421,6 +470,9 @@ renderDetail = function()
 	if item.Variant ~= "Standard" then
 		local style = Theme.GetVariant(item.Variant)
 		line("Finish: " .. item.Variant, if style then style.Color else P.Steel400, 4)
+	end
+	if item.Tag then
+		line("From: " .. item.Tag, P.Gold, 4)
 	end
 	local maxLevel = PartEconomy.Upgrade.MaxLevel
 	line(string.format("Condition: %d%% (%s)", math.floor(item.Condition + 0.5), PartMath.conditionLabel(item.Condition)), P.White, 5)
@@ -555,7 +607,10 @@ function Screen.Build(container: Frame)
 	readyRow = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 170), Size = UDim2.new(1, 0, 0, 34), Parent = right })
 	Ui.list(readyRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 	status = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, TextColor3 = P.NeonOrange, Position = UDim2.fromOffset(0, 208), Size = UDim2.new(1, 0, 0, 18), AutomaticSize = Enum.AutomaticSize.None, Parent = right })
-	local panel = Ui.panel({ Position = UDim2.fromOffset(0, 230), Size = UDim2.new(1, 0, 1, -230), BackgroundColor3 = P.Steel900, Parent = right })
+	local preview
+	preview, setPreview = PartIcon.robot({ Name = "RobotPreview", Position = UDim2.fromOffset(0, 230), Size = UDim2.new(0.36, -6, 1, -230), Parent = right }, {})
+	Ui.stroke(preview, P.Steel600, 1.5, 0.3)
+	local panel = Ui.panel({ Position = UDim2.new(0.36, 2, 0, 230), Size = UDim2.new(0.64, -2, 1, -230), BackgroundColor3 = P.Steel900, Parent = right })
 	detail = Ui.make("ScrollingFrame", {
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,

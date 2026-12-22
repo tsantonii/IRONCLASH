@@ -35,6 +35,7 @@ local BattleService = require(Combat.BattleService)
 local SavedRobots = require(Combat.SavedRobots)
 local Leaderboard = require(Combat.Leaderboard)
 local CombatRemotes = require(Combat.CombatRemotes)
+local StyleService = require(Combat.StyleService)
 
 -- Check combat's categories still match Core's, so a renamed stat fails loudly here, not mid-fight.
 local componentsModule = ReplicatedStorage.Config:FindFirstChild("Components")
@@ -105,14 +106,19 @@ local battles = BattleService.new({
 })
 
 -- Other systems (Person 4's rewards, tournaments) reach combat through this shared table.
+-- Rollable fighting styles, paid in Credits through Core.
+local CurrencyService = coreModule("CurrencyService")
+local styles = CurrencyService and StyleService.new({ Robots = robots, Currency = CurrencyService })
+
 local shared = require(Combat.CombatServices) :: any
+shared.Styles = styles
 shared.Robots = robots
 shared.Battles = battles
 shared.Leaderboard = leaderboard
 
 CombatRemotes.BindAll(function(name, handler)
 	RemoteGuard.Bind(name, handler)
-end, { Robots = robots, Battles = battles, Players = Players, Send = send, Leaderboard = leaderboard })
+end, { Robots = robots, Battles = battles, Players = Players, Send = send, Leaderboard = leaderboard, Styles = styles })
 
 -- Deleting a robot preset moves the presets above it down; robot names and styles follow them.
 if type(LoadoutService.OnLoadoutDeleted) == "function" then

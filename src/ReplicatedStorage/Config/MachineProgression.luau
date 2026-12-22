@@ -17,7 +17,8 @@ return {
 		ScrapHeap = { Order = 1, Requires = {} }, -- tier 1, "Scrap Crate" in the design
 		Foundry = { Order = 2, Requires = { { Metric = "MachinesOpened", Count = 5 } } }, -- tier 2, "Industrial Press"
 		CoreVault = { Order = 3, Requires = { { Metric = "PveCleared", Count = 10 } } }, -- tier 3, "Quantum Extractor"
-		EventCrate = { Order = 4, Requires = {}, Season = true },
+		LimitedPress = { Order = 4, Requires = { { Metric = "PveCleared", Count = 5 } } },
+		EventCrate = { Order = 5, Requires = {}, Season = true },
 	} :: { [string]: any },
 
 	-- The production line opens one chosen machine again and again, paying its normal price each time.

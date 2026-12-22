@@ -31,6 +31,8 @@ local RobotRig = require(script.Parent.RobotRig) :: any
 local CombatEffects = require(script.Parent.CombatEffects) :: any
 local CombatHUD = require(script.Parent.CombatHUD) :: any
 local DroneCam = require(script.Parent.DroneCam) :: any
+local FightMotion = require(script.Parent.FightMotion)
+local CombatNet = require(script.Parent.CombatNet) :: any
 
 local P = CombatConfig.Presentation
 local COLORS = P.Colors
@@ -44,6 +46,8 @@ function CombatPresenter.ComfortFrom(settings: any?): any
 	local s = if type(settings) == "table" then settings else {}
 	return { ReducedMotion = s.ReducedMotion == true, SoundEffects = s.SoundEffects ~= false }
 end
+-- The player's last choice of the 2x button, kept for their next fights this session.
+CombatPresenter.WantFast = false
 CombatPresenter.Crowd = Instance.new("BindableEvent")
 CombatPresenter.Moment = Instance.new("BindableEvent")
 
@@ -65,7 +69,7 @@ local function attackAnim(event: any, fighter: any, alternate: boolean): string
 		return "Heavy"
 	elseif event.Kind == "Combo" then
 		return "Cross"
-	elseif fighter.Style == "Heavyweight" then
+	elseif (CombatConfig.Styles[fighter.Style] or {}).Heavy then
 		return "Heavy"
 	end
 	return if alternate then "Cross" else "Jab"
@@ -184,6 +188,10 @@ function CombatPresenter.new(packet: any, options: any?)
 	self._winners = {}
 	self._slowUntil = 0
 	self._done = false
+	-- Where the server says the fight is (battle seconds) and how fast it plays; slow motion falls behind it
+	-- for a moment and then catches up.
+	self._clock = { At = os.clock(), Position = packet.Elapsed or 0, Speed = packet.Speed or 1 }
+	self._votes = 0
 
 	local player = Players.LocalPlayer
 	local character = player and player.Character
@@ -218,6 +226,8 @@ function CombatPresenter.new(packet: any, options: any?)
 	self.Axis = axis
 	local gap = P.FightGap * P.RigScale
 	self._fightPos = { A = centre - axis * gap / 2, B = centre + axis * gap / 2 }
+	self._motion = FightMotion.new(packet, gap)
+	self._side = axis:Cross(Vector3.yAxis)
 	local function corner(part: BasePart?, fallback: Vector3): Vector3
 		return groundAt(if part then part.Position else fallback, ignore)
 	end
@@ -232,7 +242,7 @@ function CombatPresenter.new(packet: any, options: any?)
 		local f = packet.Fighters[side]
 		local visual = f.Visual
 		local tint = if type(visual) == "table" and typeof(visual.Tint) == "Color3" then visual.Tint
-			elseif typeof(f.Color) == "Color3" then f.Color else nil
+			elseif visual == nil and typeof(f.Color) == "Color3" then f.Color else nil
 		local scale = P.RigScale * (if f.Boss then 1.25 else 1)
 		local rig = RobotRig.new(visual, { Scale = scale, Tint = tint, Name = "Robot" .. side, Parent = self.Effects.Folder })
 		self.Rigs[side] = rig
@@ -245,7 +255,7 @@ function CombatPresenter.new(packet: any, options: any?)
 	for _, ring in CollectionService:GetTagged(CombatConfig.Rings.Tag) do
 		if packet.RingId ~= nil and ring:GetAttribute("RingId") == packet.RingId then
 			for _, d in ring:GetDescendants() do
-				if d:IsA("BasePart") and d.Name == "Rope" then
+				if d:IsA("BasePart") and (d.Name == "Rope" or string.match(d.Name, "^Post%d?$")) then
 					d.LocalTransparencyModifier = P.RopeFade or 0
 					table.insert(self._ropes, d)
 					table.insert(ignore, d)
@@ -267,9 +277,17 @@ function CombatPresenter.new(packet: any, options: any?)
 	self.HUD = CombatHUD.new()
 	self.HUD.ReducedMotion = self.ReducedMotion
 	self.HUD:SetFighters(packet)
-	self.HUD:OnSkip(function()
-		self:Skip()
-	end)
+	local voters = if self.YourSide then packet.SpeedVoters or 1 else 0
+	self.HUD:SetSpeed(self._clock.Speed, 0, voters)
+	if self.YourSide then
+		self.HUD:OnSpeed(function()
+			CombatPresenter.WantFast = not CombatPresenter.WantFast
+			task.spawn(CombatNet.SetSpeed, CombatPresenter.WantFast)
+		end)
+		if CombatPresenter.WantFast then
+			task.spawn(CombatNet.SetSpeed, true)
+		end
+	end
 	self:_syncBars()
 	-- The crowd is heard as well as seen; one reaction at a time, a bigger one may cut in.
 	local crowdUntil, crowdLevel = 0, 0
@@ -284,9 +302,12 @@ function CombatPresenter.new(packet: any, options: any?)
 	if P.TakeCamera and self._camera then
 		self._previousCamera = { Type = self._camera.CameraType, Subject = self._camera.CameraSubject, FieldOfView = self._camera.FieldOfView }
 		self._camera.CameraType = Enum.CameraType.Scriptable
-		self._camera.FieldOfView = 55
+		self._camera.FieldOfView = P.FieldOfView
 	end
 	self._focus = nil -- side the camera leans toward (KO)
+	self._hero = nil -- side it looks at from the front (the winner)
+	self._punchIn = 0 -- 0..1: how much a big hit pulls the picture in
+	self._orbit = 0 -- where the camera is around the ring, in radians from the side view
 	-- Spectators get the camera drones' view: a slow flight around the ring. Fighters keep the steady side view.
 	if self.YourSide == nil and not self.ReducedMotion then
 		self._drone = DroneCam.new(0.3)
@@ -364,11 +385,22 @@ function CombatPresenter:_intro()
 	CombatPresenter.Moment:Fire("Intro", { Packet = packet })
 end
 
+-- Puts both robots where their footwork has them now, facing each other.
+function CombatPresenter:_walk()
+	local a, b, speedA, speedB = self._motion:Track(self.Playback:GetTime())
+	local function world(p: Vector3): Vector3
+		return self.Centre + self.Axis * p.X + self._side * p.Z
+	end
+	self._fightPos.A, self._fightPos.B = world(a), world(b)
+	for side, speed in { A = speedA, B = speedB } do
+		self:_placeAt(side, self._fightPos[side])
+		self.Rigs[side]:SetStride(if self.Rigs[side]:Playing() == "KO" then 0 else speed / P.StrideSpeed)
+	end
+end
+
 -- Spectator joining late: robots already in place.
 function CombatPresenter:_jumpIn()
-	for _, side in { "A", "B" } do
-		self:_placeAt(side, self._fightPos[side])
-	end
+	self:_walk()
 	local state = self.Playback:GetState()
 	for _, side in { "A", "B" } do
 		if state.Health[side] <= 0 then
@@ -411,7 +443,13 @@ function CombatPresenter:_update(dt: number)
 	local now = os.clock()
 	if self._slowUntil > 0 and now >= self._slowUntil then
 		self._slowUntil = 0
-		self.Playback:SetSpeed(1)
+	end
+	local clock = self._clock
+	if self._slowUntil > 0 then
+		self.Playback:SetSpeed(P.SlowMoSpeed)
+	else
+		local behind = clock.Position + (now - clock.At) * clock.Speed - self.Playback:GetTime()
+		self.Playback:SetSpeed(clock.Speed * (1 + 0.3 * math.clamp(behind, 0, 1)))
 	end
 	local speed = self.Playback:GetSpeed()
 	local steps = self.Playback:Advance(dt)
@@ -450,6 +488,9 @@ function CombatPresenter:_update(dt: number)
 		end
 	end
 
+	if time >= self.Packet.Intro then
+		self:_walk()
+	end
 	-- Knockback springs back; robots animate at the playback speed (slow motion slows them too).
 	for side, rig in self.Rigs do
 		self._knock[side] *= math.exp(-dt * speed * 5)
@@ -484,28 +525,63 @@ function CombatPresenter:_updateCamera(dt: number)
 	end
 	if self._drone then
 		local down = self._focus
-		local x = if down == "A" then -4 elseif down == "B" then 4 else 0
-		self._drone:Step(dt, Vector3.new(x * 0.7, if down then 2.8 else 4.4, 0), { Close = down ~= nil })
+		local look = (self._fightPos.A + self._fightPos.B) / 2
+		if down then
+			look = look:Lerp(self._fightPos[down], 0.7)
+		end
+		local seen = self._droneFrame:PointToObjectSpace(look)
+		self._drone:Step(dt, Vector3.new(seen.X, if down then 2.8 else 4.4, seen.Z), { Close = down ~= nil })
 		camera.FieldOfView = self._drone.FieldOfView
 		camera.CFrame = self._droneFrame * self._drone:GetCFrame() * CFrame.new(self.Effects:ShakeOffset(dt, P.MaxShake * 0.5))
 		return
 	end
+	-- The camera goes round with the fighters, a little late, so they really turn in the picture while your
+	-- robot stays on its side. It starts high and wide, comes in for big hits, drops low for the knock-out
+	-- and ends in front of the winner. Reduced Motion keeps the steady side view.
+	local time = self.Playback:GetTime()
+	local calm = self.ReducedMotion
 	local a, b = self.Rigs.A.Base.Position, self.Rigs.B.Base.Position
 	local mid = (a + b) / 2
-	local side = self.Axis:Cross(Vector3.yAxis)
-	local distance = P.CameraDistance + (a - b).Magnitude * 0.25
-	local target = mid + Vector3.new(0, 3 * P.RigScale, 0)
-	if self._focus then
-		local rig = self.Rigs[self._focus]
-		target = target:Lerp(rig:GetChest(), 0.6)
-		distance *= 0.6
+	local between = b - a
+	if not calm and time >= self.Packet.Intro then
+		local angle = math.atan2(between:Dot(self._side), between:Dot(self.Axis))
+		local turn = (angle - self._orbit + math.pi) % (2 * math.pi) - math.pi
+		self._orbit += turn * (1 - math.exp(-dt * 1.4))
 	end
-	local wanted = target + side * distance + Vector3.new(0, P.CameraHeight, 0)
+	self._punchIn *= math.exp(-dt * 3.5)
+	self._cameraTime = (self._cameraTime or 0) + dt
+	local entrance = if calm then 0 else 1 - math.clamp(time / math.max(self.Packet.Intro, 0.1), 0, 1)
+	entrance *= entrance
+	local orbit = self._orbit + entrance * 0.9 + (if calm then 0 else 0.2 * math.sin(self._cameraTime * 0.33))
+	local out = self.Axis * -math.sin(orbit) + self._side * math.cos(orbit)
+	local distance = P.CameraDistance + math.max(0, between.Magnitude - 9) * 0.45 + entrance * 9
+	local height = P.CameraHeight + entrance * 7 + (if calm then 0 else 1.6 * math.sin(self._cameraTime * 0.21))
+	local target = mid + Vector3.new(0, 2.7 * P.RigScale, 0)
+	if self._hero and not calm then
+		local rig = self.Rigs[self._hero]
+		local facing = rig.Base.LookVector
+		out = (facing * 0.8 + out * 0.6).Unit
+		target = rig:GetChest() + Vector3.new(0, 0.6, 0)
+		distance, height = 13 * rig.Scale / P.RigScale, 1.5
+	elseif self._focus then
+		target = target:Lerp(self.Rigs[self._focus]:GetChest(), 0.65)
+		distance *= 0.66
+		height = 3.2
+	end
+	local wanted = target + out * distance + Vector3.new(0, height, 0)
 	local desired = CFrame.lookAt(self:_unblocked(target, wanted), target)
 	local current = self._cameraCFrame or desired
-	current = current:Lerp(desired, 1 - math.exp(-dt * 4))
+	current = current:Lerp(desired, 1 - math.exp(-dt * 5))
 	self._cameraCFrame = current
 	camera.CFrame = current * CFrame.new(self.Effects:ShakeOffset(dt, P.MaxShake))
+	camera.FieldOfView = P.FieldOfView - 9 * self._punchIn
+end
+
+-- A big hit: the picture jumps in and settles back.
+function CombatPresenter:_punch(amount: number)
+	if not self.ReducedMotion then
+		self._punchIn = math.min(1, math.max(self._punchIn, amount))
+	end
 end
 
 -- Where the camera can go: `wanted`, or just in front of the first solid thing between the fighters and
@@ -544,7 +620,8 @@ function CombatPresenter:_unblocked(target: Vector3, wanted: Vector3): Vector3
 		reach = math.max(hit.Distance - margin, minReach)
 	end
 	-- Over the robots' floor? (Binary search for the furthest point that is.)
-	local floorY = self.Centre and self.Centre.Y
+	-- In a ring whose ropes are faded the camera may stand outside them.
+	local floorY = if #self._ropes > 0 then nil else self.Centre and self.Centre.Y
 	if floorY then
 		local function overFloor(d: number): boolean
 			local p = target + dir * d
@@ -571,8 +648,16 @@ function CombatPresenter:_slowMotion(realSeconds: number)
 	if self.ReducedMotion then
 		return
 	end
-	self.Playback:SetSpeed(P.SlowMoSpeed)
-	self._slowUntil = os.clock() + realSeconds
+	self._slowUntil = os.clock() + realSeconds / math.max(1, self._clock.Speed)
+end
+
+-- The server changed how fast this fight plays (Combat_BattleSpeed).
+function CombatPresenter:SetBattleSpeed(info: any)
+	if type(info.Speed) ~= "number" or info.Speed <= 0 or info.Speed > 5 or type(info.Position) ~= "number" then
+		return
+	end
+	self._clock = { At = os.clock(), Position = info.Position, Speed = info.Speed }
+	self.HUD:SetSpeed(info.Speed, info.Votes or 0, if self.YourSide then self.Packet.SpeedVoters or 1 else 0)
 end
 
 ---------------------------------------------------------------- Steps
@@ -608,8 +693,8 @@ function CombatPresenter:_step(step: any)
 end
 
 function CombatPresenter:_gameStart(g: number)
+	self:_walk()
 	for _, side in { "A", "B" } do
-		self:_placeAt(side, self._fightPos[side])
 		self._knock[side] = 0
 		self:_clearAuras(side)
 		self.Rigs[side]:Play("Idle", { Fade = 0.4 })
@@ -666,6 +751,7 @@ function CombatPresenter:_attack(e: any)
 		if e.Kind == "Inferno" then
 			self.Effects:Fire(target, CombatConfig.Abilities.InfernoDrive.BurnSeconds or 3)
 		end
+		self:_punch(if e.Kind == "Titan" then 1 elseif e.Crit then 0.65 elseif e.Stagger then 0.5 else math.clamp(share * 2.5, 0, 0.4))
 		if e.Crit then
 			self.Effects:Sound(P.Sounds.Crit, chest)
 			CombatPresenter.Crowd:Fire("Ooh", math.clamp(share * 5, 0.3, 1))
@@ -697,6 +783,7 @@ function CombatPresenter:_ko(loser: string, winner: string)
 	self.Effects:Sparks(rig:GetChest(), COLORS.Crit, 40)
 	self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), Color3.new(1, 1, 1), 22 * rig.Scale)
 	self.Effects:Shake(1)
+	self:_punch(1)
 	self.Effects:Sound(P.Sounds.KO)
 	self:_slowMotion(P.SlowMoSeconds)
 	self:_clearAuras(loser)
@@ -796,6 +883,15 @@ function CombatPresenter:_gameEnd(g: number, result: any)
 	table.insert(self._winners, result.Winner)
 	self.HUD:SetSeries(self._winners, g + 1)
 	self.Effects:Sound(P.Sounds.RoundEnd)
+	if g < #self.Packet.Games then
+		-- Whoever is down gets up before they walk back to the middle.
+		self:_later(self.Packet.Gap - 1.3, function()
+			for _, rig in self.Rigs do
+				rig:Play("Idle", { Fade = 0.35 })
+			end
+			self._focus = nil
+		end)
+	end
 	if result.EndReason ~= "KO" then
 		self.HUD:Banner(if result.Winner == "Draw" then "TIME!  DRAW" else "TIME!  DECISION", Color3.fromRGB(255, 220, 80), 1.4)
 		local loser = if result.Winner == "A" then "B" elseif result.Winner == "B" then "A" else nil
@@ -808,6 +904,7 @@ end
 
 function CombatPresenter:_outro(winner: string)
 	self._focus = nil
+	self._hero = if winner == "Draw" then nil else winner
 	for _, side in { "A", "B" } do
 		self:_clearAuras(side)
 		local rig = self.Rigs[side]
@@ -843,7 +940,6 @@ function CombatPresenter:Skip()
 	end
 	self._windupIndex = #self._windups + 1
 	self._delayed = {}
-	self.Playback:SetSpeed(1)
 	self._slowUntil = 0
 	self.Playback:Skip()
 	self._winners = {}
@@ -851,8 +947,8 @@ function CombatPresenter:Skip()
 		table.insert(self._winners, game.Winner)
 	end
 	local last = self.Packet.Games[#self.Packet.Games]
+	self:_walk()
 	for _, side in { "A", "B" } do
-		self:_placeAt(side, self._fightPos[side])
 		self._knock[side] = 0
 		if last.FinalHealth[side] <= 0 then
 			self.Rigs[side]:Play("KO", { Fade = 0 })

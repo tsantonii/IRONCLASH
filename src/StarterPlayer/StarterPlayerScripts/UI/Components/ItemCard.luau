@@ -8,6 +8,7 @@
 ]]
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local PartIcon = require(script.Parent.PartIcon)
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -21,12 +22,12 @@ export type Options = {
 	Variant: string?,
 	Locked: boolean?, -- collection: not discovered yet
 	Equipped: boolean?,
+	Model: any?, -- what the picture shows: { DefinitionId, Rarity, Variant, Mutation, Seed, Condition }
+	Tag: string?, -- where it is from: "Winter 2026", "Limited"
 	Size: UDim2?,
 	LayoutOrder: number?,
 }
 
--- One icon per Core category (Config.Components.Categories).
-local SLOT_GLYPH = { Skeleton = "🦴", Systems = "⚙️", Neuroptics = "👁️", Wiring = "🔌", Shell = "🛡️" }
 
 function ItemCard.new(opts: Options): TextButton
 	local rarity = Theme.GetRarity(opts.Rarity)
@@ -61,25 +62,39 @@ function ItemCard.new(opts: Options): TextButton
 		Ui.gradient(strip, rarity.Gradient, rarity.Animated)
 	end
 
-	-- Icon area (models are rendered here later via ViewportFrame; glyph until then).
-	local icon = Ui.make("TextLabel", {
-		BackgroundColor3 = P.Steel900,
-		Position = UDim2.fromOffset(10, 14),
-		Size = UDim2.new(1, -20, 0, 70),
-		Text = if opts.Locked then "?" else (SLOT_GLYPH[opts.Slot or ""] or "⚙"),
-		Font = Theme.Fonts.Display,
-		TextSize = 34,
-		TextColor3 = if opts.Locked then P.Steel600 else rarity.Color,
+	-- The part's picture. Taller cards get a taller one.
+	local iconHeight = math.max(70, card.Size.Y.Offset - 80)
+	PartIcon.part({
+		Name = "Picture",
+		Position = UDim2.fromOffset(8, 12),
+		Size = UDim2.new(1, -16, 0, iconHeight),
 		Parent = card,
-	})
-	Ui.corner(icon, 8)
+	}, opts.Model or { DefinitionId = (opts.Slot or "Shell") .. "_Mk1", Rarity = opts.Rarity }, { Locked = opts.Locked })
+	if opts.Tag and not opts.Locked then
+		local from = Ui.make("TextLabel", {
+			Text = string.upper(opts.Tag),
+			Font = Theme.Fonts.Display,
+			TextSize = 9,
+			TextColor3 = P.White,
+			BackgroundColor3 = P.Steel900,
+			BackgroundTransparency = 0.2,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 14),
+			Position = UDim2.fromOffset(10, 12 + iconHeight - 16),
+			ZIndex = 3,
+			Parent = card,
+		})
+		Ui.corner(from, 4)
+		Ui.stroke(from, P.Gold, 1, 0.3)
+		Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), Parent = from })
+	end
 
 	Ui.label({
 		Text = if opts.Locked then "???" else opts.DisplayName,
 		Font = Theme.Fonts.Heading,
 		TextSize = Theme.TextSize.Small,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(6, 88),
+		Position = UDim2.fromOffset(6, iconHeight + 15),
 		Size = UDim2.new(1, -12, 0, 0),
 		Parent = card,
 	})
@@ -121,12 +136,12 @@ function ItemCard.new(opts: Options): TextButton
 
 	if opts.Equipped then
 		local eq = Ui.make("TextLabel", {
-			Text = "EQUIPPED",
+			Text = if opts.Variant and opts.Variant ~= "Standard" then "ON" else "EQUIPPED", -- the finish needs the room
 			Font = Theme.Fonts.Display,
 			TextSize = 10,
 			TextColor3 = P.White,
 			BackgroundColor3 = P.ElectricBlue,
-			Size = UDim2.fromOffset(64, 16),
+			Size = UDim2.fromOffset(if opts.Variant and opts.Variant ~= "Standard" then 24 else 64, 16),
 			Position = UDim2.fromOffset(6, 10),
 			ZIndex = 3,
 			Parent = card,
