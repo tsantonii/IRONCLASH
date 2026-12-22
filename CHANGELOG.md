@@ -4,6 +4,8 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `economy-and-progression` · Robux store on sale (Person 4): 5 passes and 5 developer products created on the dashboard (49–99 Robux, Cores packs 25–449), ids in `Config.Store`, table in ECONOMY section 8. 2x Luck exists but stays off sale (it would be listed publicly without the paid-random check).
+
 - 2026-12-21 · `core-systems` · The owner's welding, winter and presentation list, built by Person 1 across the areas:
   - **Scrap comes from a welding station.** Ten evenly spaced slots around the spawn; a station appears with its player and leaves with them. Standing there welds slowly, WELD goes faster. Ten levels (+0% to +175% Scrap) that cost Scrap and 30 seconds to 4 hours. Scrap clicks away from the station are refused by the server.
   - **Scrap keeps its use:** repair a part's condition (+5% each, up to 90%).
