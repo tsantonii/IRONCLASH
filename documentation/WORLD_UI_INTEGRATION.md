@@ -188,6 +188,9 @@ Hooks for other owners:
 
 ## Screens and navigation
 
+- **Snow never goes on or beside a screen or title sign** (`cap` in `WorldBuilder`; a layout test checks it). Metal and polished stone reflect a little by default (`SHINE` in `WorldBuilder`).
+- **WELD button:** `UI/WeldMeter` shows heat (Overcharge at full), combo and what each press paid. All numbers come from `ClickConfirmed`.
+- **Equip best** (Robots screen): `Shared.BestParts` picks the parts, the normal equip request puts them on, `Components/StatPop` shows what went up.
 - **HUD:** five big buttons, Robots, Craft, Fight, Collection, Events (right column on desktop, bottom row on touch), and a small gear for Settings at the top right. Every screen uses the same window and close button, and switching screens slides the new one in.
 - **Robots** (`UI/Screens/Robots`) is the old Inventory and Robots screens in one: parts on the left (filters, level and condition on each card, multi-select to salvage or sell with PartMath totals; locked and equipped parts can't be picked, Mythic-or-better and serialized parts ask twice), presets and slots on the right (Delete is confirmed and disabled for the last preset), and the selected part's condition, level, stats, Equip, Upgrade with its cost, and Lock. Confirmations use `UI/Lib/Dialog`.
 - **Craft** (`UI/Screens/Craft`, the old Machines screen). Only the names players see changed; remotes and pool ids are the same. A first find at a new rarity pops up "Collection reward!" when `DiscoveryReward > 0`.

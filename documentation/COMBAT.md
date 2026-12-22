@@ -27,7 +27,8 @@ Fights are **automatic**. The server simulates the whole battle from both robots
 | `SavedRobots` | `ServerScriptService.Combat` | Copies of players' robots in a shared MemoryStore, found for queued players with nobody to fight. |
 | `BattleService` | `ServerScriptService.Combat` | PvE, the Casual queue, challenges and their game modes, private matches, best of three or five, timing circles, spectating, disconnects, finishing. |
 | `BattlePatch` | `ReplicatedStorage.Shared.Combat` | Joins the changed rest of a fight onto what a client already has, after a circle is hit. |
-| `CircleGame`, `SpiralWipe`, `VictoryCard` | `ReplicatedStorage.Shared.Combat` | The timing circles, the spiral into a fight, and the result card. |
+| `CircleGame`, `VersusIntro`, `VictoryCard` | `ReplicatedStorage.Shared.Combat` | The timing circles, the versus screen that opens your own fights, and the result card. |
+| `RobotMath` | `ReplicatedStorage.Shared.Combat` | The stat formulas and the power number, shared by the server (`RobotAssembler`) and menus. |
 | `CombatDefinitions` | `ReplicatedStorage.Remotes` | Combat's remote declarations, merged into Core's `Remotes.Definitions`. |
 | `CombatRemotes` | `ServerScriptService.Combat` | Handlers for those remotes, bound through Core's `RemoteGuard`. |
 | `CombatBootstrap` | `ServerScriptService.Combat` | Wires everything to Core at startup. Stays idle (with a warning) until Core and the remote definitions exist. |
@@ -122,7 +123,8 @@ In your own fight, small circles pop up beside the action with a ring closing on
 
 - The server decides: `Combat_HitCircle(kind, beat)` is refused if the circle isn't due, was already used, or the fight is over. A hit runs the rest of the fight again with the same seed and sends only the changed part (`Combat_BattleUpdate`), starting 0.7 s ahead so nothing already on screen changes. Screens around the map get the same at most every 3 seconds (`Combat_FeedUpdate`).
 - A miss costs nothing. In PvP both players have circles; opponents without a player (campaign, saved robots) have none, so playing the circles well makes a fight easier than its difficulty numbers say.
-- A fight opens with a spiral (a plain fade with "Reduce effects") and no longer has dialogue.
+- Your own fight opens with a versus screen: two slanted halves with both robots, names and power, a "VS", then READY? and FIGHT! With "Reduce effects" it only fades. Watchers see the ring straight away. There is no dialogue.
+- After a win the result card offers the next fight: the next campaign level, or another casual match. "Auto next fight" starts it after `Presentation.AutoNextSeconds` (5 s); the choice lasts for the session, and a loss ends the run.
 
 ## Animations (Blender)
 

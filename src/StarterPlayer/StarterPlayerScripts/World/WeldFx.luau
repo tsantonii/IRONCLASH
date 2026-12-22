@@ -20,6 +20,7 @@ local RunService = game:GetService("RunService")
 local UI = script.Parent.Parent:WaitForChild("UI")
 local Settings = require(UI:WaitForChild("Lib"):WaitForChild("Settings")) :: any
 local Station = require(UI.Lib:WaitForChild("Station"))
+local WeldMeter = require(UI:WaitForChild("WeldMeter"))
 local GameData = require(UI.Lib:WaitForChild("GameData"))
 local Ui = require(UI.Lib:WaitForChild("Ui"))
 local SoundKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SoundKit"))
@@ -31,6 +32,7 @@ local WeldFx = {}
 local FAR = 170 -- studs; stations further away rest
 local STAND_Z = -0.45 -- where a welder stands, in the station's space (the bench starts at 0.7)
 local ARC = Color3.fromRGB(190, 220, 255)
+local HOT = Color3.fromRGB(255, 190, 90)
 
 type Fx = {
 	Model: Model,
@@ -209,7 +211,10 @@ local function step(dt: number)
 		fx.Kick *= math.exp(-dt * 9)
 		fx.Core.Enabled = on
 		fx.Sparks.Enabled = on
-		fx.Sparks.Rate = if reduce then 8 else 26
+		-- Your own arc runs hotter as the button's heat builds up.
+		local heat = if fx.Own then WeldMeter.Heat() else 0
+		fx.Sparks.Rate = if reduce then 8 else 26 + 26 * heat
+		fx.Light.Color = ARC:Lerp(HOT, heat * 0.6)
 		fx.Smoke.Enabled = on and not reduce
 		local flicker = if reduce then 0.75 else 0.62 + 0.38 * math.noise(t * 17, fx.Point.WorldPosition.X)
 		fx.Light.Brightness = fx.On * 1.9 * flicker + fx.Kick
@@ -323,8 +328,13 @@ function WeldFx.Init()
 			SoundKit.Play("WeldTap", { Position = fx.Point.WorldPosition })
 		end
 	end)
+	local overcharged = false
 	GameData.ClickConfirmed:Connect(function(result)
 		local fx = Station.Mine() and stations[Station.Mine() :: Model]
+		if fx and type(result) == "table" and result.Overcharged and not overcharged then
+			burst(fx, 60, 4) -- the heat is full
+		end
+		overcharged = type(result) == "table" and result.Overcharged == true
 		if fx and type(result) == "table" and result.Crit then
 			burst(fx, 34, 2.4)
 			SoundKit.Play("WeldCrit", { Position = fx.Point.WorldPosition })

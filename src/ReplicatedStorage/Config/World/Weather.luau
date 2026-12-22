@@ -64,15 +64,15 @@ Weather.Clear = {
 	Presentation = {
 		Ambient = Color3.fromRGB(98, 100, 106),
 		OutdoorAmbient = Color3.fromRGB(138, 140, 146),
-		Brightness = 2.2,
+		Brightness = 2.4,
 		ClockTime = 15.6,
 		FogColor = Color3.fromRGB(40, 44, 54),
 		AtmosphereDensity = 0.3,
 		AtmosphereColor = Color3.fromRGB(150, 160, 180),
 		AtmosphereDecay = Color3.fromRGB(90, 100, 120),
 		ColorTint = Color3.fromRGB(255, 255, 255),
-		Saturation = 0.1,
-		Contrast = 0.1,
+		Saturation = 0.24,
+		Contrast = 0.12,
 		Accent = Color3.fromRGB(40, 170, 255),
 	},
 } :: WeatherDef

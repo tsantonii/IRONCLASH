@@ -46,10 +46,12 @@ local ServerStorage = game:GetService("ServerStorage")
 local WorldBuilder = {}
 
 local C = {
-	Steel900 = Color3.fromRGB(22, 24, 29),
-	Steel800 = Color3.fromRGB(34, 38, 46),
-	Steel700 = Color3.fromRGB(52, 58, 70),
-	Steel500 = Color3.fromRGB(95, 104, 120),
+	-- Steel leans blue, so the big plain surfaces have a color of their own.
+	Steel900 = Color3.fromRGB(23, 27, 42),
+	Steel800 = Color3.fromRGB(36, 44, 68),
+	Steel700 = Color3.fromRGB(54, 66, 98),
+	Steel600 = Color3.fromRGB(74, 88, 124),
+	Steel500 = Color3.fromRGB(98, 116, 154),
 	Blue = Color3.fromRGB(40, 170, 255),
 	Orange = Color3.fromRGB(255, 128, 32),
 	Purple = Color3.fromRGB(150, 80, 255),
@@ -62,7 +64,7 @@ local C = {
 	Warm = Color3.fromRGB(255, 225, 170),
 	Snow = Color3.fromRGB(226, 234, 246),
 	SnowShade = Color3.fromRGB(202, 214, 232),
-	Paving = Color3.fromRGB(92, 98, 112),
+	Paving = Color3.fromRGB(84, 98, 136),
 	Iron = Color3.fromRGB(46, 48, 54),
 	WeldRed = Color3.fromRGB(206, 74, 40),
 	Copper = Color3.fromRGB(184, 115, 64),
@@ -78,6 +80,9 @@ local C = {
 -- Helpers
 ----------------------------------------------------------------------
 
+-- Bare metal catches a little of the sky.
+local SHINE = { [Enum.Material.Metal] = 0.1, [Enum.Material.DiamondPlate] = 0.08 }
+
 local function part(parent: Instance, props: { [string]: any }): BasePart
 	local p = Instance.new(props.Shape and "Part" or (props.Class or "Part")) :: any
 	p.Anchored = true
@@ -89,6 +94,9 @@ local function part(parent: Instance, props: { [string]: any }): BasePart
 		if k ~= "Class" and k ~= "Tags" and k ~= "Parent" then
 			p[k] = v
 		end
+	end
+	if props.Reflectance == nil and p.Transparency < 0.5 then
+		p.Reflectance = SHINE[p.Material] or 0
 	end
 	if props.Tags then
 		for _, t in props.Tags do
@@ -358,8 +366,9 @@ local function buildGround(world: Instance)
 		Shape = Enum.PartType.Cylinder,
 		Size = Vector3.new(2, FLOOR_RADIUS * 2, FLOOR_RADIUS * 2),
 		CFrame = CFrame.new(0, -1, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = C.Steel700,
+		Color = Color3.fromRGB(50, 60, 92),
 		Material = Enum.Material.Concrete,
+		Reflectance = 0.04,
 	})
 	-- Hub plaza (cylinder disc) with neon ring inlay.
 	part(g, {
@@ -368,8 +377,15 @@ local function buildGround(world: Instance)
 		Size = Vector3.new(0.6, HUB_RADIUS * 2, HUB_RADIUS * 2),
 		CFrame = CFrame.new(0, 0.1, 0) * CFrame.Angles(0, 0, math.rad(90)),
 		Color = C.Paving,
-		Material = Enum.Material.Concrete,
+		Material = Enum.Material.Marble, -- polished stone
+		Reflectance = 0.1,
 	})
+	-- A slim painted path from the middle to every station, in the station's own color.
+	for _, st in STATIONS do
+		local inner, outer = 13, STATION_RADIUS - 7.5
+		local cf = CFrame.lookAt(hubPoint(st.Angle, (inner + outer) / 2, 0.41), Vector3.new(0, 0.41, 0))
+		part(g, { Name = "StationPath", Size = Vector3.new(1.6, 0.06, outer - inner), CFrame = cf, Color = st.Accent:Lerp(C.Paving, 0.35), Material = Enum.Material.SmoothPlastic, Reflectance = 0.12, CanCollide = false, CanQuery = false, CastShadow = false })
+	end
 	for i = 0, 35 do
 		local a = math.rad(i * 10)
 		neon(g, Vector3.new(0.3, 0.2, 7), CFrame.new(math.cos(a) * (HUB_RADIUS - 2), 0.35, math.sin(a) * (HUB_RADIUS - 2)) * CFrame.Angles(0, -a, 0), nil, nil, 0.35)
@@ -378,13 +394,13 @@ local function buildGround(world: Instance)
 	for i = 0, 47 do
 		local a = math.rad(i * 7.5)
 		local cf = CFrame.new(math.cos(a) * 86, 0.06, math.sin(a) * 86) * CFrame.Angles(0, -a, 0)
-		part(g, { Name = "Walkway", Size = Vector3.new(8, 0.12, 11.4), CFrame = cf, Color = C.Steel500, Material = Enum.Material.Concrete, CastShadow = false })
+		part(g, { Name = "Walkway", Size = Vector3.new(8, 0.12, 11.4), CFrame = cf, Color = if i % 2 == 0 then Color3.fromRGB(84, 112, 172) else Color3.fromRGB(104, 100, 172), Material = Enum.Material.Marble, Reflectance = 0.1, CastShadow = false })
 		for _, side in { -1, 1 } do
 			part(g, { Name = "Hazard", Size = Vector3.new(0.3, 0.14, 11.4), CFrame = cf * CFrame.new(4.2 * side, 0.01, 0), Color = dim(C.Gold, 0.7), Material = Enum.Material.SmoothPlastic, CastShadow = false })
 		end
 	end
 	-- Walkway from the spawn to the centre display.
-	part(g, { Name = "Walkway", Size = Vector3.new(8, 0.12, 14), CFrame = CFrame.new(0, 0.46, 16), Color = C.Steel500, Material = Enum.Material.Concrete })
+	part(g, { Name = "Walkway", Size = Vector3.new(8, 0.12, 14), CFrame = CFrame.new(0, 0.46, 16), Color = C.Steel500, Material = Enum.Material.Marble, Reflectance = 0.1 })
 	for _, side in { -1, 1 } do
 		part(g, { Name = "Hazard", Size = Vector3.new(0.3, 0.14, 14), CFrame = CFrame.new(4.2 * side, 0.47, 16), Color = dim(C.Gold, 0.7), Material = Enum.Material.SmoothPlastic, CastShadow = false })
 	end
@@ -415,7 +431,7 @@ end
 local function crateStack(parent: Instance, base: CFrame, seed: number)
 	local m = model(parent, "CrateStack")
 	part(m, { Name = "Crate", Size = Vector3.new(3, 3, 3), CFrame = base * CFrame.new(-1.6, 1.5, 0) * CFrame.Angles(0, math.rad(8 * seed), 0), Color = C.Steel700, Material = Enum.Material.DiamondPlate })
-	part(m, { Name = "Crate", Size = Vector3.new(2.2, 2.2, 2.2), CFrame = base * CFrame.new(-1.4, 4.1, 0.2) * CFrame.Angles(0, math.rad(-20), 0), Color = C.Steel500, Material = Enum.Material.Metal })
+	part(m, { Name = "Crate", Size = Vector3.new(2.2, 2.2, 2.2), CFrame = base * CFrame.new(-1.4, 4.1, 0.2) * CFrame.Angles(0, math.rad(-20), 0), Color = dim(if seed % 4 == 0 then C.Cyan else C.Purple, 0.7), Material = Enum.Material.Metal })
 	for j, x in { 1.6, 3.4 } do
 		part(m, {
 			Name = "Barrel",
@@ -1076,7 +1092,7 @@ local function buildRing(parent: Instance, i: number)
 	local accent = if i % 2 == 0 then C.Blue else C.Red
 	local m = model(parent, "Ring" .. i)
 
-	part(m, { Name = "Platform", Size = Vector3.new(RING_HALF * 2, 3, RING_HALF * 2), CFrame = base * CFrame.new(0, 1.5, 0), Color = C.Steel700 })
+	part(m, { Name = "Platform", Size = Vector3.new(RING_HALF * 2, 3, RING_HALF * 2), CFrame = base * CFrame.new(0, 1.5, 0), Color = C.Steel700:Lerp(accent, 0.35) })
 	neon(m, Vector3.new(RING_HALF * 2 + 0.2, 0.15, RING_HALF * 2 + 0.2), base * CFrame.new(0, 0.5, 0), accent, nil, 0.4)
 	local canvasHalf = RING_HALF - 1
 	part(m, { Name = "Canvas", Size = Vector3.new(canvasHalf * 2, 0.3, canvasHalf * 2), CFrame = base * CFrame.new(0, 3.15, 0), Color = Color3.fromRGB(28, 34, 52), Material = Enum.Material.Fabric })
@@ -1171,11 +1187,11 @@ local function buildCrowd(parent: Instance, i: number)
 	local base = ringFrame(i)
 	-- Each step is its own object, so robots standing on the low step aren't counted as inside the high one.
 	local low = model(parent, "BleacherStep")
-	part(low, { Name = "Step1", Size = Vector3.new(30, 1.2, 4), CFrame = base * CFrame.new(0, 0.6, 24), Color = C.Steel700 })
+	part(low, { Name = "Step1", Size = Vector3.new(30, 1.2, 4), CFrame = base * CFrame.new(0, 0.6, 24), Color = C.Steel700:Lerp(SPECTATOR_COLOURS[i % 6 + 2], 0.4) })
 	neon(low, Vector3.new(30, 0.12, 0.2), base * CFrame.new(0, 0.9, 21.95), C.Purple, nil, 0.35)
 	low.WorldPivot = base * CFrame.new(0, 0, 24)
 	local high = model(parent, "BleacherStep")
-	part(high, { Name = "Step2", Size = Vector3.new(30, 2.6, 4), CFrame = base * CFrame.new(0, 1.3, 28), Color = C.Steel800 })
+	part(high, { Name = "Step2", Size = Vector3.new(30, 2.6, 4), CFrame = base * CFrame.new(0, 1.3, 28), Color = C.Steel800:Lerp(SPECTATOR_COLOURS[i % 6 + 2], 0.3) })
 	high.WorldPivot = base * CFrame.new(0, 0, 28)
 	-- Spectators face the ring (local -Z). Fixed positions, at least 7 studs apart: they never overlap.
 	local facing = CFrame.Angles(0, 0, 0)
@@ -1316,18 +1332,20 @@ end
 local function buildBackdrop(world: Instance)
 	local m = folder(world, "Backdrop")
 	local rng = Random.new(11)
+	-- Dark, but each in a color of its own.
+	local walls = { Color3.fromRGB(38, 52, 92), Color3.fromRGB(62, 42, 92), Color3.fromRGB(30, 66, 82), Color3.fromRGB(78, 42, 62) }
 	for i = 0, 13 do
 		local angle = i * (360 / 14) + 6
 		local w, h, d = rng:NextNumber(50, 75), rng:NextNumber(45, 95), rng:NextNumber(28, 40)
 		local pos = hubPoint(angle, FENCE_RADIUS + 30 + d / 2 + rng:NextNumber(0, 20), h / 2)
 		local cf = CFrame.lookAt(pos, Vector3.new(0, h / 2, 0))
-		part(m, { Name = "Factory", Size = Vector3.new(w, h, d), CFrame = cf, Color = if i % 2 == 0 then C.Steel800 else C.Steel900, Material = Enum.Material.Concrete, CastShadow = false })
+		part(m, { Name = "Factory", Size = Vector3.new(w, h, d), CFrame = cf, Color = walls[i % #walls + 1], Material = Enum.Material.Concrete, CastShadow = false })
 		part(m, { Name = "RoofUnit", Size = Vector3.new(w * 0.35, 5, d * 0.4), CFrame = cf * CFrame.new(-w * 0.2, h / 2 + 2.5, 0), Color = C.Steel700, CastShadow = false })
 		part(m, { Name = "Chimney", Shape = Enum.PartType.Cylinder, Size = Vector3.new(22, 5, 5), CFrame = cf * CFrame.new(w * 0.28, h / 2 + 11, d * 0.15) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel700, CastShadow = false })
 		neon(m, Vector3.new(1.2, 1.2, 1.2), cf * CFrame.new(w * 0.28, h / 2 + 22.6, d * 0.15), C.Red, false).Shape = Enum.PartType.Ball
 		local floors = math.floor((h - 8) / 14)
 		for fl = 1, floors do
-			local band = neon(m, Vector3.new(w * 0.8, 1.4, 0.3), cf * CFrame.new(0, -h / 2 + fl * 14, -d / 2 - 0.2), if (i + fl) % 3 == 0 then C.Blue else C.Warm, false)
+			local band = neon(m, Vector3.new(w * 0.8, 1.4, 0.3), cf * CFrame.new(0, -h / 2 + fl * 14, -d / 2 - 0.2), if (i + fl) % 3 == 0 then C.Blue elseif (i + fl) % 5 == 0 then C.Pink else C.Warm, false)
 			band.Transparency = 0.5
 		end
 	end
@@ -1846,6 +1864,7 @@ local function buildWinterDecor(lib: Instance)
 	end
 
 	-- Snow on top of things: a flat layer with rounded lumps along the edge, so it doesn't look like a slab.
+	-- Never on or beside a screen or a title sign: the lumps would stick through the picture.
 	local rng = Random.new(77)
 	local function cap(cf: CFrame, size: Vector3)
 		part(m, { Name = "SnowCap", Size = size, CFrame = cf, Color = C.Snow, Material = Enum.Material.Snow, CanCollide = false })
@@ -1862,13 +1881,7 @@ local function buildWinterDecor(lib: Instance)
 	for _, angle in angles do
 		mound(m, CFrame.new(hubPoint(angle, POST_RADIUS, 0.4) + Vector3.new(0, 14.25, 0)), Vector3.new(2.6, 0.9, 2.6), nil, "SnowCap")
 	end
-	cap(CFrame.new(0, 19.55, 0), Vector3.new(17.6, 0.3, 1.5)) -- the centre arch
-	for _, angle in { 18, 198 } do
-		cap(CFrame.lookAt(hubPoint(angle, 80, 26.6), Vector3.new(0, 26.6, 0)), Vector3.new(22.4, 0.35, 1.3))
-	end
 	for i = 1, RING_COUNT do
-		local base = ringFrame(i)
-		cap(base * CFrame.new(0, 44.7, 0), Vector3.new(12.2, 0.4, 12.2))
 		-- One tree between this ring and the next, near the fence. Sizes differ, so it reads as a wood edge.
 		pineTree(m, hubPoint(betweenRings(i), 130, 0), 0.56 + (i % 3) * 0.07)
 	end
@@ -2049,13 +2062,13 @@ function WorldBuilder.Build(options: Options?)
 	-- Base lighting (the weather presenter blends from here). Place-wide, so only when asked.
 	-- Lighting.Technology can't be set by scripts: set it to Future by hand in Studio (Lighting > Technology).
 	if opts.SetLighting then
-		Lighting.EnvironmentDiffuseScale = 0.35
-		Lighting.EnvironmentSpecularScale = 0.5
+		Lighting.EnvironmentDiffuseScale = 0.45
+		Lighting.EnvironmentSpecularScale = 0.9 -- what makes metal and polished stone shine
 		Lighting.GlobalShadows = true
 		Lighting.ClockTime = 17.2
 		-- A light touch of bloom: enough for a soft halo, never enough to wash out what is behind it.
 		local bloom = Lighting:FindFirstChildOfClass("BloomEffect") or Instance.new("BloomEffect")
-		bloom.Intensity = 0.25
+		bloom.Intensity = 0.3
 		bloom.Size = 18
 		bloom.Threshold = 2
 		bloom.Parent = Lighting

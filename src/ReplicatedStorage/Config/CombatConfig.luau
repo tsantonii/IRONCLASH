@@ -88,7 +88,7 @@ CombatConfig.Battle = table.freeze({
 	TickRate = 20, -- simulation steps per second (simulation only; nothing runs per frame on the server)
 	MaxDuration = table.freeze({ Standard = 30, Boss = 75 }),
 	FastSpeed = 2, -- how fast a fight plays with the 2x button on
-	IntroSeconds = 3, -- entrances before the first punch
+	IntroSeconds = 3.6, -- the versus screen and the entrances, before the first punch
 	OutroSeconds = 6.4, -- after the last punch: the knock-out, then about five seconds of victory cutscene
 	KoSeconds = 1.5, -- of the outro, how long the picture stays on the one who went down
 	SeriesGapSeconds = 3, -- between games of a best-of-three
@@ -515,6 +515,7 @@ CombatConfig.Presentation = table.freeze({
 	CameraDistance = 21,
 	CameraHeight = 6,
 	FieldOfView = 54,
+	AutoNextSeconds = 5, -- how long the victory card counts down before the next fight (when the player turned that on)
 	CameraMargin = 1.5, -- the camera stops this far in front of ropes, walls and stands
 	CameraMinDistance = 6, -- but never closer to the fighters than this
 	SlowMoSpeed = 0.3, -- playback speed during KO and big-hit slow motion
