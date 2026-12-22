@@ -176,6 +176,81 @@ return function(t)
 		r:Destroy()
 	end)
 
+	t.test("in a picture a robot stands in a WorldModel, and waits unseen for its body", function()
+		if not MeshRobots.Supported() then
+			return
+		end
+		local keep = MeshRobots.Keep
+		MeshRobots.Keep = 0
+		MeshRobots.Load("BlockBoss")
+		MeshRobots.Load("AlleyCat") -- pushes the others out
+		MeshRobots.Keep = keep
+		local view = Instance.new("ViewportFrame")
+		view.Parent = game:GetService("ReplicatedStorage")
+		local r = RobotRig.new({ Character = "PipeWrench" }, { Scale = 1, Parent = view, Direct = true, Wait = true })
+		expect.equal(r.Ready, false)
+		expect.truthy(r.Model.Parent:IsA("WorldModel"))
+		for _, part in r.Model:GetDescendants() do
+			expect.truthy(not part:IsA("BasePart") or part.Transparency == 1, part.Name .. " shows blocks")
+		end
+		local body = MeshRobots.Load("PipeWrench")
+		task.wait()
+		expect.equal(r.Ready, true)
+		expect.equal(meshes(r), #body.Pieces)
+		local fist = r.Model:FindFirstChild("ForearmR_armour") :: BasePart
+		local before = fist.Position
+		r:Play("Heavy", { Fade = 0 })
+		r:Step(0.2)
+		expect.truthy((fist.Position - before).Magnitude > 0.1, "it moves")
+		local second = RobotRig.new({ Character = "PipeWrench" }, { Scale = 1, Parent = view, Direct = true, Wait = true })
+		expect.equal(second.Ready, true)
+		expect.equal(second.Model.Parent, r.Model.Parent)
+		second:Destroy()
+		r:Destroy()
+		view:Destroy()
+	end)
+
+	t.test("a waiting robot shows its original look after all when there is no body to be had", function()
+		if not MeshRobots.Supported() then
+			return
+		end
+		local load = MeshRobots.Load
+		MeshRobots.Load = function()
+			task.wait()
+			return nil
+		end
+		local ok, err = pcall(function()
+			local r = RobotRig.new({ Character = "Prometheus" }, { Scale = 1, Parent = workspace, Direct = true, Wait = true })
+			expect.equal(r.Ready, false)
+			task.wait()
+			task.wait()
+			expect.equal(r.Ready, true)
+			expect.truthy(r:GetPart("Torso").Transparency < 1, "visible")
+			expect.truthy(r:GetPart("Torso"):IsDescendantOf(workspace))
+			local before = r:GetPart("ForearmR").Position
+			r:Play("Heavy", { Fade = 0 })
+			r:Step(0.2)
+			expect.truthy((r:GetPart("ForearmR").Position - before).Magnitude > 0.1, "it moves")
+			r:Destroy()
+		end)
+		MeshRobots.Load = load
+		expect.truthy(ok, tostring(err))
+	end)
+
+	t.test("bodies can be made ready ahead of time", function()
+		if not MeshRobots.Supported() then
+			return
+		end
+		MeshRobots.Preload({ "Magpie", "NoSuchRobot", "Ronin" })
+		local limit = os.clock() + 4
+		while not (MeshRobots.Get("Magpie") and MeshRobots.Get("Ronin")) and os.clock() < limit do
+			task.wait()
+		end
+		expect.truthy(MeshRobots.Get("Magpie") ~= nil and MeshRobots.Get("Ronin") ~= nil)
+		expect.equal(MeshRobots.Get("NoSuchRobot"), nil)
+		expect.truthy(MeshRobots.Load("Magpie") ~= nil)
+	end)
+
 	t.test("switched off, robots keep their original look", function()
 		MeshRobots.Enabled = false
 		local ok, r = pcall(rig, "BlockBoss")

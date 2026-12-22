@@ -14,6 +14,8 @@
 	Joints a pose leaves out are in STAND. "flow" passes through the key without stopping (spins, somersaults).
 
 	  Build(Data) -> { [id] = RobotRig animation }      Data = RobotAnimations
+	  Compile(Data, moves) -> the same for any list of moves; Mirror, With, Stand: what they are written with
+	  (Shared.Combat.CharacterAnimations)
 ]]
 
 local CosmeticAnimations = {}
@@ -444,7 +446,13 @@ local function frame(a: any): CFrame
 	return if typeof(a) == "CFrame" then a else CFrame.Angles(math.rad(a[1]), math.rad(a[2]), math.rad(a[3]))
 end
 
+CosmeticAnimations.Mirror, CosmeticAnimations.With, CosmeticAnimations.Stand = mirror, with, STAND
+
 function CosmeticAnimations.Build(data: any): { [string]: any }
+	return CosmeticAnimations.Compile(data, MOVES)
+end
+
+function CosmeticAnimations.Compile(data: any, moves: any): { [string]: any }
 	-- The lowest corner of the body in a pose, with the hips where they are when standing.
 	local function lowest(rot: { [string]: CFrame }): number
 		local world: { [string]: CFrame } = {}
@@ -467,7 +475,7 @@ function CosmeticAnimations.Build(data: any): { [string]: any }
 	local ground = lowest(still)
 
 	local anims = {}
-	for id, move in MOVES do
+	for id, move in moves do
 		local times, root, flow = {}, {}, {}
 		local tracks: { [string]: { CFrame } } = {}
 		for _, joint in JOINTS do

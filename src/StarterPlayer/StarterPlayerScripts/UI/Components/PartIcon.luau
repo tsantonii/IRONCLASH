@@ -35,6 +35,7 @@ local PartIcon = {}
 
 local BUILD_SECONDS = 0.003 -- time spent building pictures per frame
 local CHECK_EVERY = 0.1
+local FADE_SECONDS = 0.25 -- a robot whose body had to be fetched first fades in
 
 ----------------------------------------------------------------------
 -- Where body parts are when the robot stands still
@@ -225,11 +226,13 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 	local options = opts or {}
 	local frame = background(props, options.Color or P.ElectricBlue)
 	local view, camera = newViewport(frame)
+	local solid = if options.Dark then 0.25 else 0
 	if options.Dark then
 		view.ImageColor3 = Color3.new(0, 0, 0)
-		view.ImageTransparency = 0.25
 	end
+	view.ImageTransparency = solid
 	local rig: any = nil
+	local shown = 1 -- 0 (its body isn't here yet) .. 1
 	local angle = options.Angle or 0.5
 	local nextMove, move = 0.6, 0
 	local show: string? = options.Show
@@ -262,7 +265,9 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 		if rig then
 			rig:Destroy()
 		end
-		rig = RobotRig.new(next, { Scale = 1, Parent = view, Direct = true })
+		rig = RobotRig.new(next, { Scale = 1, Parent = view, Direct = true, Wait = true })
+		shown = if rig.Ready then 1 else 0
+		view.ImageTransparency = if rig.Ready then solid else 1
 		rig:SetBase(CFrame.Angles(0, angle, 0))
 		if show then
 			perform()
@@ -278,6 +283,10 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 			return
 		end
 		if onScreen(frame) then
+			if shown < 1 and rig.Ready then
+				shown = math.min(1, shown + dt / FADE_SECONDS)
+				view.ImageTransparency = 1 - (1 - solid) * shown
+			end
 			if show then
 				showFor -= dt
 				if showFor <= 0 then

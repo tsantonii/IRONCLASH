@@ -17,6 +17,8 @@
           "$ignoreUnknownInstances": true,
           "CombatNet": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/CombatNet.luau" },
           "VersusIntro": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/VersusIntro.luau" },
+          "CosmeticAnimations": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/CosmeticAnimations.luau" },
+          "CharacterAnimations": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/CharacterAnimations.luau" },
           "MeshRobots": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/MeshRobots" },
           "RobotRig": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/RobotRig.luau" }
         }
@@ -39,6 +41,11 @@
         "IRONCLASH": {
           "$className": "Folder",
           "$ignoreUnknownInstances": true,
+          "Combat": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "CombatClient": { "$path": "../../../src/StarterPlayer/StarterPlayerScripts/Combat/CombatClient.client.luau" }
+          },
           "UI": {
             "$className": "Folder",
             "$ignoreUnknownInstances": true,
@@ -62,6 +69,7 @@
           "Combat": {
             "$className": "Folder",
             "$ignoreUnknownInstances": true,
+            "Combat_CharacterAnimations_Test": { "$path": "../../../tests/Cases/Combat/Combat_CharacterAnimations_Test.luau" },
             "Combat_MeshRobots_Test": { "$path": "../../../tests/Cases/Combat/Combat_MeshRobots_Test.luau" }
           }
         }

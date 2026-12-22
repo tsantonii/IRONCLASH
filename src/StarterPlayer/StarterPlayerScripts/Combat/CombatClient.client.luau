@@ -12,6 +12,8 @@ local CombatPresenter = require(Combat:WaitForChild("CombatPresenter")) :: any
 local MatchPlayback = require(Combat:WaitForChild("MatchPlayback")) :: any
 local CoreClient = require(ReplicatedStorage.Shared:WaitForChild("CoreClient")) :: any
 
+local MeshRobots = require(Combat:WaitForChild("MeshRobots")) :: any
+local Opponents = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatOpponents")) :: any
 local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
 local ProgressionClient = require(ReplicatedStorage.Shared:WaitForChild("ProgressionClient")) :: any
 
@@ -283,6 +285,38 @@ local function stopWatching()
 		current = nil
 	end
 end
+
+-- Gets the robots of the campaign page the menu opens on ready before it is opened, a little at a time.
+local pageReady: any = nil
+local function preparePage(profile: any)
+	local done = if type(profile) == "table" and type(profile.Pve) == "table" then tonumber(profile.Pve.Cleared) or 0 else 0
+	local page: any = nil
+	for _, tier in Opponents.Tiers do
+		if page == nil or done + 1 >= tier.Levels[1] then
+			page = tier
+		end
+	end
+	if page == nil or page == pageReady then
+		return
+	end
+	pageReady = page
+	local ids = {}
+	for level = page.Levels[1], page.Levels[2] do
+		local opponent = Opponents.Get(level)
+		if opponent then
+			table.insert(ids, opponent.Character)
+		end
+	end
+	MeshRobots.Preload(ids)
+end
+task.spawn(function()
+	if not game:IsLoaded() then
+		game.Loaded:Wait()
+	end
+	task.wait(3) -- let the game settle first
+	preparePage(CombatNet.GetProfile())
+	CombatNet.On("Combat_ProfileChanged", preparePage)
+end)
 
 task.spawn(function()
 	while true do

@@ -55,7 +55,7 @@ local function portrait(root: Instance, side: any, turn: number): (ViewportFrame
 	local view = make("ViewportFrame", { Name = "Robot", BackgroundTransparency = 1, AnchorPoint = CENTER, Ambient = rgb(150, 150, 170), LightColor = rgb(255, 250, 240), LightDirection = Vector3.new(turn * 1.2, -1, 1.2), ZIndex = 4, Parent = root })
 	local camera = make("Camera", { FieldOfView = 34, Parent = view })
 	view.CurrentCamera = camera
-	local rig = RobotRig.new(side.Visual, { Scale = 1, Tint = side.Tint, Name = "Versus", Parent = view, Direct = true })
+	local rig = RobotRig.new(side.Visual, { Scale = 1, Tint = side.Tint, Name = "Versus", Parent = view, Direct = true, Wait = true })
 	rig:SetBase(CFrame.Angles(0, turn, 0))
 	rig:Step(0)
 	aim(camera, rig)

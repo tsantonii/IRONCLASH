@@ -16,6 +16,8 @@
 --     the world also shows its parts' effects (Shared.PartAura)
 --     Heavy = true: walks like a heavy machine (planted feet, servo moves) and calls rig.OnStep(position, strength)
 --     each time a foot lands
+--     Wait = true: a modelled campaign character stays unseen until its body has arrived (rig.Ready), instead of
+--     showing its block-built look first. For pictures; if there is no body to be had, that look appears after all.
 --   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
 --   rig:SetBase(cframe)            ground position, facing along LookVector
 --   rig:Play("Jab", { Speed = 1 })  one-shots return to Idle; KO, Defeat and cosmetic scenes hold their last pose
@@ -29,6 +31,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Data = require(script.Parent.RobotAnimations) :: any
+local CharacterAnimations = require(script.Parent.CharacterAnimations)
 local CosmeticAnimations = require(script.Parent.CosmeticAnimations)
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
 local Characters = require(script.Parent.Characters)
@@ -84,6 +87,18 @@ end
 ANIMS.Defeat.Hold, ANIMS.Defeat.FullBody = true, true
 for name, anim in CosmeticAnimations.Build(Data) do
 	ANIMS[name] = anim
+end
+for name, anim in CharacterAnimations.Build(Data) do
+	ANIMS[name] = anim
+end
+-- Each character's moves: the shared versions it was given, and over those its very own.
+local OWN: { [string]: { [string]: string } } = {}
+for id, character in Characters.List do
+	local moves = table.clone(character.Moves)
+	for move, name in CharacterAnimations.Moves[id] or {} do
+		moves[move] = name
+	end
+	OWN[id] = moves
 end
 
 -- Gear (Shared.Combat.RobotGear) in a character's colours.
@@ -179,10 +194,23 @@ function RobotRig.new(visual: any, options: any?)
 	local scale = (opts.Scale or P.RigScale) * (if character then character.Scale else 1)
 	local self = setmetatable({}, RobotRig)
 	self.Character = character
-	self._moves = if character then character.Moves else {}
+	self._moves = if character then OWN[character.Id] else {}
 	self._hover, self._orbit = 0, 0
 	self.Scale = scale
-	self._direct = opts.Direct == true -- inside a ViewportFrame: BulkMoveTo is for the workspace
+	self._direct = opts.Direct == true -- inside a ViewportFrame
+	local parent: Instance = opts.Parent or workspace
+	if self._direct then
+		-- Moving meshes straight inside a ViewportFrame costs about 5 ms a frame; in a WorldModel next to nothing.
+		if parent:IsA("ViewportFrame") then
+			local stage = parent:FindFirstChildOfClass("WorldModel")
+			if stage == nil then
+				stage = Instance.new("WorldModel")
+				stage.Parent = parent
+			end
+			parent = stage :: Instance
+		end
+		self._stage = if parent:IsA("WorldRoot") then parent else parent:FindFirstAncestorWhichIsA("WorldRoot")
+	end
 	self.Model = Instance.new("Model")
 	self.Model.Name = opts.Name or "CombatRobot"
 	local colors, glow = palette(visual, opts.Tint)
@@ -198,6 +226,8 @@ function RobotRig.new(visual: any, options: any?)
 	-- Until it has arrived, the robot shows its original look.
 	local wanted: string? = if character and opts.Tint == nil and MeshRobots.Has(visual.Character) then visual.Character else nil
 	local meshId: string? = if wanted and MeshRobots.Get(wanted) then wanted else nil
+	local hidden = wanted ~= nil and meshId == nil and opts.Wait == true
+	self.Ready = not hidden
 	if wanted == nil and type(visual) == "table" and opts.Tint == nil then
 		for category in colors do
 			local look = visual[category]
@@ -211,7 +241,7 @@ function RobotRig.new(visual: any, options: any?)
 		local own = modelled[spec.Category] ~= nil
 		local size = if own then v3(spec.Size, scale) * SLIM else v3(spec.Size, scale)
 		local part = newPart(spec.Name, size, if own then P.Colors.DarkMetal else colors[spec.Category], if own then Enum.Material.Metal else Enum.Material.DiamondPlate, self.Model)
-		if meshId then
+		if meshId or hidden then
 			part.Transparency = 1
 			part.CastShadow = false
 		end
@@ -221,7 +251,7 @@ function RobotRig.new(visual: any, options: any?)
 	end
 	self._decor = {}
 	for _, spec in Data.Decor do
-		if meshId or modelled[spec.Category] then
+		if meshId or hidden or modelled[spec.Category] then
 			continue
 		end
 		local color = if spec.Glow then glow else colors[spec.Category]
@@ -250,7 +280,7 @@ function RobotRig.new(visual: any, options: any?)
 			end
 		end
 	end
-	if character and meshId == nil then
+	if character and meshId == nil and not hidden then
 		for _, name in character.Gear do
 			for _, piece in RobotGear.pieces(name) do
 				local color, material, transparency = gearPaint(character, piece.Role)
@@ -293,7 +323,7 @@ function RobotRig.new(visual: any, options: any?)
 	if meshId then
 		self:_wear(meshId)
 	elseif wanted then
-		self:_await(wanted)
+		self:_await(wanted, if hidden then function() return RobotRig.new(visual, { Scale = opts.Scale, Direct = true, Parent = Instance.new("Folder") }) end else nil)
 	end
 	self._cframes = table.create(#self._parts)
 	self._world = {}
@@ -312,19 +342,25 @@ function RobotRig.new(visual: any, options: any?)
 	self._heavy = if opts.Heavy then { Phase = 0, Side = 1, Impact = 0, Look = 0, Want = 0, Wait = 1 } else nil
 	self.OnStep = nil :: ((Vector3, number) -> ())?
 	self:Play("Idle", { Fade = 0 })
-	self.Model.Parent = opts.Parent or workspace
+	self.Model.Parent = parent
 	self:Step(0)
 	return self
 end
 
 -- Swaps the original look for the modelled body as soon as that has arrived.
-function RobotRig:_await(id: string)
+-- `plain` makes this robot in its original look, for one that was waiting unseen when no body can be had.
+function RobotRig:_await(id: string, plain: (() -> any)?)
 	local original = table.clone(self._decor)
 	task.spawn(function()
 		local body = MeshRobots.Load(id, function()
 			return not self._destroyed and self.Model.Parent ~= nil
 		end)
-		if body == nil or self._destroyed then
+		if self._destroyed then
+			return
+		elseif body == nil then
+			if plain and self.Model.Parent then
+				self:_become(plain())
+			end
 			return
 		end
 		local gone = {}
@@ -350,7 +386,25 @@ function RobotRig:_await(id: string)
 		end
 		self:_wear(id)
 		self:_draw()
+		self.Ready = true
 	end)
+end
+
+-- Takes over the parts of another, freshly made rig of the same robot.
+function RobotRig:_become(other: any)
+	for _, part in self._parts do
+		part:Destroy()
+	end
+	for _, field in { "_joints", "_byName", "_parts", "_glow", "_ownGlow", "_decor", "_cframes", "_boots", "GlowColor", "ViewScale" } do
+		self[field] = other[field]
+	end
+	for _, part in self._parts do
+		part.Parent = self.Model
+	end
+	self.Model.PrimaryPart = self._byName.Torso.Part
+	other:Destroy()
+	self:_draw()
+	self.Ready = true
 end
 
 -- Puts on a modelled body that is loaded.
@@ -692,7 +746,10 @@ function RobotRig:_draw()
 		i += 1
 		cframes[i] = world[d.Parent] * (if d.Orbit then d.Centre * turn * d.Orbit else d.Local or CFrame.new(d.Offset))
 	end
-	if self._direct then
+	if self._stage then
+		self._stage:BulkMoveTo(self._parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+		return
+	elseif self._direct then
 		for n, part in self._parts do
 			part.CFrame = cframes[n]
 		end

@@ -16,6 +16,7 @@
 	  MeshRobots.Has(id)                  is there a body for this character?
 	  MeshRobots.Load(id, wanted?) -> body?   yields until built; wanted() false = no longer needed, may be skipped
 	  MeshRobots.Get(id) -> body?         only when already loaded
+	  MeshRobots.Preload({ id })          gets bodies ready in the background, after anything that is waited for
 	  MeshRobots.Hold(id, part)           this body is in use until `part` is destroyed
 	  MeshRobots.Decode(data, at)         one chunk's numbers (pure, for tests)
 ]]
@@ -31,7 +32,7 @@ export type Body = { Joints: { [string]: Vector3 }, Glow: Color3, Pieces: { Piec
 
 local MeshRobots = {
 	Enabled = true,
-	Keep = 3, -- unused bodies kept ready; the longest unused goes first
+	Keep = 6, -- unused bodies kept ready (a campaign page has five); the longest unused goes first
 }
 
 local SMOOTH, METAL = Enum.Material.SmoothPlastic, Enum.Material.Metal
@@ -57,6 +58,8 @@ local waiting: { [string]: { { Thread: thread, Wanted: (() -> boolean)? } } } = 
 local queue: { string } = {} -- newest last, and first served
 local working = false
 local failed: { [string]: boolean } = {}
+local ahead: { [string]: boolean } = {} -- only being made ready: nobody is looking at a gap yet
+local building: string? = nil
 
 function MeshRobots.Has(id: any): boolean
 	return MeshRobots.Enabled and supported ~= false and type(id) == "string" and not failed[id] and Index[id] ~= nil
@@ -101,10 +104,10 @@ function MeshRobots.Decode(data: buffer, at: number)
 end
 
 -- Building is spread over frames: after this much work it waits for the next one.
-local SLICE = 0.004
+local SLICE, SLICE_AHEAD = 0.0025, 0.001
 local sliceStart = 0
 local function breathe()
-	if os.clock() - sliceStart > SLICE then
+	if os.clock() - sliceStart > (if building and ahead[building] then SLICE_AHEAD else SLICE) then
 		task.wait()
 		sliceStart = os.clock()
 	end
@@ -130,7 +133,7 @@ local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: 
 		local id = mesh:AddTriangle(v[f[1]], v[f[second]], v[f[third]])
 		mesh:SetFaceNormals(id, { n[f[4]], n[f[3 + second]], n[f[3 + third]] })
 		mesh:SetFaceColors(id, { c[f[7]], c[f[6 + second]], c[f[6 + third]] })
-		if i % 100 == 0 then
+		if i % 40 == 0 then
 			breathe()
 		end
 	end
@@ -212,6 +215,7 @@ local function build(id: string): Body
 			local glows = typeof(look) == "Color3"
 			local finish = if glows then nil else FINISHES[look]
 			local part, mesh = buildPart(data, source.Chunks, m)
+			breathe()
 			table.insert(pieces, { Joint = m.Joint, Group = m.Group, Centre = m.Centre, Size = m.Size, Part = part, Mesh = mesh })
 			part.Name = m.Joint .. "_" .. m.Group
 			part.Size = m.Size
@@ -282,10 +286,11 @@ local function work()
 	working = true
 	while #queue > 0 do
 		local id = table.remove(queue) :: string
-		local wanted = false
+		local wanted = ahead[id] == true
 		for _, w in waiting[id] do
 			wanted = wanted or w.Wanted == nil or w.Wanted()
 		end
+		building = id
 		if wanted and MeshRobots.Supported() then
 			tidy(MeshRobots.Keep)
 			local ok, result = pcall(build, id)
@@ -304,6 +309,8 @@ local function work()
 				end)
 			end
 		end
+		building = nil
+		ahead[id] = nil
 		local list = waiting[id]
 		waiting[id] = nil :: any
 		for _, w in list do
@@ -317,6 +324,7 @@ function MeshRobots.Load(id: string, wanted: (() -> boolean)?): Body?
 	if bodies[id] or not MeshRobots.Has(id) then
 		return MeshRobots.Get(id)
 	end
+	ahead[id] = nil
 	local entry = { Thread = coroutine.running(), Wanted = wanted }
 	if waiting[id] then
 		table.insert(waiting[id], entry)
@@ -333,6 +341,20 @@ function MeshRobots.Load(id: string, wanted: (() -> boolean)?): Body?
 		working = true
 	end
 	return coroutine.yield()
+end
+
+function MeshRobots.Preload(ids: { string })
+	for _, id in ids do
+		if bodies[id] == nil and waiting[id] == nil and MeshRobots.Has(id) then
+			waiting[id] = {}
+			ahead[id] = true
+			table.insert(queue, 1, id)
+		end
+	end
+	if #queue > 0 and not working then
+		working = true
+		task.defer(work)
+	end
 end
 
 return MeshRobots
