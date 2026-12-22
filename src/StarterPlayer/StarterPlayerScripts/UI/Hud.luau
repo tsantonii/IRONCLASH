@@ -7,7 +7,8 @@
 	  - currency pills (top left)
 	  - world status chips: weather, global events, season, with live countdowns (top centre)
 	  - the WELD button (bottom centre): welds at your station, or shows the way to it
-	  - how many friends are here and the luck they give (Config.FriendLuck)
+	  - daily, weekly and event missions under the currencies (UI/MissionPanel)
+	  - how many friends are here and the luck and currency they give (Config.FriendLuck)
 	  - navigation: five big buttons (right column on desktop/gamepad, bottom row on touch), every
 	    screen one tap away; Settings is the small gear at the top right
 	  - a gift chip when the daily gift is ready (opens the Daily screen)
@@ -22,6 +23,7 @@ local GameData = require(script.Parent.Lib.GameData)
 local WorldState = require(script.Parent.Lib.WorldState)
 local Station = require(script.Parent.Lib.Station)
 local ScreenManager = require(script.Parent.Screens.ScreenManager)
+local MissionPanel = require(script.Parent.MissionPanel)
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
 
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
@@ -181,8 +183,10 @@ local function refreshStatus(snapshot: WorldState.Snapshot)
 	end
 	local friends = (Players.LocalPlayer :: Player):GetAttribute("FriendsHere")
 	if type(friends) == "number" and friends > 0 then
-		local bonus = math.min(friends, FriendLuck.MaxFriends) * FriendLuck.PerFriend
-		chip(string.format("👥 %d friend%s: +%g luck", friends, if friends == 1 then "" else "s", bonus), P.SuccessGreen, 55, nil, "Craft")
+		local counted = math.min(friends, FriendLuck.MaxFriends)
+		chip(string.format("👥 %d friend%s: +%d%% luck, +%d%% Scrap and Credits", friends, if friends == 1 then "" else "s", math.floor(counted * FriendLuck.PerFriend * 100 + 0.5), math.floor(counted * FriendLuck.CurrencyPerFriend * 100 + 0.5)), P.SuccessGreen, 55, nil, "Craft")
+	else
+		chip(string.format("👥 +%d%% luck and currency per friend here", math.floor(FriendLuck.PerFriend * 100 + 0.5)), P.Steel400, 55, nil, "Craft")
 	end
 	local luck = snapshot.Modifiers.Luck
 	local luckText = luck and WorldState.FormatKind("Luck", luck)
@@ -350,6 +354,7 @@ function Hud.Init()
 	Ui.list(statusRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center)
 	buildForge()
 	buildNav()
+	MissionPanel.Init(gui, UDim2.fromOffset(16, 150))
 	-- Settings: a small gear in the top right, out of the way of the main buttons.
 	local gear = Ui.button({ Name = "Settings", Text = "⚙", TextSize = 22, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 12), Size = UDim2.fromOffset(44, 44), Parent = gui }, "Ghost")
 	gear.Activated:Connect(function()

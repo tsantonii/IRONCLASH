@@ -24,6 +24,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local GameData = require(script.Parent.Parent.Lib.GameData)
+local PartIcon = require(script.Parent.Parent.Components.PartIcon)
+local BossDrops = require(ReplicatedStorage.Config.BossDrops) :: any
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -68,6 +71,7 @@ local ERRORS: { [string]: string } = {
 	FilterFailed = "That name couldn't be checked. Try another.",
 	NameCooldown = "You can rename once a minute.",
 	InvalidStyle = "That style isn't available.",
+	StyleLocked = "Roll for that style in Craft first.",
 	InvalidAbilities = "Pick at most two different abilities.",
 	AbilityLocked = "You haven't unlocked that ability yet.",
 	InvalidRobot = "That robot doesn't exist.",
@@ -244,9 +248,11 @@ local function renderRobotCard()
 		table.insert(abilities, abilityName(id))
 	end
 	local power = profile.ActivePower
-	local left = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -180, 1, 0), LayoutOrder = 1, Parent = robotCard })
+	local picture = PartIcon.robot({ Name = "Picture", Size = UDim2.fromOffset(72, 72), Parent = robotCard }, GameData.GetActiveVisual(), { Angle = 0.4, Turn = false })
+	picture.LayoutOrder = 0
+	local left = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -262, 1, 0), LayoutOrder = 1, Parent = robotCard })
 	Ui.list(left, Enum.FillDirection.Vertical, 2)
-	Ui.label({ Text = "🤖  " .. robot.Name, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, LayoutOrder = 1, Parent = left })
+	Ui.label({ Text = robot.Name, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, LayoutOrder = 1, Parent = left })
 	Ui.label({
 		Text = string.format(
 			"%s  ·  %s",
@@ -309,6 +315,12 @@ local function renderCampaign()
 					stroke.Color = tier.Color
 				end
 				Ui.padding(c, 8)
+				local drop = BossDrops.part(level)
+				if drop then
+					-- What only this boss drops.
+					local picture = PartIcon.part({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 2, 0, -2), Size = UDim2.fromOffset(46, 46), ZIndex = 2, Parent = c }, { DefinitionId = drop, Rarity = "Legendary", Seed = level }, { Locked = locked })
+					Ui.stroke(picture, P.Gold, 1.5)
+				end
 				Ui.label({
 					Text = string.format("LV %d%s", level, if opp.Boss then "  ·  BOSS" else ""),
 					Font = Theme.Fonts.Heading,
@@ -556,12 +568,22 @@ local function renderSetup()
 	heading("FIGHTING STYLE", 20)
 	local styles = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 21, Parent = page })
 	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(150, 40), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = styles })
-	local order = { "Aggressor", "Heavyweight", "Technical", "Defensive", "Berserker" }
-	for i, id in order do
+	local unlocked = profile.UnlockedStyles or {}
+	for i, id in Config.StyleOrder do
 		local s = Config.Styles[id]
 		if s then
+			local locked = s.Rarity ~= nil and not unlocked[id]
 			local b = Ui.button({ Text = s.DisplayName, LayoutOrder = i, Parent = styles }, if robot.Style == id then "Accent" else "Ghost")
+			if locked then
+				b.TextTransparency = 0.55
+			elseif s.Rarity then
+				b.TextColor3 = if robot.Style == id then P.White else Theme.GetRarity(s.Rarity).Color
+			end
 			b.Activated:Connect(function()
+				if locked then
+					setStatus(s.DisplayName .. " (" .. s.Rarity .. ") is locked. Roll for it in Craft, Styles.", P.NeonOrange)
+					return
+				end
 				request("Changing style...", function()
 					return Net.SetStyle(index, id)
 				end, function()

@@ -34,6 +34,7 @@ local RemoteGuard = require(Core:WaitForChild("RemoteGuard")) :: any
 
 local DailyRewardService = require(script.Parent.DailyRewardService)
 local DailyRewardsConfig = require(ReplicatedStorage.Config.DailyRewards)
+local FriendLuckConfig = require(ReplicatedStorage.Config.FriendLuck)
 local EconomyLog = require(script.Parent.EconomyLog)
 local EconomyValidator = require(script.Parent.EconomyValidator)
 local ProgressionRoot = require(script.Parent.ProgressionRoot)
@@ -241,6 +242,11 @@ local economy = ProgressionRoot.build({
 	newId = function()
 		return HttpService:GenerateGUID(false)
 	end,
+	-- FriendsHere is set by Services/FriendLuck on the server, so a client can't change what counts here.
+	friendBonus = function(player)
+		local here = player:GetAttribute("FriendsHere")
+		return if type(here) == "number" then math.min(here, FriendLuckConfig.MaxFriends) * FriendLuckConfig.CurrencyPerFriend else 0
+	end,
 })
 
 local log = EconomyLog.new(function(player, isSource, currency, amount, balance, transactionType, sku)
@@ -392,6 +398,12 @@ bind("Progression_GetSeason", function(player)
 end)
 bind("Progression_BuySeasonItem", function(player, itemId)
 	return reply(economy.Seasons:Buy(player, itemId))
+end)
+bind("Progression_GetMissions", function(player)
+	return reply(economy.Missions:GetState(player), "not_loaded")
+end)
+bind("Progression_ClaimMission", function(player, groupId, missionId)
+	return reply(economy.Missions:Claim(player, groupId, missionId))
 end)
 bind("Progression_GetLeaderboard", function(_player, boardId)
 	return reply(economy.Boards:Get(boardId), "bad_board")

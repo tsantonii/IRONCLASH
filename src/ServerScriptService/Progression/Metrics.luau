@@ -72,6 +72,9 @@ local LIST: { [string]: (area: (string) -> any) -> number } = {
 		local c = area("Progression").Counters or {}
 		return num(c.PveWins) + num(c.PvpWins)
 	end,
+	BossWins = function(area)
+		return num((area("Progression").Counters or {}).BossWins)
+	end,
 	PvpWins = function(area)
 		return num((area("Progression").Counters or {}).PvpWins)
 	end,

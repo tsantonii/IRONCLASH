@@ -18,6 +18,7 @@ local Currencies = require(Config.Currencies) :: any
 local InventoryConfig = require(Config.Inventory) :: any
 local Rarities = require(Config.Rarities) :: any
 local CombatConfig = require(Config.CombatConfig) :: any
+local Components = require(Config.Components) :: any
 local Metrics = require(script.Parent.Metrics)
 local Rewards = require(script.Parent.Rewards)
 
@@ -106,6 +107,51 @@ function EconomyValidator.check(c: any): { string }
 	end
 	if not whole(battle.Pvp.MaxPerDay, 0, 10000) or not whole(battle.Pvp.MaxPerOpponentPerDay, 0, 10000) then
 		fail("BattleRewards.Pvp: needs daily limits")
+	end
+
+	---------------------------------------------------------------- Boss drops
+	for level = 1, 100 do
+		local id = c.BossDrops.part(level)
+		if id then
+			local def = Components.Definitions[id]
+			for rarity, weight in c.BossDrops.weights(level) do
+				if not Rarities.canHave(def, rarity) or not between(weight, 1e-6, 1000) then
+					fail(`BossDrops: {id} can't drop at {rarity}`)
+				end
+			end
+		end
+	end
+	if not between(c.BossDrops.Chance, 0, c.BossDrops.MaxChance) or not between(c.BossDrops.MaxChance, 0, 1) then
+		fail("BossDrops: needs 0 <= Chance <= MaxChance <= 1")
+	end
+
+	---------------------------------------------------------------- Missions
+	local function missions(list: any, where: string)
+		local ids = {}
+		for _, m in list do
+			local at = `Missions.{where}.{tostring(m.Id)}`
+			if type(m.Id) ~= "string" or ids[m.Id] then
+				fail(at .. ": ids must be unique strings")
+			else
+				ids[m.Id] = true
+			end
+			if not Metrics.isValid(m.Metric) or not whole(m.Goal, 1, 1e9) then
+				fail(at .. ": bad Metric or Goal")
+			end
+			rewards(m.Rewards, at)
+		end
+	end
+	for kind, pools in { Daily = c.Missions.Daily, Weekly = c.Missions.Weekly } do
+		for _, difficulty in c.Missions.Difficulties do
+			if #(pools[difficulty] or {}) == 0 then
+				fail(`Missions.{kind}: no {difficulty} missions`)
+			else
+				missions(pools[difficulty], kind .. "." .. difficulty)
+			end
+		end
+	end
+	for _, season in c.Seasons and c.Seasons.List or {} do
+		missions(c.Missions.event(season.Id), season.Id)
 	end
 
 	---------------------------------------------------------------- Milestones

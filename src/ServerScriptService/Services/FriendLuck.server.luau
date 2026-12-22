@@ -2,8 +2,9 @@
 	FriendLuck
 	Owner: Person 3 (World, UI and Events)
 
-	Connects Core.FriendBonus to the real players: more friends in the server = more luck.
-	The player attribute FriendsHere (a number) lets the HUD show it.
+	Connects Core.FriendBonus to the real players: more friends in the server = more luck, more Scrap from
+	welding and more Credits from fights (Progression reads the FriendsHere attribute, which only the server sets).
+	The same attribute lets the HUD show it.
 ]]
 
 local Players = game:GetService("Players")
@@ -21,7 +22,7 @@ local bonus = FriendBonus.new({
 })
 
 ModifierService.RegisterSource("Friends", function(player, kind)
-	return if kind == "Luck" then bonus:Luck(player) else 0
+	return if kind == "Luck" then bonus:Luck(player) elseif kind == "ClickScrap" then bonus:Currency(player) else 0
 end)
 
 Players.PlayerAdded:Connect(function(player)

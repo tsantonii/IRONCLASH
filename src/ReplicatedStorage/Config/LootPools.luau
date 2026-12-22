@@ -25,8 +25,6 @@
 
 local Components = require(script.Parent.Components) :: any
 
-local Components = require(script.Parent.Components) :: any
-
 local function with(list: { any }, line: string, weight: number): { any }
 	local result = table.clone(list)
 	for _, category in Components.Categories do

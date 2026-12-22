@@ -151,7 +151,7 @@ function RingFights.Init()
 				end
 			end
 			if crew.Stage then
-				crew.Stage:Step(dt)
+				crew.Stage:Step(dt * (if crew.BattleId then BattleFeed.GetSpeed(crew.BattleId) else 1))
 			end
 			local frame = crew.Frame
 			local near = frame ~= nil and (frame.Position - eye).Magnitude < STAGE_DISTANCE

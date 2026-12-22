@@ -81,6 +81,23 @@ function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 		local battle, err = battles:StartTutorial(player)
 		return reply(battle and battle.Id, err)
 	end)
+	bind("Combat_SetSpeed", function(player, fast)
+		return reply(battles:SetSpeed(player, fast))
+	end)
+	bind("Combat_GetStyles", function(player)
+		if services.Styles == nil then
+			return reply(nil, "Unavailable")
+		end
+		return reply(services.Styles:GetState(player), "NotLoaded")
+	end)
+	bind("Combat_RollStyle", function(player)
+		if services.Styles == nil then
+			return reply(nil, "Unavailable")
+		end
+		local result, err = services.Styles:Roll(player)
+		if result then pushProfile(player) end
+		return reply(result, err)
+	end)
 	bind("Combat_GetFeed", function(_player)
 		return reply(battles:GetFeed())
 	end)

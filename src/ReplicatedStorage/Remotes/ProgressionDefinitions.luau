@@ -43,6 +43,11 @@ return {
 	-- (itemId) -> { Id, Bought, Granted }
 	Progression_BuySeasonItem = act({ ID }),
 
+	-- () -> daily, weekly and event missions with progress (MissionService:GetState)
+	Progression_GetMissions = get(),
+	-- (groupId, missionId) -> { Group, Id, Granted }
+	Progression_ClaimMission = act({ { Type = "enum", Values = { "Daily", "Weekly", "Event" } }, ID }),
+
 	-- (boardId: a Config.Leaderboards board or "Global") -> entries
 	Progression_GetLeaderboard = get({ ID }),
 

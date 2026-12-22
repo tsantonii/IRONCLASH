@@ -69,6 +69,12 @@ function RobotService.Normalize(saved: any): any
 			area.Pvp[key] = default
 		end
 	end
+	-- Rolled fighting styles (StyleService): { Unlocked = { [id] = true }, SinceNew = repeats in a row }.
+	area.Styles = if type(area.Styles) == "table" then table.clone(area.Styles) else {}
+	area.Styles.Unlocked = if type(area.Styles.Unlocked) == "table" then table.clone(area.Styles.Unlocked) else {}
+	if type(area.Styles.SinceNew) ~= "number" then
+		area.Styles.SinceNew = 0
+	end
 	for key, robot in area.Robots do
 		local r = if type(robot) == "table" then table.clone(robot) else {}
 		if type(r.Name) ~= "string" then
@@ -89,6 +95,12 @@ function RobotService.Normalize(saved: any): any
 		area.Robots[key] = r
 	end
 	return area
+end
+
+-- Styles without a Rarity belong to everyone; the others must have been rolled.
+function RobotService.OwnsStyle(area: any, style: string): boolean
+	local config = CombatConfig.Styles[style]
+	return config ~= nil and (config.Rarity == nil or area.Styles.Unlocked[style] == true)
 end
 
 local function key(index: number): string
@@ -207,6 +219,9 @@ function RobotService:SetStyle(player: any, index: any, style: any): (boolean?, 
 		return nil, "InvalidStyle"
 	end
 	return self:_update(player, function(area)
+		if not RobotService.OwnsStyle(area, style) then
+			return "StyleLocked"
+		end
 		self:_robotFor(area, index).Style = style
 		return nil
 	end)
@@ -375,6 +390,7 @@ function RobotService:GetProfile(player: any): any?
 		ActivePower = if fighter then fighter.PowerRating else nil,
 		Pve = area.Pve,
 		Pvp = area.Pvp,
+		UnlockedStyles = area.Styles.Unlocked,
 	}
 end
 

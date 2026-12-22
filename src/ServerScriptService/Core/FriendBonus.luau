@@ -11,6 +11,7 @@
 	  bonus:Remove(player)
 	  bonus:Count(player) -> number
 	  bonus:Luck(player) -> number     additive luck, capped
+	  bonus:Currency(player) -> number     extra Scrap and Credits as a share, capped
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -73,6 +74,11 @@ end
 
 function FriendBonus.Luck(self: any, player: any): number
 	return math.min(self:Count(player), Config.MaxFriends) * Config.PerFriend
+end
+
+-- Extra Scrap and Credits as a share: 0.1 = +10%.
+function FriendBonus.Currency(self: any, player: any): number
+	return math.min(self:Count(player), Config.MaxFriends) * Config.CurrencyPerFriend
 end
 
 return FriendBonus

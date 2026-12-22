@@ -134,6 +134,11 @@ end
 task.spawn(CombatNet.On, "Combat_BattleStarted", play)
 task.spawn(CombatNet.On, "Combat_BattleFinished", finished)
 task.spawn(CombatNet.On, "Combat_ChallengeReceived", challengePrompt)
+task.spawn(CombatNet.On, "Combat_BattleSpeed", function(info)
+	if type(info) == "table" and current and current.Packet.BattleId == info.BattleId then
+		current:SetBattleSpeed(info)
+	end
+end)
 
 -- The battle feed for TVs and billboards (Shared.Combat.BattleFeed): always running, so any screen can read it.
 local BattleFeed = require(Combat:WaitForChild("BattleFeed")) :: any

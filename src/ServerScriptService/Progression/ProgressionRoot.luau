@@ -8,7 +8,7 @@
 
 	  ProgressionRoot.configs() -> the shipped configs (for build and EconomyValidator)
 	  ProgressionRoot.build(env) -> root
-	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Store
+	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Store, .Missions
 	    root:PlayerLoaded(player)            data is ready
 	    root:PlayerReleasing(player)         leaving, before Core's final save; never yields
 	    root:Forget(player)                  gone
@@ -38,6 +38,7 @@ local LeaderboardService = require(script.Parent.LeaderboardService)
 local TournamentService = require(script.Parent.TournamentService)
 local TradeService = require(script.Parent.TradeService)
 local StoreService = require(script.Parent.StoreService)
+local MissionService = require(script.Parent.MissionService)
 
 export type Env = {
 	core: any,
@@ -56,6 +57,7 @@ export type Env = {
 	saveNow: ((player: any) -> boolean)?,
 	commitTogether: ((a: any, b: any, apply: () -> (boolean, string?)) -> (boolean, string?))?,
 	newId: () -> string,
+	friendBonus: ((player: any) -> number)?,
 }
 
 local Root = {}
@@ -136,6 +138,10 @@ function Root.build(env: Env)
 	self.Battles = BattleRewardService.new({
 		core = core,
 		config = configs.BattleRewards,
+		bossDrops = configs.BossDrops,
+		friendBonus = env.friendBonus or function()
+			return 0
+		end,
 		upgradeLevel = upgradeLevel,
 		passCreditBonus = function(player)
 			return self.Store:CreditBonus(player)
@@ -146,6 +152,7 @@ function Root.build(env: Env)
 		end,
 		notify = notify,
 	})
+	self.Missions = MissionService.new({ core = core, config = configs.Missions, season = env.season, notify = notify })
 	self.Tournaments = TournamentService.new({
 		core = core,
 		config = configs.Tournaments,
@@ -177,6 +184,8 @@ function Root.configs(): any
 		Upgrades = require(Config.Upgrades),
 		MachineProgression = require(Config.MachineProgression),
 		BattleRewards = require(Config.BattleRewards),
+		BossDrops = require(Config.BossDrops),
+		Missions = require(Config.Missions),
 		Milestones = require(Config.Milestones),
 		Leaderboards = require(Config.Leaderboards),
 		Tournaments = require(Config.Tournaments),
@@ -211,7 +220,7 @@ end
 
 function Root.Forget(self: any, player: any)
 	self._dirty[player] = nil
-	for _, service in { self.Upgrades, self.Machines, self.Milestones, self.Battles, self.Boards, self.Store } :: { any } do
+	for _, service in { self.Upgrades, self.Machines, self.Milestones, self.Battles, self.Boards, self.Store, self.Missions } :: { any } do
 		service:Forget(player)
 	end
 end
@@ -272,6 +281,7 @@ function Root.Tick(self: any)
 	for player in dirty do
 		run("milestones", self.Milestones.Check, self.Milestones, player)
 		run("quests", self.Seasons.Check, self.Seasons, player)
+		run("missions", self.Missions.Check, self.Missions, player)
 		run("boards", self.Boards.SubmitAllTime, self.Boards, player)
 	end
 end
