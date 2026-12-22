@@ -3,51 +3,70 @@
 	MeshRobots
 	Owner: Person 2 (Combat). Client-only visuals.
 
-	Modelled bodies for campaign characters (prototype: Practice Dummy, Neon Viper, Block Boss). Each child module is
-	one robot, written by tools/blender/robots/build.py: a few meshes per joint of the ordinary combat rig, so every
-	animation, move and effect works unchanged. RobotRig asks for a body by character id and falls back to the
-	block-built robot when there is none, or when this game can't make meshes.
+	Modelled bodies for the campaign characters (Index lists them), made by tools/blender/robots/build.py: a few meshes
+	per joint of the ordinary combat rig, so every animation, move and effect works unchanged. RobotRig asks for a body
+	by character id; the block-built robot shows until it arrives, and stays when there is none or when this game can't
+	make meshes.
 
-	Meshes are built once per client from packed data (EditableMesh) and then cloned. A published game needs
-	"Allow Mesh / Image APIs" switched on in Game Settings; without it Ready() stays false and nothing changes.
+	Bodies live on the server (ServerScriptService.Combat.BodyLibrary). A client fetches one when it first shows that
+	robot, builds its meshes (EditableMesh) a little per frame, and keeps the last few that nobody is wearing.
+	A published game needs "Allow Mesh / Image APIs" switched on in its settings; without it nothing changes.
 
 	  MeshRobots.Enabled = false          every robot back to its original look
 	  MeshRobots.Has(id)                  is there a body for this character?
-	  MeshRobots.Load(id) -> body?        yields the first time; { Joints, Glow, Glow2, Pieces }
+	  MeshRobots.Load(id, wanted?) -> body?   yields until built; wanted() false = no longer needed, may be skipped
 	  MeshRobots.Get(id) -> body?         only when already loaded
-	  MeshRobots.Decode(data, at)         one mesh's numbers (pure, for tests)
+	  MeshRobots.Hold(id, part)           this body is in use until `part` is destroyed
+	  MeshRobots.Decode(data, at)         one chunk's numbers (pure, for tests)
 ]]
 
 local AssetService = game:GetService("AssetService")
 local EncodingService = game:GetService("EncodingService")
 local RunService = game:GetService("RunService")
 
-export type Piece = { Joint: string, Group: string, Centre: Vector3, Size: Vector3, Part: MeshPart }
-export type Body = { Joints: { [string]: Vector3 }, Glow: Color3, Glow2: Color3?, Pieces: { Piece }, Triangles: number }
+local Index = require(script.Index)
 
-local MeshRobots = { Enabled = true }
+export type Piece = { Joint: string, Group: string, Centre: Vector3, Size: Vector3, Part: MeshPart, Mesh: any }
+export type Body = { Joints: { [string]: Vector3 }, Glow: Color3, Pieces: { Piece }, Triangles: number, Users: number, Used: number }
 
-local LOOKS: { [string]: { Material: Enum.Material, Reflectance: number, Shadow: boolean } } = {
-	armour = { Material = Enum.Material.SmoothPlastic, Reflectance = 0.04, Shadow = true },
-	metal = { Material = Enum.Material.Metal, Reflectance = 0.06, Shadow = true },
-	glow = { Material = Enum.Material.Neon, Reflectance = 0, Shadow = false },
-	glow2 = { Material = Enum.Material.Neon, Reflectance = 0, Shadow = false },
+local MeshRobots = {
+	Enabled = true,
+	Keep = 6, -- unused bodies kept ready; the longest unused goes first
 }
+
+local SMOOTH, METAL = Enum.Material.SmoothPlastic, Enum.Material.Metal
+-- What a finish named in a robot's Looks is made of. The colours, wear and shading are in the mesh.
+local FINISHES: { [string]: { Material: Enum.Material, Reflectance: number } } = {
+	Painted = { Material = SMOOTH, Reflectance = 0.03 },
+	Brushed = { Material = METAL, Reflectance = 0.06 },
+	Matte = { Material = SMOOTH, Reflectance = 0 },
+	Polished = { Material = SMOOTH, Reflectance = 0.05 },
+	Titanium = { Material = METAL, Reflectance = 0.08 },
+	Weathered = { Material = METAL, Reflectance = 0 },
+	Carbon = { Material = SMOOTH, Reflectance = 0.07 },
+	Rubber = { Material = Enum.Material.Rubber, Reflectance = 0 },
+	Gold = { Material = METAL, Reflectance = 0.2 },
+	Stone = { Material = Enum.Material.Slate, Reflectance = 0 },
+	Scratched = { Material = METAL, Reflectance = 0.02 },
+}
+MeshRobots.Finishes = FINISHES
 
 local supported: boolean? = nil
 local bodies: { [string]: Body } = {}
-local waiting: { [string]: { thread } } = {}
+local waiting: { [string]: { { Thread: thread, Wanted: (() -> boolean)? } } } = {}
+local queue: { string } = {} -- newest last, and first served
+local working = false
 local failed: { [string]: boolean } = {}
 
 function MeshRobots.Has(id: any): boolean
-	return MeshRobots.Enabled and supported ~= false and type(id) == "string" and not failed[id] and script:FindFirstChild(id) ~= nil
+	return MeshRobots.Enabled and supported ~= false and type(id) == "string" and not failed[id] and Index[id] ~= nil
 end
 
 function MeshRobots.Get(id: string): Body?
 	return if MeshRobots.Enabled then bodies[id] else nil
 end
 
--- Layout: see pack() in build.py. Positions are -1..1 of half the piece's size.
+-- Layout: see pack() in build.py. Positions are -1..1 of half the chunk's size.
 function MeshRobots.Decode(data: buffer, at: number)
 	local nv, nn, nc, nt = buffer.readu16(data, at), buffer.readu16(data, at + 2), buffer.readu16(data, at + 4), buffer.readu16(data, at + 6)
 	at += 8
@@ -81,86 +100,150 @@ function MeshRobots.Decode(data: buffer, at: number)
 	return verts, normals, colors, faces
 end
 
-local function buildPart(data: buffer, at: number, size: Vector3): MeshPart
-	local verts, normals, colors, faces = MeshRobots.Decode(data, at)
-	local mesh = AssetService:CreateEditableMesh()
-	if mesh == nil then
-		error("no memory left for editable meshes")
+-- Building is spread over frames: after this much work it waits for the next one.
+local SLICE = 0.004
+local sliceStart = 0
+local function breathe()
+	if os.clock() - sliceStart > SLICE then
+		task.wait()
+		sliceStart = os.clock()
 	end
+end
+
+-- Adds one chunk to a mesh; mirrored: the same thing for the other side of the body.
+local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: boolean, centre: Vector3)
+	local verts, normals, colors, faces = MeshRobots.Decode(data, chunk.At)
+	local flip = Vector3.new(if mirrored then -1 else 1, 1, 1)
+	local half = chunk.Size / 2
 	local v, n, c = table.create(#verts), table.create(#normals), table.create(#colors)
-	local half = size / 2
 	for i, p in verts do
-		v[i] = mesh:AddVertex(p * half)
+		v[i] = mesh:AddVertex((chunk.Centre + p * half) * flip - centre)
 	end
 	for i, d in normals do
-		n[i] = mesh:AddNormal(d)
+		n[i] = mesh:AddNormal(d * flip)
 	end
 	for i, color in colors do
 		c[i] = mesh:AddColor(color, 1)
 	end
-	for _, f in faces do
-		local id = mesh:AddTriangle(v[f[1]], v[f[2]], v[f[3]])
-		mesh:SetFaceNormals(id, { n[f[4]], n[f[5]], n[f[6]] })
-		mesh:SetFaceColors(id, { c[f[7]], c[f[8]], c[f[9]] })
-	end
-	-- A device allows only a handful of meshes that can still grow, but hundreds of fixed ones.
-	local ok, fixed = pcall(function()
-		return AssetService:CreateEditableMeshAsync(Content.fromObject(mesh), { FixedSize = true })
-	end)
-	mesh:Destroy()
-	if not ok or fixed == nil then
-		error(fixed or "no memory left for fixed meshes")
-	end
-	return AssetService:CreateMeshPartAsync(Content.fromObject(fixed), { CollisionFidelity = Enum.CollisionFidelity.Box })
-end
-
-local function build(module: ModuleScript): Body
-	local source = (require :: any)(module)
-	local data = EncodingService:DecompressBuffer(EncodingService:Base64Decode(buffer.fromstring(source.Data)), Enum.CompressionAlgorithm.Zstd)
-	local pieces = {}
-	for i, m in source.Meshes do
-		local look = LOOKS[m.Group]
-		local part = buildPart(data, m.At, m.Size)
-		part.Name = m.Joint .. "_" .. m.Group
-		part.Size = m.Size
-		part.Material = look.Material
-		part.Reflectance = look.Reflectance
-		part.CastShadow = look.Shadow
-		part.Color = if m.Group == "glow" then source.Glow elseif m.Group == "glow2" then source.Glow2 else Color3.new(1, 1, 1)
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		pieces[i] = { Joint = m.Joint, Group = m.Group, Centre = m.Centre, Size = m.Size, Part = part }
-		if i % 4 == 0 then
-			task.wait() -- a few a frame, so nothing hitches
+	local second, third = if mirrored then 3 else 2, if mirrored then 2 else 3
+	for i, f in faces do
+		local id = mesh:AddTriangle(v[f[1]], v[f[second]], v[f[third]])
+		mesh:SetFaceNormals(id, { n[f[4]], n[f[3 + second]], n[f[3 + third]] })
+		mesh:SetFaceColors(id, { c[f[7]], c[f[6 + second]], c[f[6 + third]] })
+		if i % 100 == 0 then
+			breathe()
 		end
 	end
-	return { Joints = source.Joints, Glow = source.Glow, Glow2 = source.Glow2, Pieces = pieces, Triangles = source.Triangles }
+	breathe()
 end
 
-function MeshRobots.Load(id: string): Body?
-	if bodies[id] or not MeshRobots.Has(id) then
-		return MeshRobots.Get(id)
+local function buildPart(data: buffer, chunks: { any }, spec: any): (MeshPart, any)
+	local mesh = AssetService:CreateEditableMesh()
+	if mesh == nil then
+		error("no memory left for editable meshes")
 	end
-	if waiting[id] then
-		table.insert(waiting[id], coroutine.running())
-		return coroutine.yield()
+	-- A device allows only a handful of meshes that can still grow, but hundreds of fixed ones.
+	local fixed: any = nil
+	local ok, result = pcall(function()
+		for _, use in spec.Use do
+			addChunk(mesh, data, chunks[math.abs(use)], use < 0, spec.Centre)
+		end
+		fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(mesh), { FixedSize = true })
+		return AssetService:CreateMeshPartAsync(Content.fromObject(fixed), { CollisionFidelity = Enum.CollisionFidelity.Box })
+	end)
+	mesh:Destroy()
+	if not ok then
+		if fixed then
+			fixed:Destroy()
+		end
+		error(result, 0)
 	end
-	waiting[id] = {}
-	local ok, result = pcall(build, script:FindFirstChild(id) :: ModuleScript)
-	if ok then
-		bodies[id] = result
-	else
-		failed[id] = true
-		warn(`[MeshRobots] {id} keeps its original look: {result}`)
+	return result, fixed
+end
+
+local function scrap(pieces: { Piece })
+	for _, piece in pieces do
+		piece.Part:Destroy()
+		piece.Mesh:Destroy()
 	end
-	local list = waiting[id]
-	waiting[id] = nil :: any
-	for _, thread in list do
-		task.spawn(thread, bodies[id])
+end
+
+-- From the server when playing; straight from the library in Edit mode and on the server (tests).
+local function fetch(id: string): any
+	if RunService:IsClient() and RunService:IsRunning() then
+		for attempt = 1, 3 do
+			local body, err = require(script.Parent.CombatNet).GetBody(id)
+			if body then
+				return body
+			elseif attempt == 3 or err == "NotFound" then
+				error(`could not fetch the body ({err})`, 0)
+			end
+			task.wait(attempt)
+		end
 	end
-	return bodies[id]
+	return (require :: any)((game:GetService("ServerScriptService") :: any).Combat.BodyLibrary).Get(id)
+end
+
+local function build(id: string): Body
+	local source = fetch(id)
+	local data = EncodingService:DecompressBuffer(source.Data, Enum.CompressionAlgorithm.Zstd)
+	local pieces: { Piece } = {}
+	sliceStart = os.clock()
+	local ok, err = pcall(function()
+		for _, m in source.Meshes do
+			local look = source.Looks[m.Group]
+			local glows = typeof(look) == "Color3"
+			local finish = if glows then nil else FINISHES[look]
+			local part, mesh = buildPart(data, source.Chunks, m)
+			table.insert(pieces, { Joint = m.Joint, Group = m.Group, Centre = m.Centre, Size = m.Size, Part = part, Mesh = mesh })
+			part.Name = m.Joint .. "_" .. m.Group
+			part.Size = m.Size
+			part.Material = if finish then finish.Material else Enum.Material.Neon
+			part.Reflectance = if finish then finish.Reflectance else 0
+			part.CastShadow = not glows
+			part.Color = if glows then look else Color3.new(1, 1, 1)
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+		end
+	end)
+	if not ok then
+		scrap(pieces)
+		error(err, 0)
+	end
+	return { Joints = source.Joints, Glow = source.Looks.glow, Pieces = pieces, Triangles = source.Triangles, Users = 0, Used = os.clock() }
+end
+
+-- Lets go of the longest unused bodies beyond Keep, so a long session doesn't fill a phone's memory.
+local function tidy(spare: string?)
+	local idle = {}
+	for id, body in bodies do
+		if body.Users <= 0 and id ~= spare then
+			table.insert(idle, id)
+		end
+	end
+	table.sort(idle, function(a, b)
+		return bodies[a].Used > bodies[b].Used
+	end)
+	for i = #idle, math.max(MeshRobots.Keep, 0) + 1, -1 do
+		local body = bodies[idle[i]]
+		bodies[idle[i]] = nil
+		scrap(body.Pieces)
+	end
+end
+
+function MeshRobots.Hold(id: string, part: BasePart)
+	local body = bodies[id]
+	if body == nil then
+		return
+	end
+	body.Users += 1
+	body.Used = os.clock()
+	part.Destroying:Once(function()
+		body.Users -= 1
+		body.Used = os.clock()
+	end)
 end
 
 -- One tiny mesh tells whether this game may make them at all.
@@ -176,15 +259,58 @@ function MeshRobots.Supported(): boolean
 	return supported == true
 end
 
--- Ready before the first fight. The list is short while this is a prototype; with many robots, load per opponent.
-if RunService:IsClient() and RunService:IsRunning() then
-	task.spawn(function()
-		if MeshRobots.Supported() then
-			for _, module in script:GetChildren() do
-				MeshRobots.Load(module.Name)
+-- One body at a time, the latest wish first (scrolling through a menu asks for many).
+local function work()
+	working = true
+	while #queue > 0 do
+		local id = table.remove(queue) :: string
+		local wanted = false
+		for _, w in waiting[id] do
+			wanted = wanted or w.Wanted == nil or w.Wanted()
+		end
+		if wanted and MeshRobots.Supported() then
+			tidy()
+			local ok, result = pcall(build, id)
+			if ok then
+				bodies[id] = result
+				tidy(id)
+			else
+				failed[id] = true
+				warn(`[MeshRobots] {id} keeps its original look: {result}`)
+				task.delay(60, function()
+					failed[id] = nil -- it may have been the connection, or memory
+				end)
 			end
 		end
-	end)
+		local list = waiting[id]
+		waiting[id] = nil :: any
+		for _, w in list do
+			task.spawn(w.Thread, bodies[id])
+		end
+	end
+	working = false
+end
+
+function MeshRobots.Load(id: string, wanted: (() -> boolean)?): Body?
+	if bodies[id] or not MeshRobots.Has(id) then
+		return MeshRobots.Get(id)
+	end
+	local entry = { Thread = coroutine.running(), Wanted = wanted }
+	if waiting[id] then
+		table.insert(waiting[id], entry)
+		local at = table.find(queue, id)
+		if at then
+			table.insert(queue, table.remove(queue, at) :: string)
+		end
+	else
+		waiting[id] = { entry }
+		table.insert(queue, id)
+	end
+	if not working then
+		task.defer(work)
+		working = true
+	end
+	return coroutine.yield()
 end
 
 return MeshRobots

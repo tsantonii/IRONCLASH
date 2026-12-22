@@ -201,8 +201,8 @@ def the_ringmaster():
         r.cyl(s, .16 if s != "glow" else .17, .16 if s != "glow" else .05, (.1, y2 + (.12 if s == "glow" else 0), -1.02), (90, 0, 0), n=12, bevel=.02)
     legs(r, "block", "block", "white", "white", knee="brass", foot="plate2", toe="grey")
     r.joint("Thigh")
-    for i in range(3):
-        r.box("red", (.13, .96, .8), (-.24 + .28 * i, -.02, -.53), bevel=.012)
+    for i in range(4):
+        r.box("red", (.12, 1.16, .74), (-.32 + .24 * i, -.02, -.55), bevel=.012)
     r.joint("Shin")
     r.loft("plate2", [(-1.0, 1.14, 1.16), (-.3, 1.02, 1.06)], (.03, 0, 0), corner=.12, n=2, bevel=.035)
     r.loft("gold", [(-.32, 1.1, 1.14), (-.2, 1.08, 1.1)], (.03, 0, 0), corner=.12, n=2, bevel=.02)

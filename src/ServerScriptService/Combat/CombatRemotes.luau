@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 -- The declarations live next to Core's (Remotes.CombatDefinitions, merged into Remotes.Definitions).
 CombatRemotes.Definitions = require(ReplicatedStorage.Remotes.CombatDefinitions)
+local BodyLibrary = require(script.Parent.BodyLibrary)
 
 local function reply(value: any, err: string?): any
 	if value == nil then
@@ -92,6 +93,9 @@ function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 	end)
 	bind("Combat_GetFeed", function(_player)
 		return reply(battles:GetFeed())
+	end)
+	bind("Combat_GetBody", function(_player, id)
+		return reply(BodyLibrary.Get(id), "NotFound")
 	end)
 	bind("Combat_HitCircle", function(player, kind, beat)
 		return reply(battles:HitCircle(player, kind, beat))

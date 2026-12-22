@@ -193,8 +193,10 @@ function RobotRig.new(visual: any, options: any?)
 	self._ownGlow = {} :: { [BasePart]: Color3 }
 	local modelled: { [string]: any } = {}
 	-- A modelled body replaces the parts and gear; the joints stay (unseen) for the animations and effects.
-	local meshId: string? = if character and opts.Tint == nil and MeshRobots.Has(visual.Character) then visual.Character else nil
-	if meshId == nil and type(visual) == "table" and opts.Tint == nil then
+	-- Until it has arrived, the robot shows its original look.
+	local wanted: string? = if character and opts.Tint == nil and MeshRobots.Has(visual.Character) then visual.Character else nil
+	local meshId: string? = if wanted and MeshRobots.Get(wanted) then wanted else nil
+	if wanted == nil and type(visual) == "table" and opts.Tint == nil then
 		for category in colors do
 			local look = visual[category]
 			if type(look) == "table" and PartModels.has(look.DefinitionId) then
@@ -286,6 +288,8 @@ function RobotRig.new(visual: any, options: any?)
 	self.Model.PrimaryPart = self._byName.Torso.Part
 	if meshId then
 		self:_wear(meshId)
+	elseif wanted then
+		self:_await(wanted)
 	end
 	self._cframes = table.create(#self._parts)
 	self._world = {}
@@ -309,22 +313,56 @@ function RobotRig.new(visual: any, options: any?)
 	return self
 end
 
--- Puts on a modelled body: at once when it is loaded, otherwise as soon as it is.
+-- Swaps the original look for the modelled body as soon as that has arrived.
+function RobotRig:_await(id: string)
+	local original = table.clone(self._decor)
+	task.spawn(function()
+		local body = MeshRobots.Load(id, function()
+			return not self._destroyed and self.Model.Parent ~= nil
+		end)
+		if body == nil or self._destroyed then
+			return
+		end
+		local gone = {}
+		for _, d in original do
+			gone[d.Part] = true
+			d.Part:Destroy()
+		end
+		local function kept(list: { any }, part: (any) -> BasePart): { any }
+			local left = {}
+			for _, item in list do
+				if not gone[part(item)] then
+					table.insert(left, item)
+				end
+			end
+			return left
+		end
+		self._decor = kept(self._decor, function(d) return d.Part end)
+		self._parts = kept(self._parts, function(p) return p end)
+		self._glow = kept(self._glow, function(p) return p end)
+		for _, joint in self._joints do
+			joint.Part.Transparency = 1
+			joint.Part.CastShadow = false
+		end
+		self:_wear(id)
+		self:_draw()
+	end)
+end
+
+-- Puts on a modelled body that is loaded.
 function RobotRig:_wear(id: string)
 	local body = MeshRobots.Get(id)
 	if body == nil then
-		task.spawn(function()
-			if MeshRobots.Load(id) and not self._destroyed then
-				self:_wear(id)
-			end
-		end)
 		return
 	end
 	for name, joint in body.Joints do
 		self._byName[name].Joint = joint * self.Scale
 	end
-	for _, piece in body.Pieces do
+	for i, piece in body.Pieces do
 		local part = piece.Part:Clone()
+		if i == 1 then
+			MeshRobots.Hold(id, part)
+		end
 		part.Size = piece.Size * self.Scale
 		part.Parent = self.Model
 		table.insert(self._decor, { Parent = piece.Joint, Local = CFrame.new(piece.Centre * self.Scale), Part = part })

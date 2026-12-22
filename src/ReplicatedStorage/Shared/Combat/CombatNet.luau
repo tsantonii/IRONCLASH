@@ -66,6 +66,7 @@ function CombatNet.Spectate(battleId: string) return invoke("Combat_Spectate", b
 function CombatNet.StopSpectating() return invoke("Combat_StopSpectating") end
 function CombatNet.StartTutorial() return invoke("Combat_StartTutorial") end
 function CombatNet.GetFeed() return invoke("Combat_GetFeed") end
+function CombatNet.GetBody(id: string) return invoke("Combat_GetBody", id) end
 function CombatNet.SetSpeed(fast: boolean) return invoke("Combat_SetSpeed", fast) end
 function CombatNet.GetStyles() return invoke("Combat_GetStyles") end
 function CombatNet.RollStyle() return invoke("Combat_RollStyle") end

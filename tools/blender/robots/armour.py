@@ -236,7 +236,7 @@ def shoulder(r, style="roof", a="plate", rim="edge", s=1.0, mark=None, ink="whit
         face = -.58 * k
     elif style == "cube":  # compact block
         r.loft(a, [(-.44 * k, .74 * k, .86 * k), (-.3 * k, .86 * k, .98 * k), (.26 * k, .94 * k, 1.04 * k), (.42 * k, .7 * k, .78 * k)], (.22 * k, 0, .06 + z), (0, tilt, 0), corner=.12, n=2, bevel=.035)
-        face = -.5 * k
+        face = -.545 * k
     elif style == "mantle":  # a broad epaulette, pointed outward
         r.loft(under, [(-.3 * k, .8 * k, .84 * k), (.1 * k, .8 * k, .84 * k)], (.14 * k, 0, .1 + z), corner=.5, n=2, bevel=.02)
         r.loft(rim, [(-.04 * k, 1.44 * k, 1.34 * k), (.08 * k, 1.54 * k, 1.42 * k), (.16 * k, 1.48 * k, 1.36 * k)], (.3 * k, 0, .2 + z), (0, tilt + 6, 0), corner=.62, n=3, bevel=.02)
