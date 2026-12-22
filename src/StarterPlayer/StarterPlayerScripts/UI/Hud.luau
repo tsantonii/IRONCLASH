@@ -89,10 +89,10 @@ local function buildCurrencies()
 			Size = UDim2.new(1, -50, 0, 0),
 			Parent = pill,
 		})
-		if c.Id == "Cores" then
+		if id == "Cores" then
 			-- Cores are bought with Robux: the "+" opens the Store.
 			local plus = Ui.button({ Name = "GetCores", Text = "+", Font = Theme.Fonts.Display, TextSize = 20, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.fromOffset(28, 28), Parent = pill }, "Primary")
-			plus.BackgroundColor3 = c.Color
+			plus.BackgroundColor3 = color
 			plus.Activated:Connect(function()
 				ScreenManager.Open("Store")
 			end)

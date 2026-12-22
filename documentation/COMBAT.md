@@ -56,6 +56,14 @@ Each category drives its own part of the fight. The formulas are in `CombatConfi
 
 Reductions and evasion have diminishing returns and caps, so no single stat wins on its own. The tests check that a balanced Rare robot can out-rate a lopsided Epic one.
 
+### Controllers
+
+An equipped controller raises every fight stat but Weight by 15% (Common) to 25% (the rarest). Measured effect on Power: x1.15 to x1.24 at 15%, x1.26 to x1.41 at 25%, larger on robots with better parts. Ranked normalisation is applied afterwards. `RobotService` asks `Core.ControllerService` for it; campaign opponents have none.
+
+### Hit sparks
+
+`HitSparks` picks one of six styles per punch, never the same twice in a row, with a random size, tilt, speed and heat. Harder hits, crits and abilities throw more and bigger sparks; blocks fewer. Reduced motion shows fewer and no light.
+
 ## Fighting styles
 
 | Style | Plays like |
