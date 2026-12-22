@@ -166,6 +166,29 @@ return function(t)
 		r:Destroy()
 	end)
 
+	t.test("a robot that has moved already keeps moving when its parts arrive", function()
+		if not MeshRobots.Supported() then
+			return
+		end
+		task.wait(0.6)
+		MeshRobots.Clear()
+		for _, line in { "Mk1", "Bastion", "Ivy" } do -- looks built from blocks have more or fewer pieces than the models
+			local r = RobotRig.new(set(line, { Variant = "Infernal" }), { Scale = 1, Parent = workspace, Detail = 0.8 })
+			r:Step(0.1)
+			expect.truthy(r.Model:FindFirstChildWhichIsA("MeshPart") == nil, "blocks first")
+			local stop = os.clock() + 8
+			while r.Model:FindFirstChildWhichIsA("MeshPart") == nil and os.clock() < stop do
+				task.wait()
+			end
+			r:SetBase(CFrame.new(500, 0, 0))
+			r:Step(0.1)
+			for _, part in r.Model:GetChildren() do
+				expect.truthy(not part:IsA("BasePart") or (part.Position - Vector3.new(500, 3, 0)).Magnitude < 8, line .. " " .. part.Name)
+			end
+			r:Destroy()
+		end
+	end)
+
 	t.test("random mixes with random finishes: whole robots, no part far from its joint", function()
 		if not MeshRobots.Supported() then
 			return
@@ -207,10 +230,8 @@ return function(t)
 		if not MeshRobots.Supported() then
 			return
 		end
-		local keep = MeshRobots.Keep
-		MeshRobots.Keep = 0
-		MeshRobots.Load("BlockBoss") -- pushes unused parts out
-		MeshRobots.Keep = keep
+		task.wait(0.6) -- the loader lets go of what earlier tests asked for
+		MeshRobots.Clear()
 		expect.equal(MeshRobots.Get("Shell_Bastion"), nil)
 		local view = Instance.new("ViewportFrame")
 		view.Parent = ReplicatedStorage
@@ -232,16 +253,47 @@ return function(t)
 		end
 		local r = wear(set("Vector"), { Detail = 0.5 })
 		expect.truthy(MeshRobots.Get("Shell_Vector_Lite").Users >= 1)
-		local budget = MeshRobots.Budget
-		MeshRobots.Budget = 0
 		task.wait(0.7) -- the loader lets go of them
-		MeshRobots.Load("Systems_Omega_Crack")
+		MeshRobots.Clear()
 		expect.truthy(MeshRobots.Get("Shell_Vector_Lite") ~= nil, "worn")
 		r:Destroy()
 		task.wait()
-		MeshRobots.Load("Systems_Omega_Patch")
-		MeshRobots.Budget = budget
+		local limit = MeshRobots.Limit
+		MeshRobots.Limit = 200
+		expect.truthy(MeshRobots.Load("Systems_Omega_Patch") ~= nil, "fits once the others are gone")
 		expect.equal(MeshRobots.Get("Shell_Vector_Lite"), nil)
+		expect.equal(MeshRobots.Load("Shell_Vector_Lite", nil, true), nil)
+		MeshRobots.Limit = limit
+	end)
+
+	t.test("when room runs short a humble robot gives way, and a full model becomes a light one", function()
+		if not MeshRobots.Supported() then
+			return
+		end
+		task.wait(0.6)
+		MeshRobots.Clear()
+		local limit, hooks = MeshRobots.Limit, MeshRobots.OnShort
+		local humble = wear(set("Solar"), { Detail = 0.5, Humble = true })
+		task.wait(0.6)
+		MeshRobots.Limit = 11000 -- a light robot and most of another, never a full one
+		local asked = 0
+		MeshRobots.OnShort = { function(): boolean -- (the real ones belong to the lobby)
+			asked += 1
+			if asked == 1 then
+				humble:Destroy()
+			end
+			return asked == 1
+		end }
+		local r = RobotRig.new(set("Bastion"), { Scale = 1, Parent = workspace, Direct = true })
+		local stop = os.clock() + 8
+		while r.Model:FindFirstChildWhichIsA("MeshPart") == nil and not r.Short and os.clock() < stop do
+			task.wait()
+		end
+		MeshRobots.Limit, MeshRobots.OnShort = limit, hooks
+		expect.truthy(asked >= 1, "asked")
+		expect.truthy(r.Model:FindFirstChildWhichIsA("MeshPart") ~= nil, "dressed")
+		expect.truthy(MeshRobots.Get("Shell_Bastion_Lite") ~= nil, "light")
+		r:Destroy()
 	end)
 
 	t.test("switched off, players' robots keep the look built from blocks", function()

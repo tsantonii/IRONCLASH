@@ -18,7 +18,8 @@
 	      lite = plain edges and few sides (pictures, robots further away); picture = one part on its own, with only the
 	      bits of frame it hangs on
 	  PartMeshes.ready(set) -> boolean        everything is loaded already
-	  PartMeshes.load(set, wanted?) -> boolean    yields until it is; false when it can't be had or isn't wanted any more
+	  PartMeshes.load(set, wanted?, humble?) -> boolean    yields until it is; false when it can't be had or isn't wanted
+	      any more; humble = never at the cost of another robot
 	  PartMeshes.pieces(set) -> { Piece }     fresh clones; only when ready
 	  PartMeshes.preload(looks, lite)
 	  PartMeshes.Rest[joint] -> Vector3       where a joint is when the robot stands still, studs at scale 1
@@ -236,8 +237,6 @@ function PartMeshes.request(looks: { [string]: any }, lite: boolean, picture: bo
 		local id = if type(look) == "table" then modelOf(look.DefinitionId) else nil
 		if not id then
 			continue
-		elseif not MeshRobots.Has(id) then
-			return nil
 		end
 		found = true
 		local own = MeshRobots.Looks(id)
@@ -272,6 +271,11 @@ function PartMeshes.request(looks: { [string]: any }, lite: boolean, picture: bo
 	elseif not picture then
 		need("Frame" .. tail, {})
 	end
+	for _, id in ids do
+		if not MeshRobots.Has(id) and MeshRobots.Get(id) == nil then
+			return nil -- switched off, or it failed a moment ago
+		end
+	end
 	return { Looks = looks, Lite = lite, Picture = picture == true, Bodies = bodies, Ids = ids }
 end
 
@@ -284,17 +288,20 @@ function PartMeshes.ready(set: Set): boolean
 	return true
 end
 
-function PartMeshes.load(set: Set, wanted: (() -> boolean)?): boolean
+function PartMeshes.load(set: Set, wanted: (() -> boolean)?, humble: boolean?): boolean
 	if PartMeshes.ready(set) then
 		return true
 	end
 	local token = Instance.new("Folder") -- keeps the first ones loaded until the last one is here
 	local left, ok = #set.Ids, true
 	local waiting: thread? = nil
+	local function going(): boolean -- one missing: the others aren't needed either
+		return ok and (wanted == nil or wanted())
+	end
 	for i = #set.Ids, 1, -1 do -- the newest wish is served first
 		local id = set.Ids[i]
 		task.spawn(function()
-			local body = MeshRobots.Load(id, wanted)
+			local body = MeshRobots.Load(id, going, humble)
 			if body then
 				MeshRobots.Hold(id, token)
 			else
@@ -310,10 +317,15 @@ function PartMeshes.load(set: Set, wanted: (() -> boolean)?): boolean
 		waiting = coroutine.running()
 		coroutine.yield()
 	end
+	if not ok then
+		token:Destroy()
+		task.wait() -- their room is free from the next frame on
+		return false
+	end
 	task.delay(0.5, function() -- whoever asked puts them on right away
 		token:Destroy()
 	end)
-	return ok and PartMeshes.ready(set)
+	return PartMeshes.ready(set)
 end
 
 function PartMeshes.preload(looks: { [string]: any }, lite: boolean)

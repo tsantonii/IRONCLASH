@@ -14,6 +14,8 @@
 	within MAX_LAG of its place, and after a teleport it appears next to its player again.
 	A robot steps aside while its player is in a fight, because then it is in the ring.
 	When its player dances (attribute "Emote") the robot does the same dance.
+	Your own shows its full model, the others the light ones. When mesh memory runs short (a fight, the campaign's
+	pictures) yours goes light first, then the furthest ones go back to the look built from blocks, until there is room.
 	Only the nearest MAX_SHOWN robots within SHOW_DISTANCE are built, with fewer pieces when further off.
 ]]
 
@@ -23,6 +25,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local RobotRig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat"):WaitForChild("RobotRig")) :: any
+local MeshRobots = require(ReplicatedStorage.Shared.Combat.MeshRobots)
 local UI = script.Parent.Parent:WaitForChild("UI")
 local RobotInspect = require(UI:WaitForChild("RobotInspect"))
 local Theme = require(UI:WaitForChild("Lib"):WaitForChild("Ui")).Theme
@@ -43,6 +46,8 @@ local STEP_DISTANCE = 75 -- how far its footsteps are heard and seen
 local STRIDE_SPEED = 8 -- studs a second that count as one normal walk
 local SHOW_DISTANCE, HIDE_DISTANCE = 130, 145
 local MAX_SHOWN = 12
+local RETRY_SECONDS = 12 -- a robot that gave way tries again
+local LIGHT, FULL = 8000, 20000 -- triangles a robot may need
 local CLOSE, LEAVE_CLOSE = 45, 55 -- full detail
 local CLICK_DISTANCE = 45
 local TRICKS = { "Jab", "Cross", "Dodge" }
@@ -53,6 +58,9 @@ type Companion = {
 	Show: any?, -- decoded Showcase
 	Rig: any?,
 	Fine: boolean,
+	Level: number, -- 0 = as good as it gets, 1 = light, 2 = built from blocks: gave way to robots that matter more
+	Retry: number,
+	Distance: number,
 	Hitbox: BasePart?,
 	Shine: UIGradient?, -- the name's colours
 	Dust: ParticleEmitter?,
@@ -127,7 +135,7 @@ local function build(player: Player, c: Companion, fine: boolean)
 	drop(c)
 	c.Placed = placed -- a change of detail or parts happens where it stands
 	c.Fine = fine
-	c.Rig = RobotRig.new((c.Show :: any).Parts, { Scale = SCALE, Name = player.Name .. "Robot", Parent = folder, Detail = if not fine then 0.35 elseif player == Players.LocalPlayer then 1 else 0.8, Heavy = true })
+	c.Rig = RobotRig.new((c.Show :: any).Parts, { Scale = SCALE, Name = player.Name .. "Robot", Parent = folder, Detail = if not fine then 0.35 elseif player == Players.LocalPlayer and c.Level == 0 then 1 else 0.8, Heavy = true, Humble = true, Plain = c.Level == 2 })
 	;(c.Rig :: any).OnStep = function(at: Vector3, strength: number)
 		footstep(player, c, at, strength)
 	end
@@ -286,7 +294,7 @@ end
 
 local function track(player: Player)
 	local c: Companion = {
-		Fine = false, Position = Vector3.zero, Offset = Vector3.zero, Facing = Vector3.new(0, 0, -1), Ground = 0, Lean = 0,
+		Fine = false, Level = 0, Retry = 0, Distance = 0, Position = Vector3.zero, Offset = Vector3.zero, Facing = Vector3.new(0, 0, -1), Ground = 0, Lean = 0,
 		NextTrick = os.clock() + math.random(5, 15), Placed = false,
 	}
 	companions[player] = c
@@ -338,6 +346,22 @@ function Companions.Init()
 
 	local me = Players.LocalPlayer :: Player
 	local playerGui = me:WaitForChild("PlayerGui")
+	table.insert(MeshRobots.OnShort, function(): boolean
+		local furthest: Player? = if companions[me] and companions[me].Rig and companions[me].Level == 0 then me else nil
+		for player, c in if furthest then {} else companions do
+			if c.Rig and c.Level < 2 and not c.Rig.Short and (furthest == nil or c.Distance > companions[furthest].Distance) then
+				furthest = player
+			end
+		end
+		if furthest == nil then
+			return false
+		end
+		local c = companions[furthest]
+		c.Level = if furthest == me and c.Level == 0 then 1 else 2
+		c.Retry = os.clock() + RETRY_SECONDS
+		build(furthest, c, c.Fine)
+		return true
+	end)
 	local shown: { [Player]: { Root: BasePart, Humanoid: Humanoid, Distance: number } } = {}
 	local sinceSort = math.huge
 	local function sort()
@@ -369,6 +393,16 @@ function Companions.Init()
 		for i = 1, math.min(#near, MAX_SHOWN) do
 			local n = near[i]
 			local c = companions[n.Player]
+			c.Distance = n.Distance
+			if c.Rig and (c.Level > 0 or c.Rig.Short) and not built and os.clock() > c.Retry then
+				c.Retry = os.clock() + RETRY_SECONDS
+				local better = if n.Player == me and c.Level <= 1 and not c.Rig.Short then 0 elseif n.Player == me then 1 else 0
+				if MeshRobots.Room(if n.Player == me and better == 0 then FULL else LIGHT) then
+					c.Level = better
+					built = true
+					build(n.Player, c, c.Fine)
+				end
+			end
 			local fine = n.Distance < (if c.Fine then LEAVE_CLOSE else CLOSE)
 			if (c.Rig == nil or c.Fine ~= fine) and not built then
 				built = true -- one new robot at a time keeps the frame rate steady

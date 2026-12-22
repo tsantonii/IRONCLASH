@@ -102,7 +102,7 @@ class Part(kit.Robot):
         super().ring(slot, R, r, loc, rot, n=n * 5 // 8 if LITE else n, m=4 if LITE else m, **kw)
 
     def tube(self, slot, pts, r, n=6, steps=4, **kw):
-        super().tube(slot, pts, r, n=min(n, 4) if LITE else n, steps=2 if LITE else steps, **kw)
+        super().tube(slot, pts, r, n=3 if LITE else n, steps=1 if LITE else steps, **kw)
 
     def loft(self, slot, secs, loc=(0, 0, 0), rot=(0, 0, 0), bevel=.03, corner=.4, n=3, **kw):
         super().loft(slot, secs, loc, rot, bevel, corner, n=(2 if n > 3 else 1) if LITE else n, **kw)

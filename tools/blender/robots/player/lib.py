@@ -180,7 +180,7 @@ def cable(r, pts, slot="rub", R=.055, glow=None, clamp="st", ends=True, steps=3,
     r.tube(slot, pts, R, n=n, steps=steps, mir=mir)
     if glow:
         r.tube(glow, [tuple(a + b for a, b in zip(p, off)) for p in pts], R * .62, n=4, steps=steps, mir=mir)
-    if ends:
+    if ends and not player.LITE:
         for a, b in ((pts[0], pts[1]), (pts[-1], pts[-2])):
             a, b = Vector(a), Vector(b)
             d = (b - a).normalized()

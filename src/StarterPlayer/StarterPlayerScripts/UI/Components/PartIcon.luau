@@ -42,7 +42,7 @@ local BUILD_SECONDS = 0.003 -- time spent building pictures per frame
 local CHECK_EVERY = 0.1
 local FADE_SECONDS = 0.25 -- a robot whose body had to be fetched first fades in
 local BIG = 200 -- a picture this many pixels high shows the full model instead of the light one
-local CROWDED = 75000 -- triangles loaded: from here on, pictures out of sight are cleared away
+local CROWDED = 26000 -- triangles loaded: from here on, pictures out of sight are cleared away
 local TIDY_EVERY = 1
 
 ----------------------------------------------------------------------
@@ -188,9 +188,15 @@ local function buildMeshes(frame: Frame, look: any, locked: boolean, set: any): 
 	local view, camera = newViewport(frame)
 	model.Parent = view
 	local centre = (low + high) / 2
-	local radius = (high - low).Magnitude * 0.47
+	local half = (high - low) / 2
 	local from = (VIEW[categoryOf(look)] or VIEW.Shell).Unit
-	camera.CFrame = CFrame.lookAt(centre + from * (radius / math.sin(math.rad(FOV / 2))), centre)
+	local turned = CFrame.lookAt(Vector3.zero, -from)
+	local function reach(axis: Vector3): number -- how far its box goes to that side of the picture
+		return math.abs(axis.X) * half.X + math.abs(axis.Y) * half.Y + math.abs(axis.Z) * half.Z
+	end
+	local aspect = math.max(frame.AbsoluteSize.X, 1) / math.max(frame.AbsoluteSize.Y, 1)
+	local fit = math.max(reach(turned.UpVector), reach(turned.RightVector) / aspect) * 1.04
+	camera.CFrame = CFrame.lookAt(centre + from * (fit / math.tan(math.rad(FOV / 2)) + reach(from) * 0.6), centre)
 	if locked then
 		view.ImageColor3 = Color3.new(0, 0, 0)
 	end
@@ -267,6 +273,9 @@ local function whenSeen(frame: Frame, fn: () -> ())
 	end)
 end
 
+-- Pictures of robots: [frame] = its robot leaves until the picture is on screen again (false: it had left already).
+local sleepers: { [Frame]: () -> boolean } = {}
+
 -- Finished pictures that could be cleared away: [frame] = what to do then.
 local finished: { [Frame]: () -> () } = {}
 local tidying = false
@@ -292,6 +301,24 @@ local function clearLater(frame: Frame, clear: () -> ())
 		tidying = false
 	end)
 end
+
+-- Room is needed for a robot in sight: what is out of sight goes first.
+table.insert(MeshRobots.OnShort, 1, function(): boolean
+	local gone = false
+	for f, fn in finished do
+		if not onScreen(f) then
+			finished[f] = nil
+			fn()
+			gone = true
+		end
+	end
+	for f, sleep in sleepers do
+		if not onScreen(f) and sleep() then
+			gone = true
+		end
+	end
+	return gone
+end)
 
 local function draw(frame: Frame, look: any, locked: boolean)
 	local function again()
@@ -379,12 +406,17 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 		scene = CutsceneFx.new(id, { Parent = view, Rig = rig, Calm = true })
 		showFor = if RobotRig.Animations[name].Loop then math.huge else RobotRig.Length(name) + 1.1
 	end
+	local current: any = nil
+	-- A small picture of a player's robot shows its light model.
+	local size = props.Size :: UDim2?
+	local detail = if size and size.Y.Scale == 0 and size.Y.Offset < BIG then 0.8 else nil
 	local function setVisual(next: any)
+		current = next
 		clearScene()
 		if rig then
 			rig:Destroy()
 		end
-		rig = RobotRig.new(next, { Scale = 1, Parent = view, Direct = true, Wait = true })
+		rig = RobotRig.new(next, { Scale = 1, Parent = view, Direct = true, Wait = true, Detail = if type(next) == "table" and next.Character == nil then detail else nil })
 		shown = if rig.Ready then 1 else 0
 		view.ImageTransparency = if rig.Ready then solid else 1
 		rig:SetBase(CFrame.Angles(0, angle, 0))
@@ -396,12 +428,24 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 		rig:Step(0)
 	end
 	setVisual(visual)
+	sleepers[frame] = function(): boolean
+		if rig == nil then
+			return false
+		end
+		clearScene()
+		rig:Destroy()
+		rig = nil
+		return true
+	end
 	local connection: RBXScriptConnection
 	connection = RunService.RenderStepped:Connect(function(dt)
 		if not frame.Parent then
 			return
 		end
 		if onScreen(frame) then
+			if rig == nil then
+				setVisual(current)
+			end
 			if shown < 1 and rig.Ready then
 				shown = math.min(1, shown + dt / FADE_SECONDS)
 				view.ImageTransparency = 1 - (1 - solid) * shown
@@ -434,12 +478,17 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 	end)
 	frame.Destroying:Connect(function()
 		connection:Disconnect()
+		sleepers[frame] = nil
 		clearScene()
-		rig:Destroy()
+		if rig then
+			rig:Destroy()
+		end
 	end)
 	return frame, setVisual, function(id: string?)
 		show = id
-		if id then
+		if rig == nil then
+			return -- it does so when it is back
+		elseif id then
 			perform()
 		else
 			clearScene()

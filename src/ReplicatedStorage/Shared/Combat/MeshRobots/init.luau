@@ -40,7 +40,9 @@ export type Body = { Joints: { [string]: Vector3 }, Looks: any, Glow: Color3, Pi
 local MeshRobots = {
 	Enabled = true,
 	Keep = 6, -- unused bodies kept ready (a campaign page has five); the longest unused goes first
-	Budget = 90000, -- triangles: unused robot parts stay ready while everything together is below this
+	Limit = 140000, -- triangles in all bodies together. A client allows 60,000 to 140,000, by its free memory: learned
+	Comfort = 60000, -- unused bodies only stay ready while everything together is below this
+	OnShort = {} :: { () -> boolean }, -- asked in turn when a body that matters doesn't fit: give one up? (Companions)
 }
 
 local SMOOTH, METAL = Enum.Material.SmoothPlastic, Enum.Material.Metal
@@ -208,9 +210,16 @@ end
 -- Devices give editable meshes a fixed amount of memory (a desktop: about a dozen whole robots, measured 2026-12-22).
 local NO_MEMORY = "no memory left for meshes"
 
+-- This device has less than we thought: what is loaded, and as much of the next one as was made.
+local made = 0
+local function learn()
+	MeshRobots.Limit = math.clamp(MeshRobots.Triangles() + made, 12000, MeshRobots.Limit)
+end
+
 local function buildPart(data: buffer, chunks: { any }, spec: any, prism: boolean): (MeshPart, any)
 	local mesh = AssetService:CreateEditableMesh()
 	if mesh == nil then
+		learn()
 		error(NO_MEMORY, 0)
 	end
 	-- A device allows only a handful of meshes that can still grow, but hundreds of fixed ones.
@@ -221,6 +230,7 @@ local function buildPart(data: buffer, chunks: { any }, spec: any, prism: boolea
 		end
 		fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(mesh), { FixedSize = true })
 		if fixed == nil then
+			learn()
 			error(NO_MEMORY, 0)
 		end
 		return AssetService:CreateMeshPartAsync(Content.fromObject(fixed), { CollisionFidelity = Enum.CollisionFidelity.Box })
@@ -284,6 +294,8 @@ local function sourceOf(id: string): any
 	return sources[name]
 end
 
+local makeRoom: (number) -> boolean -- below
+
 local function fetchAhead()
 	for i = #queue, math.max(1, #queue - AT_ONCE + 1), -1 do
 		local id = queue[i]
@@ -306,17 +318,24 @@ end
 
 local function build(id: string): Body
 	local source = sourceOf(id)
+	if not makeRoom(source.Triangles) then
+		error(NO_MEMORY, 0)
+	end
 	local own = part(id)
 	local prismatic = own ~= nil and string.find(id, "_Prism") ~= nil
 	local data = EncodingService:DecompressBuffer(source.Data, Enum.CompressionAlgorithm.Zstd)
 	local pieces: { Piece } = {}
 	sliceStart = os.clock()
+	made = 0
 	local ok, err = pcall(function()
 		for _, m in source.Meshes do
 			local look = if own then nil else source.Looks[m.Group] -- PartMeshes paints the parts
 			local glows = typeof(look) == "Color3"
 			local finish = if own then FINISHES.Painted elseif glows then nil else FINISHES[look]
 			local part, mesh = buildPart(data, source.Chunks, m, prismatic and (m.Group == "paint" or m.Group == "base" or m.Group == "accent"))
+			for _, use in m.Use do
+				made += source.Chunks[math.abs(use)].Triangles
+			end
 			breathe()
 			table.insert(pieces, { Joint = m.Joint, Group = m.Group, Centre = m.Centre, Size = m.Size, Part = part, Mesh = mesh })
 			part.Name = m.Joint .. "_" .. m.Group
@@ -341,7 +360,7 @@ local function build(id: string): Body
 	} :: any
 end
 
--- Lets go of the longest unused bodies beyond `keep`, and of unused parts beyond the budget (all of them for keep 0).
+-- Lets go of the longest unused bodies beyond `keep` (0: of unused parts too, which otherwise stay while there is room).
 -- Returns how many went.
 local function tidy(keep: number, spare: string?): number
 	local idle, loose = {}, {}
@@ -363,20 +382,56 @@ local function tidy(keep: number, spare: string?): number
 	for i = #idle, math.max(keep, 0) + 1, -1 do
 		drop(idle[i])
 	end
-	local total = MeshRobots.Triangles()
-	if #loose > 0 and (keep <= 0 or total > MeshRobots.Budget) then
-		table.sort(loose, function(a, b)
-			return bodies[a].Used < bodies[b].Used
-		end)
+	if keep <= 0 then
 		for _, id in loose do
-			if keep > 0 and total <= MeshRobots.Budget then
-				break
-			end
-			total -= bodies[id].Triangles
 			drop(id)
 		end
 	end
 	return gone
+end
+
+local function inUse(): number
+	local total = 0
+	for _, body in bodies do
+		total += if body.Users > 0 then body.Triangles else 0
+	end
+	return total
+end
+
+-- Lets go of the longest unused bodies until this many triangles fit; false (and nothing changed) when they can't.
+function makeRoom(need: number): boolean
+	if inUse() + need > MeshRobots.Limit then
+		return false
+	end
+	local idle, total = {}, need
+	for id, body in bodies do
+		total += body.Triangles
+		if body.Users <= 0 then
+			table.insert(idle, id)
+		end
+	end
+	table.sort(idle, function(a, b)
+		return bodies[a].Used < bodies[b].Used
+	end)
+	for _, id in idle do
+		if total <= math.min(MeshRobots.Limit, MeshRobots.Comfort) then
+			break
+		end
+		total -= bodies[id].Triangles
+		scrap(bodies[id].Pieces)
+		bodies[id] = nil
+	end
+	return true
+end
+
+-- Is there room for this many triangles without taking anything from a robot in sight?
+function MeshRobots.Room(need: number): boolean
+	return MeshRobots.Enabled and inUse() + need < MeshRobots.Limit
+end
+
+-- Everything that nobody uses leaves at once (tests).
+function MeshRobots.Clear(): number
+	return tidy(0)
 end
 
 function MeshRobots.Hold(id: string, holder: Instance)
@@ -411,22 +466,34 @@ local function work()
 	while #queue > 0 do
 		fetchAhead()
 		local id = table.remove(queue) :: string
-		local wanted = ahead[id] == true
+		local wanted, matters = ahead[id] == true, false
 		for _, w in waiting[id] do
-			wanted = wanted or w.Wanted == nil or w.Wanted()
+			if w.Wanted == nil or w.Wanted() then
+				wanted = true
+				matters = matters or not w.Humble
+			end
 		end
 		building = id
 		if wanted and MeshRobots.Supported() then
 			tidy(MeshRobots.Keep)
 			local ok, result = pcall(build, id)
-			while not ok and result == NO_MEMORY and tidy(0) > 0 do -- worn ones stay; a retry needs the room at once
+			while not ok and result == NO_MEMORY and matters do -- worn ones stay, unless a less important robot gives way
+				local gone = tidy(0) > 0
+				if not gone then
+					for _, giveUp in MeshRobots.OnShort do
+						gone = gone or giveUp()
+					end
+				end
+				if not gone then
+					break
+				end
 				task.wait()
 				ok, result = pcall(build, id)
 			end
 			if ok then
 				bodies[id] = result
 				tidy(MeshRobots.Keep, id)
-			else
+			elseif matters or result ~= NO_MEMORY then
 				failed[id] = true
 				warn(`[MeshRobots] {id} keeps its original look: {result}`)
 				task.delay(if result == NO_MEMORY then 10 else 60, function()
@@ -445,12 +512,13 @@ local function work()
 	working = false
 end
 
-function MeshRobots.Load(id: string, wanted: (() -> boolean)?): Body?
+-- humble: background robots; they never push another one out.
+function MeshRobots.Load(id: string, wanted: (() -> boolean)?, humble: boolean?): Body?
 	if bodies[id] or not MeshRobots.Has(id) then
 		return MeshRobots.Get(id)
 	end
 	ahead[id] = nil
-	local entry = { Thread = coroutine.running(), Wanted = wanted }
+	local entry = { Thread = coroutine.running(), Wanted = wanted, Humble = humble == true }
 	if waiting[id] then
 		table.insert(waiting[id], entry)
 		local at = table.find(queue, id)

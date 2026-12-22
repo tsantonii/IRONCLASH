@@ -17,6 +17,8 @@
 --     robot in the world also shows its parts' effects (Shared.PartAura)
 --     Heavy = true: walks like a heavy machine (planted feet, servo moves) and calls rig.OnStep(position, strength)
 --     each time a foot lands
+--     Plain = true: a player's robot keeps the look built from blocks. Humble = true: it never takes another robot's
+--     mesh memory; rig.Short says that it had to stay plain.
 --     Wait = true: a modelled robot stays unseen until its body has arrived (rig.Ready), instead of
 --     showing its block-built look first. For pictures; if there is no body to be had, that look appears after all.
 --   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
@@ -249,7 +251,7 @@ function RobotRig.new(visual: any, options: any?)
 		end
 	end
 	-- The same for a player's robot: all its parts at once.
-	local set = if next(modelled) then PartMeshes.request(modelled, (opts.Detail or 1) < 1) else nil
+	local set = if next(modelled) and opts.Plain ~= true then PartMeshes.request(modelled, (opts.Detail or 1) < 1) else nil
 	local dressed = meshId ~= nil or (set ~= nil and PartMeshes.ready(set) and (opts.Wait ~= true or myTurn()))
 	local hidden = (wanted ~= nil or set ~= nil) and not dressed and opts.Wait == true
 	self.Ready = not hidden
@@ -337,6 +339,8 @@ function RobotRig.new(visual: any, options: any?)
 	self.Model.PrimaryPart = self._byName.Torso.Part
 	self._size = if character then character.Scale else 1
 	self.ViewScale = math.max(1, self._size) -- pictures of this robot: the camera this many times further away
+	self._humble = opts.Humble == true
+	self._looks = modelled
 	if meshId then
 		self:_wear(meshId)
 	elseif set and dressed then
@@ -375,9 +379,13 @@ function RobotRig:_await(id: string?, set: any, plain: (() -> any)?)
 			return not self._destroyed and self.Model.Parent ~= nil
 		end
 		local function load(): boolean
-			return if id then MeshRobots.Load(id, wanted) ~= nil else PartMeshes.load(set, wanted)
+			return if id then MeshRobots.Load(id, wanted, self._humble) ~= nil else PartMeshes.load(set, wanted, self._humble)
 		end
 		local here = load()
+		if not here and set and not set.Lite and wanted() then -- no room for the full model
+			set = PartMeshes.request(self._looks, true) or set
+			here = load()
+		end
 		while (plain or set) and here and not self._destroyed and not myTurn() do
 			task.wait()
 			here = load() -- still there, as a rule
@@ -385,6 +393,7 @@ function RobotRig:_await(id: string?, set: any, plain: (() -> any)?)
 		if self._destroyed then
 			return
 		elseif not here then
+			self.Short = true
 			if plain and self.Model.Parent then
 				self:_become(plain())
 			end
@@ -407,6 +416,7 @@ function RobotRig:_await(id: string?, set: any, plain: (() -> any)?)
 		self._decor = kept(self._decor, function(d) return d.Part end)
 		self._parts = kept(self._parts, function(p) return p end)
 		self._glow = kept(self._glow, function(p) return p end)
+		table.clear(self._cframes) -- as many as there are parts, never more
 		for _, joint in self._joints do
 			joint.Part.Transparency = 1
 			joint.Part.CastShadow = false
