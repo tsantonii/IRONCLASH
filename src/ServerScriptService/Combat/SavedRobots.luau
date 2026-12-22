@@ -4,16 +4,16 @@
 --
 -- Copies of players' robots, so someone queueing for PvP can fight a real player's robot when nobody
 -- suitable is online. A copy is saved when a player joins the PvP queue (at most once a minute) and
--- lasts SavedRobotDays. Copies live in a MemoryStore sorted map (sorted by rating), shared by every
+-- lasts SavedRobotDays. Copies live in a MemoryStore sorted map (sorted by Power), shared by every
 -- server; this server's own copies are also kept in memory, so it works even if MemoryStore is down
 -- or Studio has no API access.
 --
 -- A copy holds only what a fight needs: the robot (filtered name, stats, style, abilities, look), the
--- owner's UserId and display name, and the matchmaking numbers (rating, power, progress).
+-- owner's UserId and display name, and the matchmaking numbers (power, progress).
 --
 -- Dependencies (SavedRobots.new(deps)), all optional:
 --   Store   { Set(key, value, sortKey), Range(minSort, maxSort, count) -> { value } }. May yield and
---           may error. Default: MemoryStoreService sorted map "CombatSavedRobots_v1". false = none.
+--           may error. Default: MemoryStoreService sorted map "CombatSavedRobots_v2". false = none.
 --   Now     clock for the save throttle (tests)
 
 local MemoryStoreService = game:GetService("MemoryStoreService")
@@ -28,7 +28,7 @@ SavedRobots.__index = SavedRobots
 
 -- The MemoryStore sorted map, wrapped as a Store.
 function SavedRobots.MemoryStore(name: string?): any
-	local map = MemoryStoreService:GetSortedMap(name or "CombatSavedRobots_v1")
+	local map = MemoryStoreService:GetSortedMap(name or "CombatSavedRobots_v2")
 	return {
 		Set = function(key: string, value: any, sortKey: number)
 			map:SetAsync(key, value, P.SavedRobotDays * 86400, sortKey)
@@ -61,7 +61,7 @@ function SavedRobots.new(deps: any?)
 end
 
 -- Saves a copy of the player's robot. fighter: RobotService:GetFighter (unnormalised).
--- entry: the queue entry (Rating, Power, PveCleared, Games). Never yields.
+-- entry: the queue entry (Power, PveCleared, Games). Never yields.
 function SavedRobots:Save(player: any, fighter: any, entry: any, ownerName: string?)
 	local userId = player.UserId
 	local now = self._now()
@@ -72,7 +72,6 @@ function SavedRobots:Save(player: any, fighter: any, entry: any, ownerName: stri
 	local copy = {
 		UserId = userId,
 		OwnerName = ownerName,
-		Rating = entry.Rating,
 		Power = entry.Power,
 		PveCleared = entry.PveCleared,
 		Games = entry.Games,
@@ -91,7 +90,7 @@ function SavedRobots:Save(player: any, fighter: any, entry: any, ownerName: stri
 	local store = self:_usableStore()
 	if store then
 		task.spawn(function()
-			local ok, err = pcall(store.Set, tostring(userId), copy, entry.Rating)
+			local ok, err = pcall(store.Set, tostring(userId), copy, entry.Power)
 			if not ok then
 				self:_storeFailed("save", err)
 			end
@@ -114,22 +113,23 @@ function SavedRobots:_storeFailed(what: string, err: any)
 end
 
 local function valid(copy: any): boolean
-	return type(copy) == "table" and type(copy.UserId) == "number" and type(copy.Rating) == "number"
+	return type(copy) == "table" and type(copy.UserId) == "number"
 		and type(copy.Power) == "number" and type(copy.Fighter) == "table" and type(copy.Fighter.Stats) == "table"
 end
 
 -- Finds a copy for a queued player and calls done(copy or nil), possibly later (the lookup may yield).
 -- entry: the queue entry, with WaitedSeconds. Uses the same fairness rules as live matchmaking.
-function SavedRobots:Find(entry: any, ranked: boolean, compatible: (any, any) -> boolean, score: (any, any) -> number, done: (any?) -> ())
+function SavedRobots:Find(entry: any, compatible: (any, any) -> boolean, score: (any, any) -> number, done: (any?) -> ())
 	local userId = entry.Player.UserId
-	local window = if ranked then P.MaxRatingWindow else P.SavedRobotCasualRatingWindow
+	-- Nobody outside this range could be matched however long the player waits.
+	local low, high = entry.Power / P.MaxPowerRatio, entry.Power * P.MaxPowerRatio
 	local function choose(candidates: { any })
 		local best, bestScore = nil, math.huge
 		local seen = {}
 		for _, copy in candidates do
 			if valid(copy) and copy.UserId ~= userId and not seen[copy.UserId] then
 				seen[copy.UserId] = true
-				local other = { Rating = copy.Rating, Power = copy.Power, PveCleared = copy.PveCleared or 0, Games = copy.Games or 0, WaitedSeconds = entry.WaitedSeconds }
+				local other = { Power = copy.Power, PveCleared = copy.PveCleared or 0, Games = copy.Games or 0, WaitedSeconds = entry.WaitedSeconds }
 				if compatible(entry, other) then
 					-- Prefer someone new over the robot they fought last time.
 					local s = score(entry, other) + (if self._lastOpponent[userId] == copy.UserId then 10 else 0)
@@ -146,7 +146,7 @@ function SavedRobots:Find(entry: any, ranked: boolean, compatible: (any, any) ->
 	end
 	local nearby = {}
 	for _, copy in self._local do
-		if math.abs(copy.Rating - entry.Rating) <= window then
+		if copy.Power >= low and copy.Power <= high then
 			table.insert(nearby, copy)
 		end
 	end
@@ -156,7 +156,7 @@ function SavedRobots:Find(entry: any, ranked: boolean, compatible: (any, any) ->
 		return
 	end
 	task.spawn(function()
-		local ok, result = pcall(store.Range, entry.Rating - window, entry.Rating + window, 100)
+		local ok, result = pcall(store.Range, low, high, 100)
 		if ok and type(result) == "table" then
 			for _, copy in result do
 				table.insert(nearby, copy)

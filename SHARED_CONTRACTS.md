@@ -215,7 +215,7 @@ ClickService.GetState(player): { Combo, Charge, OverchargeActive }?
 ## 6. RNG, luck and paid random items **(Implemented: `RngService`, `MachineService`, `Shared.Probability`)**
 
 - All random outcomes that affect inventory come from `RngService` / `MachineService` on the server, from pools in `Config.LootPools`. No other script rolls rewards.
-- **Luck:** `L = clamp((1 + additive) × multipliers, 1, MaxLuck = 10)`. Additive: Luck upgrades, Luck boosts, collection bonus (+0.01 per discovered definition, max +0.25), event/weather `Add` modifiers, registered sources. Multipliers: event/weather `Multiply` modifiers, registered sources.
+- **Luck:** `L = clamp((1 + additive) × multipliers, 1, MaxLuck = 10)`. Additive: Luck upgrades, Luck boosts, collection bonus (+0.005 per discovered definition, max +0.1), event/weather `Add` modifiers, registered sources. Multipliers: event/weather `Multiply` modifiers, registered sources.
 - **How luck changes odds:** `weight' = weight × L ^ LuckScaling(rarity)` then normalise to 100%. Common has scaling 0; rarer tiers grow faster. A weight of 0 stays 0 (luck can never add a rarity a pool lacks). `Exclusive` ignores luck. Pools with `LuckAllowed = false` ignore luck.
 - **Rolling:** rarity first, then a definition among the pool's entries that can drop at that rarity. `ConfigValidator` refuses to start Core if any rarity with weight has no eligible definition.
 - **Pity:** pool rule `{ Rarity, Threshold }`: after `Threshold - 1` opens without at least that rarity, the next open is guaranteed at least that rarity. Counters persist in `Rng.Pity`.
@@ -309,7 +309,7 @@ All numbers live in `Config.PartEconomy`; Person 4 may tune them by PR. `Shared.
 | **Salvage** | Destroys parts for **Scrap**: `base[rarity] × condition factor × quality factor × finish bonus`. Base: Common 20 … Secret 25,000. |
 | **Sell** | Destroys parts for **Credits**, same factors. Base: Common 4 … Secret 2,000. Also refunds 50% of the Credits spent upgrading the part. |
 | **Factors** | condition `0.6 + 0.008 × Condition` (×0.61 at 1%, ×1.40 at 100%); quality `0.9 + 0.2 × Quality`; finish (mutation) ×1.25. |
-| **Discovery** | The first part of a definition at a rarity the player hasn't had pays Credits once: Common 25 … Secret 15,000. Not for `Admin`/`Test` grants. Trades count. Paid inside the grant; `OpenMachine` returns `DiscoveryReward`; `Collection.Discovered[def].Rarities` is the achievement state. |
+| **Discovery** | The first part of a definition at a rarity the player hasn't had pays Credits once: Common 3, Epic 20, Legendary 40, Mythic 80, Secret 600, Primordial 1,500 (`Config.PartEconomy.Discovery`). Not for `Admin`/`Test` grants. Trades count. Paid inside the grant; `OpenMachine` returns `DiscoveryReward`; `Collection.Discovered[def].Rarities` is the achievement state. |
 
 ```lua
 PartMath.conditionMultiplier(c) / conditionLabel(c) / levelMultiplier(level) / upgradedStat(rolled, level)
@@ -438,6 +438,15 @@ No schema change: the new saved tables in `Progression` are optional.
 - **Market** (Persons 1 and 4): a part on a robot can be listed and comes off every robot in the same change; a locked part is always refused. Core: `LoadoutService.UnequipEverywhere(player, uid)` and `InventoryService.TakeOut(..., { Unequip = true })`. Filters and sorting run on the client (`UI/Lib/PartFilter`, `UI/Components/FilterPanel`) over the 200 cheapest listings the server reads.
 - **World** (Person 3): six flying fight screens (`World/FlyingScreens`), rarity-coloured robot names, quieter steps. The HUD's station button and the "no friends" chip are gone.
 
+### 11g. Timing circles, challenge modes, no ranked **(Implemented by Person 1 across areas, v1.10: each owner please review your part)**
+
+- **Ranked is gone** (Person 2): no ratings, divisions, `Combat_GetLeaderboard`, `RankedLeaderboard` boards or Global board. `Combat_JoinQueue` takes `"Casual"` only. Old saves keep `Pvp.Rating`, `Peak` and `Games`; no new feature should use them.
+- **Challenges** (Persons 2, 3): `Combat_Challenge(userId, bestOf 1|3|5, private, rule)`; `rule` is a `CombatConfig.ChallengeRules` id. Errors `InvalidBestOf`, `InvalidRule`. Challenges, battle packets, `ListBattles` and the feed carry `Rule`.
+- **Timing circles** (Person 2): `Combat_HitCircle(kind, beat)` -> `{ ok, Value = { Applied }, err? }`. Events `Combat_BattleUpdate(update)` (the fight's own players and spectators) and `Combat_FeedUpdate(update)` (everyone) carry the changed rest of a fight; join it on with `Shared.Combat.BattlePatch`. **A battle packet can now change after it was sent**, so anything that keeps one must apply updates.
+- **Result card** (Person 3): `Shared.Combat.VictoryCard`. Rewards on it come from the `BattleReward` notice.
+- **Smaller collection rewards** (Person 4): first finds, collection milestones, collection luck and the Collection Bonus upgrade; numbers in `Config`. Rewards already paid stay paid.
+- **Map** (Person 3): the Showcase station (`InspectionBay`) is removed; the parts shop stands there. `Services/ShopStall` also removes the old station from a map built earlier.
+
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
@@ -526,7 +535,7 @@ No remotes are needed: this is server-to-client display data only.
     Version = 1,
     Robots = { ["<loadout index>"] = { Name: string, Style: StyleId } },  -- abilities come from the parts (11e)
     Pve = { Cleared: number },                                  -- highest PvE level beaten, 0..60
-    Pvp = { Rating, Peak, Games, Wins, Losses, Draws: number },
+    Pvp = { Wins, Losses, Draws: number, Rating, Peak, Games: number },  -- the last three are left from ranked; nothing uses them
   }
   ```
 - **Stat meaning:**
@@ -539,16 +548,16 @@ No remotes are needed: this is server-to-client display data only.
 - **Stable ids.**
   - Styles: `Aggressor`, `Heavyweight`, `Technical`, `Defensive`, `Berserker`.
   - Abilities: `Overdrive`, `TitanPunch`, `EmpBurst`, `ReinforcedGuard`, `AdrenalineSurge`, `Counterstrike`, `InfernoDrive`, `CriticalProtocol`.
-  - PvP divisions: `Bronze`, `Silver`, `Gold`, `Platinum`, `Diamond`, `Champion`.
+  - Challenge game modes: `Classic`, `FairFight`, `SuddenDeath`, `Marathon`, `PowerSurge`, `FistsOnly`, `CritChaos`, `RobotSwap`.
 - **Remotes.** Declared in `Remotes.CombatDefinitions` and merged into `Remotes.Definitions`, all `Combat_*`. Client functions return `{ ok, Value?, err? }`. The server sends `Combat_BattleStarted` (the whole battle, once), `Combat_BattleFinished`, `Combat_ChallengeReceived`, `Combat_ChallengeAnswered` and `Combat_ProfileChanged`. Clients use `Shared.Combat.CombatNet`.
   - Battle packet fighters (`Fighters.A` / `.B`): `Name, Style, Abilities, Passive, Mechanics, PowerRating, Visual, CooldownMultiplier`. PvP adds `UserId, OwnerName` (the player's display name; robots often share a name). A saved robot also has `Saved = true` (the battle has `Players.A` only). PvE's opponent adds `Level, Tier, Boss, Color`.
-  - Battle summary (`Combat_BattleFinished`): `BattleId, Mode, Winner ("A"|"B"|"Draw"), Reason ("Normal"|"Forfeit"|"Cancelled")`. `Cancelled` (the player left a campaign fight; sent to spectators and the feed only) has no `Winner`. PvE adds `Level, FirstClear`; PvP adds `RatingChange = { A?, B? }` and `Division = { A?, B? }` (ranked only), and `Saved = true` against a saved robot.
+  - Battle summary (`Combat_BattleFinished`): `BattleId, Mode, Winner ("A"|"B"|"Draw"), Reason ("Normal"|"Forfeit"|"Cancelled")`. `Cancelled` (the player left a campaign fight; sent to spectators and the feed only) has no `Winner`. PvE adds `Level, FirstClear`; PvP adds `Saved = true` against a saved robot.
   - `Combat_Challenge` takes the target's `UserId`. It may be negative in Studio tests; the server checks that the player is in the game.
 - **Hooks** (server, `Combat.CombatServices`):
   ```lua
   CombatServices.Battles:SetOnFinished(fn(player, outcome))   -- Person 4 grants rewards; combat grants nothing
   -- outcome: { BattleId, Mode, Won, Draw, Level?, Tier?, Boss?, FirstClear?, DeclaredRewards? = { Scrap, Credits },
-  --            Ranked?, Division?, OpponentUserId?, Forfeit?, Saved? }   -- Saved: fought a copy of OpponentUserId's robot
+  --            OpponentUserId?, Forfeit?, Saved? }   -- Saved: fought a copy of OpponentUserId's robot
   ```
 - **Person 3.**
   - Arena markers are parts with attribute `ArenaMarker` = `RedCorner` / `BlueCorner` / `RedEntrance` / `BlueEntrance`.
@@ -556,9 +565,8 @@ No remotes are needed: this is server-to-client display data only.
   - World modifiers (optional): if `WorldEventService.GetActiveModifiers()` exists, combat reads `CombatThemeBoost` and `CritChanceBonus` (0 to 0.25) from it. It doesn't exist yet (13.5), so combat uses none.
   - `Shared.Combat.CombatPresenter.Crowd` and `.Moment` signals are available.
   - Sound ids go in `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`. Combat mutes them when the `SoundEffects` setting is off, and drops camera shake, slow motion and the banner pop when `ReducedMotion` is on.
-  - Ranked leaderboard: `CombatNet.GetLeaderboard()` returns `{ Entries = { { Rank, UserId, Name, Rating, Division } }, UpdatedAt }` (top 50, cached server-side, `Combat_GetLeaderboard`). Or tag any part `RankedLeaderboard` and combat fills it with a top 10 board (attribute `LeaderboardFace` picks the face; Front by default).
   - Deleted presets: combat listens to `LoadoutService.OnLoadoutDeleted` and moves robot names and styles down with the presets (one non-yielding update).
-  - Tutorial fight: `CombatNet.StartTutorial()` (`Combat_StartTutorial`, returns the battle id) starts a short (about 20 s), easy fight against a Training Dummy that the player always wins, even with an unfinished robot. It is private and gives no progress, rating or rewards. Its `Combat_BattleFinished` summary has `Tutorial = true`, and combat's client then calls `CoreClient.SetTutorialDone()`.
+  - Tutorial fight: `CombatNet.StartTutorial()` (`Combat_StartTutorial`, returns the battle id) starts a short (about 20 s), easy fight against a Training Dummy that the player always wins, even with an unfinished robot. It is private and gives no progress or rewards. Its `Combat_BattleFinished` summary has `Tutorial = true`, and combat's client then calls `CoreClient.SetTutorialDone()`.
   - Battle feed for TVs and billboards: `Shared.Combat.BattleFeed` (client). It is started by combat's client; screens call `BattleFeed.GetLive()` when they redraw: `{ { BattleId, Mode, BestOf, RingId?, Game, Phase, Winner?, Forfeit, Saved, A = { Name, Owner?, Health, MaxHealth }, B = {...} } }`, and can listen to `BattleFeed.Changed`. The server sends each public battle once to everyone when it starts (`Combat_FeedStarted`, a spectator packet) and when it ends (`Combat_FeedFinished`, the summary); health is replayed locally. `Combat_GetFeed` returns battles already running, for players who just joined.
   - Rings (Person 3 places them): a `Model` tagged `CombatRing` with a number attribute `RingId`, containing that ring's `ArenaMarker` parts. Each battle gets the lowest free ring (`RingId` in its packet) and plays there. A player within `CombatConfig.Rings.WatchRadius` (35 studs, or the ring's `WatchRadius` attribute) of a ring with a live public fight spectates it; walking away gives the normal camera back. With no tagged rings, fights play at the nearest arena markers as before.
 
@@ -588,11 +596,11 @@ All `Progression_*`, declared in `Remotes.ProgressionDefinitions`, used through 
 A public call to start a fight between two chosen players:
 ```lua
 BattleService:StartTournamentMatch(a, b, { BestOf = 1 | 3 }): (battle?, reason?)
--- Mode "Tournament", ranked stat normalisation, no rating change, both removed from the queue, spectatable
+-- Mode "Tournament", evened-out stats, both removed from the queue, spectatable
 ```
 Until it exists, `Progression.TournamentCombat` calls the private `_startPvp`, and only there. Please tell Person 4 before changing `_startPvp`.
 
-**Built by Person 2** (`combat-team-tasks`): `BattleService:StartTournamentMatch(a, b, { BestOf })` exists as described. It also refuses `InvalidBestOf`, `InvalidTarget` (same player twice) and `Busy`. Its outcome has `Mode = "Tournament"`, `Ranked = false`. `Progression.TournamentCombat` already prefers it, so no change is needed there.
+**Built by Person 2** (`combat-team-tasks`): `BattleService:StartTournamentMatch(a, b, { BestOf })` exists as described. It also refuses `InvalidBestOf`, `InvalidTarget` (same player twice) and `Busy`. Its outcome has `Mode = "Tournament"`. `Progression.TournamentCombat` already prefers it, so no change is needed there.
 
 ### 15.5 Requests to Person 1
 
@@ -723,3 +731,4 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.7 | 2026-12-21 | Section 11d: public stats and four boards, weekly and monthly gifts, controllers, reveal scenes, part effects, hit sparks. New save field `Controllers`, no version change. |
 | 1.8 | 2026-12-21 | Section 11e: Achievement Book, emotes, KO finishers, victory cutscenes, cosmetic crates and packs, `Look` in the battle packet, shops dressed by title. No schema change. |
 | 1.9 | 2026-12-21 | Section 11f: abilities belong to parts (`Combat_SetAbilities` removed), passives, 60 campaign levels, market filters and listing equipped parts, flying screens. No save change. |
+| 1.10 | 2026-12-21 | Section 11g: ranked removed, eight challenge modes and best of five, timing circles (`Combat_HitCircle`, `Combat_BattleUpdate`, `Combat_FeedUpdate`), smaller collection rewards, Showcase replaced by the parts shop. No schema change. |

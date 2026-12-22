@@ -163,20 +163,20 @@ return function(t)
 
 	t.test("a tournament match: normalised stats, no rating change, out of the queue, on the feed", function()
 		local k = K.new(); local a = k:player({ rarity = "Legendary" }); local b = k:player()
-		assert(k.battles:JoinQueue(a, "Ranked"))
+		assert(k.battles:JoinQueue(a, "Casual"))
 		local battle = assert(k.battles:StartTournamentMatch(a, b, { BestOf = 3 }))
 		expect.equal(battle.Mode, "Tournament"); expect.equal(battle.BestOf, 3); expect.equal(battle.Private, false)
 		local raw = assert(k.robots:GetFighter(a))
-		expect.truthy(battle.Fighters.A.Stats.MaxHealth ~= raw.Stats.MaxHealth) -- normalised like ranked
+		expect.truthy(battle.Fighters.A.Stats.MaxHealth ~= raw.Stats.MaxHealth) -- evened out
 		expect.equal(k.broadcasts[1].name, "Combat_FeedStarted")
 		k.clock += 1000; k.battles:Update() -- the old queue entry must not start a second fight
 		expect.equal(#k:sentTo(a, "Combat_BattleStarted"), 1)
 		local rating = k.data[a.UserId].Robots.Pvp and k.data[a.UserId].Robots.Pvp.Rating
 		k:finishAll()
 		local summary = k:sentTo(a, "Combat_BattleFinished")[1]
-		expect.equal(summary.Mode, "Tournament"); expect.equal(summary.RatingChange.A, nil)
+		expect.equal(summary.Mode, "Tournament")
 		expect.equal(k.data[a.UserId].Robots.Pvp.Rating, rating or CombatConfig.Pvp.StartRating)
-		expect.equal(k.finished[1].outcome.Mode, "Tournament"); expect.equal(k.finished[1].outcome.Ranked, false)
+		expect.equal(k.finished[1].outcome.Mode, "Tournament")
 	end)
 	t.test("tournament matches refuse bad requests", function()
 		local k = K.new(); local a = k:player(); local b = k:player()

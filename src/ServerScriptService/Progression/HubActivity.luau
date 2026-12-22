@@ -88,7 +88,14 @@ local function shopAt(position: Vector3): string?
 				found[name] = model:GetPivot().Position
 			end
 		end
-		shops = found
+		local count = 0
+		for _ in found do
+			count += 1
+		end
+		if count == #Achievements.Shops then
+			shops = found -- all there (the parts shop is built while the server starts)
+		end
+		return nil
 	end
 	for name, at in shops :: { [string]: Vector3 } do
 		if ((position - at) * Vector3.new(1, 0, 1)).Magnitude <= Achievements.ShopRange then

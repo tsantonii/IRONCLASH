@@ -230,6 +230,32 @@ function FightStage:_event(e: any)
 	end
 end
 
+-- The rest of the fight changed (BattleFeed.GetPacket gave a new packet).
+function FightStage:Patch(packet: any, from: number)
+	if self._stopped or not self.Playback:Patch(packet, from) then
+		return
+	end
+	self.Packet = packet
+	self._motion = FightMotion.new(packet, P.FightGap * P.RigScale)
+	self._windups = CombatPresenter.Windups(packet)
+	self._next = 1
+	local time = self.Playback:GetTime()
+	while self._windups[self._next] and self._windups[self._next].At < time do
+		self._next += 1
+	end
+	-- What this screen showed may not have happened after all.
+	local state = self.Playback:GetState()
+	for side, rig in self.Rigs do
+		if state.Health[side] > 0 and rig:IsDown() and state.Phase == "Fighting" then
+			rig:Play("Idle", { Fade = 0.3 })
+			self.Down = nil
+		elseif state.Health[side] <= 0 and not rig:IsDown() then
+			rig:Play(self:_koAnim(side), { Fade = 0.1 })
+			self.Down = side
+		end
+	end
+end
+
 function FightStage:Step(dt: number)
 	local steps = self.Playback:Advance(dt)
 	local time = self.Playback:GetTime()

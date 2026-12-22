@@ -74,7 +74,7 @@ return function(t)
 			;(require(builder) :: any).BuildInto(world, lib)
 			local signature = {
 				FightClub = "PunchBag", UpgradeStation = "Workbench", CollectionHall = "BookCover", EventBoard = "Calendar", TradingPlaza = "ScaleBeam",
-				InspectionBay = "Turntable", AssemblyStation = "Conveyor", ComponentStorage = "ForkliftBody", CraftStation = "Anvil",
+				AssemblyStation = "Conveyor", ComponentStorage = "ForkliftBody", CraftStation = "Anvil",
 			}
 			for name, prop in signature do
 				local shop = world:FindFirstChild(name, true)

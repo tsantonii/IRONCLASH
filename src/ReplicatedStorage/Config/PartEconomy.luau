@@ -131,24 +131,25 @@ PartEconomy.Value = {
 
 -- Collection achievements: the first time a player gets a part line (definition) at a rarity
 -- they have never had for it, they earn Credits. Paid once per definition and rarity.
+-- A small extra on top of the part itself: a common find pays less than a won fight, a legendary one less than a Foundry.
 PartEconomy.Discovery = {
 	Currency = "Credits",
 	Reward = {
-		Common = 25,
-		Uncommon = 50,
-		Rare = 100,
-		Epic = 250,
-		Legendary = 500,
-		Exotic = 750,
-		Mythic = 1000,
-		Divine = 2500,
-		Celestial = 5000,
-		Relic = 7500,
-		Seasonal = 7500,
-		Ascendant = 9000,
-		Secret = 15000,
-		Primordial = 40000,
-		Exclusive = 10000,
+		Common = 3,
+		Uncommon = 5,
+		Rare = 10,
+		Epic = 20,
+		Legendary = 40,
+		Exotic = 60,
+		Mythic = 80,
+		Divine = 150,
+		Celestial = 250,
+		Relic = 350,
+		Seasonal = 350,
+		Ascendant = 400,
+		Secret = 600,
+		Primordial = 1500,
+		Exclusive = 400,
 	},
 	-- Sources that never pay a discovery reward (support grants and tests). Trade is listed for clarity:
 	-- InventoryService skips the collection entirely for traded parts, so they never pay anyway.

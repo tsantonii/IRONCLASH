@@ -297,9 +297,6 @@ local economy = ProgressionRoot.build({
 		return if boardsAvailable then boardStore(name) else nil
 	end,
 	getNames = getNames,
-	rankedBoard = function()
-		return combatServices.Leaderboard and combatServices.Leaderboard:Get()
-	end,
 	combat = TournamentCombat.new(function()
 		return combatServices
 	end),
@@ -326,10 +323,6 @@ local economy = ProgressionRoot.build({
 	end,
 	players = function()
 		return Players:GetPlayers()
-	end,
-	division = function(rating)
-		local module = combatFolder and combatFolder:FindFirstChild("Rating")
-		return if module then (require(module) :: any).Division(rating) else nil
 	end,
 	-- FriendsHere is set by Services/FriendLuck on the server, so a client can't change what counts here.
 	friendBonus = function(player)

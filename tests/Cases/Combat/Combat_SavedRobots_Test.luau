@@ -15,8 +15,8 @@ return function(t)
 	local WAIT = CombatConfig.Pvp.SavedRobotWaitSeconds
 
 	-- owner queues (so a copy is saved) and leaves the queue again.
-	local function saveCopy(k, owner, mode)
-		assert(k.battles:JoinQueue(owner, mode or "Casual"))
+	local function saveCopy(k, owner)
+		assert(k.battles:JoinQueue(owner, "Casual"))
 		k.battles:LeaveQueue(owner)
 	end
 
@@ -50,27 +50,6 @@ return function(t)
 		local a = k.robots:GetArea(p).Pvp
 		expect.equal(a.Wins + a.Losses + a.Draws, 1)
 		expect.equal(k.battles:IsBusy(p), false)
-	end)
-
-	t.test("ranked against a saved robot changes only the live player's rating, on normalised stats", function()
-		local k = K.new({ saved = true })
-		local owner, p = k:player({ quality = 0.6 }), k:player({ quality = 0.6 })
-		saveCopy(k, owner, "Ranked")
-		assert(k.battles:JoinQueue(p, "Ranked"))
-		k.clock += WAIT; k.battles:Update()
-		local battle = assert(k.battles:GetBattleOf(p))
-		expect.equal(battle.Mode, "Ranked")
-		local raw = k.robots:GetFighter(owner)
-		expect.truthy(battle.Fighters.B.Stats.MaxHealth ~= raw.Stats.MaxHealth)
-		k:finishAll()
-		local summary = k:sentTo(p, "Combat_BattleFinished")[1]
-		if battle.Winner ~= "Draw" then
-			expect.truthy(summary.RatingChange.A ~= 0)
-		end
-		expect.equal(summary.RatingChange.B, nil)
-		expect.equal(type(summary.Division.A), "string")
-		expect.equal(k.robots:GetArea(owner).Pvp.Rating, 1000)
-		expect.equal(k.robots:GetArea(p).Pvp.Games, 1)
 	end)
 
 	t.test("nobody fights their own robot", function()

@@ -286,7 +286,8 @@ local function hubPoint(angle: number, r: number, y: number?): Vector3
 	return Vector3.new(math.cos(a) * r, y or 0, math.sin(a) * r)
 end
 
--- Nine stations, evenly spaced, leaving the gap at 270 degrees for the giant tree.
+-- Eight stations, 40 degrees apart. The gap at 270 degrees is for the giant tree, and the place at 130 is the parts
+-- shop's (Services/ShopStall builds it when the game starts).
 type Station = { Name: string, Angle: number, Accent: Color3, Title: string, Sub: string, Screen: string?, Action: string }
 
 local STATIONS: { Station } = {
@@ -295,7 +296,6 @@ local STATIONS: { Station } = {
 	{ Name = "CollectionHall", Angle = 10, Accent = C.Gold, Title = "Collection", Sub = "Every part ever found", Screen = "Collection", Action = "View" },
 	{ Name = "EventBoard", Angle = 50, Accent = C.Purple, Title = "Events", Sub = "Weather · events · seasons", Screen = "Events", Action = "View" },
 	{ Name = "TradingPlaza", Angle = 90, Accent = C.Cyan, Title = "Trading", Sub = "Buy · sell · trade", Screen = "Market", Action = "Open" },
-	{ Name = "InspectionBay", Angle = 130, Accent = C.Pink, Title = "Showcase", Sub = "Dances · KOs · victories", Screen = "Cosmetics", Action = "Show off" },
 	{ Name = "AssemblyStation", Angle = 170, Accent = C.Blue, Title = "Robots", Sub = "Build your robots", Screen = "Robots", Action = "Build" },
 	{ Name = "ComponentStorage", Angle = 210, Accent = Color3.fromRGB(150, 188, 226), Title = "Storage", Sub = "Your parts", Screen = "Robots", Action = "Open" },
 	{ Name = "CraftStation", Angle = 250, Accent = C.Orange, Title = "Craft", Sub = "Make new parts", Screen = "Craft", Action = "Craft" },
@@ -512,7 +512,6 @@ local STATION_LOOKS: { [string]: { Floor: { any }, Wall: { any } } } = {
 	CollectionHall = { Floor = { Color3.fromRGB(214, 208, 196), Enum.Material.Marble }, Wall = { Color3.fromRGB(96, 26, 40), Enum.Material.Fabric } },
 	EventBoard = { Floor = { Color3.fromRGB(40, 36, 60), Enum.Material.SmoothPlastic }, Wall = { Color3.fromRGB(30, 44, 86), Enum.Material.SmoothPlastic } },
 	TradingPlaza = { Floor = { Color3.fromRGB(128, 92, 58), Enum.Material.WoodPlanks }, Wall = { Color3.fromRGB(112, 82, 54), Enum.Material.WoodPlanks } },
-	InspectionBay = { Floor = { Color3.fromRGB(26, 26, 32), Enum.Material.SmoothPlastic }, Wall = { Color3.fromRGB(58, 24, 78), Enum.Material.Fabric } },
 	AssemblyStation = { Floor = { Color3.fromRGB(70, 76, 84), Enum.Material.DiamondPlate }, Wall = { Color3.fromRGB(168, 174, 182), Enum.Material.Metal } },
 	ComponentStorage = { Floor = { Color3.fromRGB(104, 104, 104), Enum.Material.Concrete }, Wall = { Color3.fromRGB(126, 132, 136), Enum.Material.CorrodedMetal } },
 	CraftStation = { Floor = { Color3.fromRGB(58, 52, 50), Enum.Material.Cobblestone }, Wall = { Color3.fromRGB(78, 58, 50), Enum.Material.Brick } },
@@ -868,61 +867,6 @@ function DRESS.TradingPlaza(k, _m, _cf, st)
 		k.box("Arrow", { 2.6, 0.7, 0.5 }, { side * 4.7, 16.1 + side * 0.9, 4.3 }, st.Accent, Enum.Material.Metal)
 		k.wedge("ArrowTip", { 0.5, 1, 1.2 }, { side * 6.5, 16.6 + side * 0.9, 4.3 }, st.Accent, Enum.Material.Metal, Vector3.new(0, -90 * side, 0))
 		k.wedge("ArrowTip", { 0.5, 1, 1.2 }, { side * 6.5, 15.6 + side * 0.9, 4.3 }, st.Accent, Enum.Material.Metal, Vector3.new(0, -90 * side, 180))
-	end
-end
-
-function DRESS.InspectionBay(k, m, cf, st)
-	-- Curtains, a star robot on a turntable under lights.
-	for i = -7, 7 do
-		if math.abs(i) > 2 then
-			k.rod("Curtain", "Y", 6.2, 1, { i, 4.2, 5 }, if i % 2 == 0 then Color3.fromRGB(150, 24, 60) else Color3.fromRGB(116, 16, 46), Enum.Material.Fabric)
-		end
-	end
-	k.rod("CurtainRail", "X", 15, 0.25, { 0, 7.4, 5 }, C.Gold)
-	k.rod("Turntable", "Y", 0.6, 4.6, { -5, 1.3, 1.6 }, C.Steel900, nil, true)
-	k.rod("TurntableRim", "Y", 0.16, 4.7, { -5, 1.45, 1.6 }, st.Accent, Enum.Material.Neon)
-	robot(m, cf * CFrame.new(-5, 1.6, 1.6) * CFrame.Angles(0, math.rad(-20), 0), st.Accent, 0.62)
-	local beam = k.rod("LightBeam", "Y", 6, 3.6, { -5, 4.6, 1.6 }, C.Warm, Enum.Material.Neon)
-	beam.Transparency = 0.93
-	-- A film camera on its tripod.
-	for i = 0, 2 do
-		local a = i * 120 + 30
-		local x, z = math.cos(math.rad(a)) * 0.8, math.sin(math.rad(a)) * 0.8
-		k.box("TripodLeg", { 0.14, 3, 0.14 }, { 5.2 + x * 0.6, 2.4, -2.2 + z * 0.6 }, C.Steel900, Enum.Material.Metal, Vector3.new(-math.sin(math.rad(a)) * 16, 0, math.cos(math.rad(a)) * 16))
-	end
-	k.box("Camera", { 1, 1.1, 1.8 }, { 5.2, 4.4, -2.2 }, C.Rubber, nil, Vector3.new(0, 70, 0))
-	k.rod("Lens", "X", 0.8, 0.7, { 4, 4.4, -1.8 }, C.Steel500)
-	for _, x in { 4.7, 5.9 } do
-		k.rod("Reel", "Z", 0.25, 1.2, { x, 5.5, -2.2 }, C.Steel900)
-	end
-	-- Director's chair and clapperboard.
-	k.box("ChairSeat", { 1.7, 0.2, 1.5 }, { 5.6, 2.6, 2.4 }, C.Red, Enum.Material.Fabric)
-	local back = k.box("ChairBack", { 1.7, 0.9, 0.14 }, { 5.6, 4, 3.1 }, C.Red, Enum.Material.Fabric)
-	k.text(back, "STAR", C.White)
-	for _, x in { 4.8, 6.4 } do
-		k.box("ChairLeg", { 0.15, 1.7, 1.4 }, { x, 1.8, 2.4 }, C.Bark, Enum.Material.Wood)
-		k.box("ChairPost", { 0.15, 1.9, 0.15 }, { x, 3.5, 3.1 }, C.Bark, Enum.Material.Wood)
-	end
-	local clap = k.box("Clapperboard", { 1.6, 1.1, 0.12 }, { 3.7, 1.9, 0.2 }, C.Rubber, nil, Vector3.new(-15, 20, 0))
-	k.text(clap, "TAKE 1", C.White)
-	k.box("ClapperTop", { 1.6, 0.25, 0.14 }, { 3.7, 2.7, 0.3 }, C.White, nil, Vector3.new(-15, 20, 14))
-	-- Studio lights and a red carpet with stars.
-	for _, x in { -7.3, -2.9 } do
-		k.rod("LightStand", "Y", 5.4, 0.16, { x, 3.7, -1.8 }, C.Steel500)
-		k.box("Softbox", { 1.5, 1.1, 0.7 }, { x, 6.5, -1.7 }, C.Rubber, nil, Vector3.new(20, if x < -5 then -145 else 145, 0))
-	end
-	k.box("RedCarpet", { 4.4, 0.06, 5 }, { 0, 1.03, -3.2 }, Color3.fromRGB(170, 20, 40), Enum.Material.Fabric)
-	-- Roof: a giant star between searchlights.
-	for i = 0, 4 do
-		local a = i * 72
-		local r = math.rad(a)
-		k.box("Star", { 1.5, 2.6, 0.7 }, { -math.sin(r) * 1.3, 16.4 + math.cos(r) * 1.3, 4.3 }, C.Gold, Enum.Material.Metal, Vector3.new(0, 0, a))
-		k.box("StarTip", { 0.95, 0.95, 0.66 }, { -math.sin(r) * 2.6, 16.4 + math.cos(r) * 2.6, 4.3 }, C.Gold, Enum.Material.Metal, Vector3.new(0, 0, a + 45))
-	end
-	for _, side in { -1, 1 } do
-		k.box("Searchlight", { 1.5, 1.5, 1.5 }, { side * 5.8, 14.3, 4.2 }, C.Steel900, Enum.Material.Metal, Vector3.new(0, 0, -side * 20))
-		local shaft = k.box("Searchbeam", { 0.9, 7, 0.9 }, { side * 7.1, 18, 4.2 }, C.Warm, Enum.Material.Neon, Vector3.new(0, 0, -side * 20))
-		shaft.Transparency = 0.86
 	end
 end
 

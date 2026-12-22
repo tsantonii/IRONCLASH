@@ -4,6 +4,13 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `core-systems` · The owner's fight and map list, built by Person 1 across the areas (each owner please review your part):
+  - **Fights:** timing circles (2x speed every 2 s, +20 stamina every 4 s), a spiral into every fight, a new victory card, no more dialogue.
+  - **PvP:** ranked removed; challenges have single, best of 3 and best of 5, and eight game modes.
+  - **Collection** rewards, luck and milestones scaled down.
+  - **World:** the Showcase is gone; the parts shop stands there with a stock yard and a repair yard.
+  - **UI:** price icons no longer cover the words on buttons and cards.
+  - SHARED_CONTRACTS v1.10. 661 tests passing.
 - 2026-12-21 · `combat-campaign` · The owner's campaign, abilities and market list, built by Person 2 across the areas:
   - **Campaign:** 30 more fights (60 in all) with unique character designs, moves and lines; 33 new Blender animations.
   - **Abilities** belong to parts now: 23 abilities on Systems and Neuroptics, 9 passives on Wiring. No more picking in Setup.

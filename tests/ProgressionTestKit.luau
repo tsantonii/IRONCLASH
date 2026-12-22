@@ -217,9 +217,6 @@ function Kit.new(opts)
 			end
 			return names
 		end,
-		rankedBoard = function()
-			return self.ranked
-		end,
 		combat = self.combat,
 		market = {
 			OwnsPass = function(userId, passId)

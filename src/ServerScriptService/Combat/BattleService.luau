@@ -5,15 +5,19 @@
 -- Battle flow (one state machine for every mode):
 --   Intro (entrances) -> Fighting (the event log plays) -> Finished (results applied) -> removed
 -- The server simulates the whole fight when the battle starts (BattleEngine, server-chosen seed), sends
--- the log to the players once, and applies results (PvE progress, ranked rating, rewards) only when the
+-- the log to the players once, and applies results (PvE progress, rewards) only when the
 -- playback time has passed, so results line up with what players watch. Nothing runs per frame:
 -- Update(now) is called by one loop about once a second for every battle in the server.
 --
--- Modes: "Pve", "Casual", "Ranked" (normalised stats, rating), "Challenge" (direct, optionally best of
--- three), "Private" (a challenge nobody can spectate). Spectators get one start packet and one result.
+-- Modes: "Pve", "Casual", "Tournament" (normalised stats), "Challenge" (direct; best of 1, 3 or 5, with one of
+-- CombatConfig.ChallengeRules), "Private" (a challenge nobody can spectate). There is no ranked mode.
 --
--- Disconnects: in PvP the player who leaves before the battle finishes forfeits (loses, and in ranked
--- loses rating); the other player wins. A PvE battle someone leaves is cancelled with no result.
+-- Timing circles (CombatConfig.Circles): while a fight plays, its fighters hit circles (HitCircle). Each hit is
+-- checked here, then the game being played is simulated again with the same seed plus that boost. Everything up
+-- to the boost is identical, so only the rest is sent (BattlePatch): to the fighters and spectators at once, to
+-- the screens around the map every few seconds.
+--
+-- Disconnects: in PvP the player who leaves before the battle finishes forfeits (loses); the other player wins. A PvE battle someone leaves is cancelled with no result.
 --
 -- Dependencies (BattleService.new(deps)):
 --   Robots           RobotService
@@ -25,27 +29,29 @@
 --   SavedRobots      optional SavedRobots: queued players with nobody to fight get a saved robot
 --   GetLook          optional (player) -> { KO, Victory }: Config.Cosmetics ids, only for show (Person 4)
 --   OnWatched        optional (spectator) when a fight they watched reached its end
---   OnRatingChanged  optional (player, rating) after a ranked result (the leaderboard); errors are contained
 --   Now, NewSeed     optional, for tests
 --
--- Saved robots: a Casual or Ranked battle against a copy of another player's robot has Players.A only
--- and battle.Saved = { UserId, OwnerName, Rating }. Only the live player gets a result.
+-- Saved robots: a Casual battle against a copy of another player's robot has Players.A only
+-- and battle.Saved = { UserId, OwnerName }. Only the live player gets a result.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
 local BattleEngine = require(script.Parent.BattleEngine)
 local Opponents = require(script.Parent.Opponents)
-local Rating = require(script.Parent.Rating)
+local Matchmaking = require(script.Parent.Matchmaking)
 local RobotAssembler = require(script.Parent.RobotAssembler)
 
+local BattlePatch = require(ReplicatedStorage.Shared.Combat.BattlePatch) :: any
+
 local B = CombatConfig.Battle
+local C = CombatConfig.Circles
 local P = CombatConfig.Pvp
 
 local BattleService = {}
 BattleService.__index = BattleService
 
-local MODES = { Casual = true, Ranked = true }
+local MODES = { Casual = true }
 
 function BattleService.new(deps: any)
 	assert(type(deps) == "table" and deps.Robots, "BattleService.new needs deps.Robots")
@@ -62,7 +68,6 @@ function BattleService.new(deps: any)
 	end
 	self._now = deps.Now or os.clock
 	self._saved = deps.SavedRobots
-	self._onRating = deps.OnRatingChanged
 	self._getLook = deps.GetLook
 	self._onWatched = deps.OnWatched
 	local rng = Random.new()
@@ -79,7 +84,7 @@ end
 
 -- Person 4: fn(player, outcome) is called once per player when a battle finishes (rewards, quests).
 -- outcome: { BattleId, Mode, Won, Draw, ... } with Level/Tier/Boss/FirstClear/DeclaredRewards for PvE,
--- Ranked/OpponentUserId/Forfeit/Division for PvP. Must not yield for long; errors are contained.
+-- OpponentUserId/Forfeit for PvP. Must not yield for long; errors are contained.
 function BattleService:SetOnFinished(fn: (any, any) -> ())
 	self._onFinished = fn
 end
@@ -158,14 +163,20 @@ local function publicFighter(fighter: any, extra: any?): any
 	return view
 end
 
--- Simulates one game or a best-of-three series.
-function BattleService:_simulate(a: any, b: any, bestOf: number, maxDuration: number): ({ any }, string)
+-- Works out one game or a series. `sim` keeps everything needed to do it again when a player hits a circle:
+-- { A, B, BestOf, MaxDuration, World, Seeds, Boosts = { [game] = { { T, Side, Kind } } }, Results }.
+-- Games already in sim.Results are used as they are.
+function BattleService:_simulate(sim: any): ({ any }, string)
 	local games = {}
 	local wins = { A = 0, B = 0 }
-	local needed = math.floor(bestOf / 2) + 1
-	local world = self._getWorld() or {}
-	for _ = 1, bestOf do
-		local result = BattleEngine.Simulate(a, b, { Seed = self._newSeed(), MaxDuration = maxDuration, World = world })
+	local needed = math.floor(sim.BestOf / 2) + 1
+	for g = 1, sim.BestOf do
+		local result = sim.Results[g]
+		if result == nil then
+			sim.Seeds[g] = sim.Seeds[g] or self._newSeed()
+			result = BattleEngine.Simulate(sim.A, sim.B, { Seed = sim.Seeds[g], MaxDuration = sim.MaxDuration, World = sim.World, Boosts = sim.Boosts[g] })
+			sim.Results[g] = result
+		end
 		table.insert(games, result)
 		if result.Winner ~= "Draw" then
 			wins[result.Winner] += 1
@@ -178,22 +189,36 @@ function BattleService:_simulate(a: any, b: any, bestOf: number, maxDuration: nu
 	return games, winner
 end
 
-function BattleService:_start(mode: string, players: any, fighters: any, options: any): any
-	local bestOf = options.BestOf or 1
-	local games, seriesWinner
-	if options.Games then -- already simulated (the tutorial fight picks its own)
-		games, seriesWinner = options.Games, options.Winner
-	else
-		games, seriesWinner = self:_simulate(fighters.A, fighters.B, bestOf, options.MaxDuration or B.MaxDuration.Standard)
-	end
+-- Battle seconds from the entrances to the end of the last pose.
+local function playTimeOf(games: { any }): number
 	local playTime = B.IntroSeconds + B.OutroSeconds + B.SeriesGapSeconds * (#games - 1)
 	for _, g in games do
 		playTime += g.Duration
 	end
+	return playTime
+end
+
+function BattleService:_start(mode: string, players: any, fighters: any, options: any): any
+	local bestOf = options.BestOf or 1
+	local world = table.clone(self._getWorld() or {})
+	world.CombatThemeBoost = if type(world.CombatThemeBoost) == "table" then table.clone(world.CombatThemeBoost) else nil
+	-- The tutorial fight comes with its own first game already worked out.
+	local sim = options.Sim or {
+		A = fighters.A, B = fighters.B, BestOf = bestOf, MaxDuration = options.MaxDuration or B.MaxDuration.Standard,
+		World = world, Seeds = {}, Results = {},
+	}
+	sim.Boosts = {}
+	local games, seriesWinner = self:_simulate(sim)
+	local playTime = playTimeOf(games)
 	local now = self._now()
 	local battle = {
 		Id = self:_id("b"),
 		Mode = mode,
+		Rule = options.Rule, -- a CombatConfig.ChallengeRules id, for challenges
+		Sim = sim,
+		CirclesUsed = {}, -- "game:side:kind:beat"
+		FeedDirty = {}, -- game -> the earliest T the screens haven't heard about
+		FeedAt = now,
 		Private = options.Private == true,
 		BestOf = bestOf,
 		Players = players,
@@ -239,8 +264,108 @@ local function played(battle: any, now: number): number
 	return math.clamp(battle.Position + (now - battle.SpeedAt) * battle.Speed, 0, battle.PlayTime)
 end
 
+-- Which game is being fought at battle time `position`, and how far into it. Nil during entrances, gaps and poses.
+local function gameAt(battle: any, position: number): (number?, number)
+	local t = B.IntroSeconds
+	for g, game in battle.Games do
+		if position >= t and position < t + game.Duration then
+			return g, position - t
+		end
+		t += game.Duration + B.SeriesGapSeconds
+	end
+	return nil, 0
+end
+
+-- What changed since `dirty` (game -> earliest T), for people who know the fight up to there.
+local function updateOf(battle: any, dirty: { [number]: number }): any
+	local pieces = {}
+	for g, game in battle.Games do
+		if dirty[g] then
+			table.insert(pieces, BattlePatch.Piece(g, game, dirty[g]))
+		elseif g > battle.KnownGames then -- the series got longer than some of them ever heard
+			table.insert(pieces, BattlePatch.Piece(g, game, 0))
+		end
+	end
+	return { BattleId = battle.Id, Winner = battle.Winner, Count = #battle.Games, Games = pieces }
+end
+
+--[[
+	A fighter clicked a timing circle. kind: "Speed" | "Stamina"; beat: 1, 2, 3... in the game being fought.
+	Returns { Applied } or nil and why not. Applied is false when the fight is too close to its end to change.
+]]
+function BattleService:HitCircle(player: any, kind: any, beat: any): (any?, string?)
+	local battle = self:GetBattleOf(player)
+	if battle == nil or battle.Finished then
+		return nil, "InvalidBattle"
+	end
+	local cfg = C.Kinds[kind]
+	if cfg == nil or type(beat) ~= "number" or beat % 1 ~= 0 or beat < 1 then
+		return nil, "InvalidCircle"
+	end
+	local now = self._now()
+	local position = played(battle, now)
+	local g, t = gameAt(battle, position)
+	if g == nil then
+		return nil, "NotNow"
+	end
+	local due = cfg.First + (beat - 1) * cfg.Every
+	if t < due - C.Early or t > due + C.Late then
+		return nil, "BadTiming"
+	end
+	local side = if battle.Players.A == player then "A" else "B"
+	local used = g .. ":" .. side .. ":" .. kind .. ":" .. beat
+	if battle.CirclesUsed[used] then
+		return nil, "AlreadyHit"
+	end
+	battle.CirclesUsed[used] = true
+
+	local from = math.ceil((t + C.Lead * battle.Speed) * B.TickRate) / B.TickRate
+	local sim = battle.Sim
+	local before = sim.Results[g]
+	if from > before.Duration - 0.05 then
+		return { Applied = false }
+	end
+	local boosts = table.clone(sim.Boosts[g] or {})
+	table.insert(boosts, { T = from, Side = side, Kind = kind })
+	local old = sim.Boosts[g]
+	sim.Boosts[g], sim.Results[g] = boosts, nil
+	local games, winner = self:_simulate(sim)
+	if battle.Tutorial and winner ~= "A" then -- the tutorial fight is always won
+		sim.Boosts[g], sim.Results[g] = old, before
+		return { Applied = false }
+	end
+	battle.Games, battle.Winner = games, winner
+	battle.PlayTime = playTimeOf(games)
+	battle.Position, battle.SpeedAt = position, now
+	battle.EndsAt = now + (battle.PlayTime - position) / battle.Speed
+
+	local update = updateOf(battle, { [g] = from })
+	for _, fighter in battle.Players do
+		self:_send_(fighter, "Combat_BattleUpdate", update)
+	end
+	for _, spectator in battle.Spectators do
+		self:_send_(spectator, "Combat_BattleUpdate", update)
+	end
+	battle.FeedDirty[g] = math.min(battle.FeedDirty[g] or math.huge, from)
+	self:_updateFeed(battle, now)
+	return { Applied = true }
+end
+
+-- Tells the screens around the map how a fight changed, at most every FeedSeconds (sooner when it is about to end).
+function BattleService:_updateFeed(battle: any, now: number)
+	if battle.Private or battle.Finished or next(battle.FeedDirty) == nil then
+		return
+	end
+	local ending = battle.PlayTime - B.OutroSeconds - played(battle, now) < 2 * battle.Speed
+	if ending or now - battle.FeedAt >= C.FeedSeconds then
+		battle.FeedAt = now
+		self:_broadcast_("Combat_FeedUpdate", updateOf(battle, battle.FeedDirty))
+		battle.FeedDirty = {}
+	end
+end
+
 -- A fighter asks for the fight to play at FastSpeed (or normally again). With two players in the fight both
--- must want it. The result was decided when the fight started; only how long it takes to watch changes.
+-- must want it. Only how long it takes to watch changes.
 function BattleService:SetSpeed(player: any, fast: any): (any?, string?)
 	local battle = self:GetBattleOf(player)
 	if battle == nil or battle.Finished then
@@ -325,10 +450,12 @@ function BattleService:_packet(battle: any, side: string?, elapsed: number): any
 		elseif battle.Tutorial then { Tutorial = true }
 		else { UserId = battle.Players.B and uid(battle.Players.B), OwnerName = ownerName(battle.Players.B) }
 	extraA.Look, extraB.Look = battle.Looks.A, battle.Looks.B
+	battle.KnownGames = math.min(battle.KnownGames or math.huge, #battle.Games)
 	return {
 		BattleId = battle.Id,
 		Mode = battle.Mode,
 		BestOf = battle.BestOf,
+		Rule = battle.Rule, -- a challenge's rules
 		YourSide = side, -- nil for spectators
 		RingId = battle.RingId, -- the ring it plays in (nil: the nearest arena)
 		Elapsed = elapsed, -- seconds already played (spectators joining late)
@@ -385,17 +512,20 @@ end
 
 -- Simulates the tutorial fight until the player wins in about TargetSeconds: the dummy's health is
 -- scaled toward that length, and a loss or a fight outside MinSeconds..MaxSeconds is simulated again.
-function BattleService:_tutorialGames(fighter: any): ({ any }?, any)
+-- Returns what _start needs to play it ({ A, B, Results, ... }), or nil.
+function BattleService:_tutorialGames(fighter: any): any?
 	local T = CombatConfig.Tutorial
 	local dummy = tutorialDummy()
 	local world = {} -- no world modifiers: the tutorial is the same for everyone
-	local best, bestGap = nil, math.huge
+	local best, bestGap, bestDummy = nil, math.huge, nil
 	for _ = 1, 12 do
 		local result = BattleEngine.Simulate(fighter, dummy, { Seed = self._newSeed(), MaxDuration = B.MaxDuration.Standard, World = world })
 		if result.Winner == "A" then
 			local gap = math.abs(result.Duration - T.TargetSeconds)
 			if gap < bestGap then
 				best, bestGap = result, gap
+				bestDummy = table.clone(dummy)
+				bestDummy.Stats = table.clone(dummy.Stats) -- the one this very fight was against
 			end
 			if result.Duration >= T.MinSeconds and result.Duration <= T.MaxSeconds then
 				break
@@ -408,7 +538,10 @@ function BattleService:_tutorialGames(fighter: any): ({ any }?, any)
 			dummy.Stats.Damage *= 0.5
 		end
 	end
-	return if best then { best } else nil, dummy
+	if best == nil then
+		return nil
+	end
+	return { A = fighter, B = bestDummy, BestOf = 1, MaxDuration = B.MaxDuration.Standard, World = world, Seeds = { best.Seed }, Results = { best } }
 end
 
 -- Starts the tutorial fight: short, easy and always won (Person 3's tutorial calls it). Works with an
@@ -426,17 +559,17 @@ function BattleService:StartTutorial(player: any): (any?, string?)
 	if fighter == nil then
 		return nil, "NotLoaded"
 	end
-	local games, dummy = self:_tutorialGames(fighter)
-	if games == nil then
+	local sim = self:_tutorialGames(fighter)
+	if sim == nil then
 		return nil, "TutorialFailed"
 	end
 	self:LeaveQueue(player)
-	return self:_start("Tutorial", { A = player }, { A = fighter, B = dummy }, { Games = games, Winner = "A", Private = true, Tutorial = true })
+	return self:_start("Tutorial", { A = player }, { A = fighter, B = sim.B }, { Sim = sim, Private = true, Tutorial = true })
 end
 
 ---------------------------------------------------------------- Matchmaking
 
--- Joins the Casual or Ranked queue. The pairing happens in Update.
+-- Joins the Casual queue (the only mode). The pairing happens in Update.
 function BattleService:JoinQueue(player: any, mode: any): (boolean?, string?)
 	if not MODES[mode] then
 		return nil, "InvalidMode"
@@ -455,10 +588,9 @@ function BattleService:JoinQueue(player: any, mode: any): (boolean?, string?)
 	local entry = {
 		Player = player,
 		Mode = mode,
-		Rating = area.Pvp.Rating,
 		Power = fighter.PowerRating,
 		PveCleared = area.Pve.Cleared,
-		Games = area.Pvp.Wins + area.Pvp.Losses + area.Pvp.Draws, -- every PvP game, ranked or not
+		Games = area.Pvp.Wins + area.Pvp.Losses + area.Pvp.Draws, -- every PvP game
 		JoinedAt = self._now(),
 	}
 	table.insert(self._queue, entry)
@@ -487,9 +619,8 @@ function BattleService:_matchmake(now: number)
 				local b = self._queue[j]
 				if not taken[j] and b.Mode == a.Mode then
 					b.WaitedSeconds = now - b.JoinedAt
-					local ranked = a.Mode == "Ranked"
-					if Rating.Compatible(a, b, ranked) then
-						local score = Rating.MatchScore(a, b, ranked)
+					if Matchmaking.Compatible(a, b) then
+						local score = Matchmaking.Score(a, b)
 						if score < bestScore then
 							best, bestScore = j, score
 						end
@@ -501,7 +632,7 @@ function BattleService:_matchmake(now: number)
 			end
 			if best then
 				local b = self._queue[best]
-				self:_startPvp(a.Mode, a.Player, b.Player, { Ranked = a.Mode == "Ranked" })
+				self:_startPvp(a.Mode, a.Player, b.Player, {})
 			end
 		end
 	end
@@ -525,12 +656,7 @@ function BattleService:_offerSavedRobots(now: number)
 		entry.WaitedSeconds = now - entry.JoinedAt
 		if entry.WaitedSeconds >= P.SavedRobotWaitSeconds and not entry.SavedPending and (entry.SavedRetryAt or 0) <= now then
 			entry.SavedPending = true
-			local ranked = entry.Mode == "Ranked"
-			saved:Find(entry, ranked, function(a, b)
-				return Rating.Compatible(a, b, ranked)
-			end, function(a, b)
-				return Rating.MatchScore(a, b, ranked)
-			end, function(copy)
+			saved:Find(entry, Matchmaking.Compatible, Matchmaking.Score, function(copy)
 				entry.SavedPending = false
 				-- Still waiting? (They may have left the queue, been matched, or left the game meanwhile.)
 				if select(1, self:_queued(entry.Player)) ~= entry then
@@ -552,27 +678,37 @@ end
 
 -- Starts a queued player's battle against a saved copy of another player's robot.
 function BattleService:_startSaved(entry: any, copy: any): (any?, string?)
-	local ranked = entry.Mode == "Ranked"
-	local a, reason = self._robots:GetFighter(entry.Player, { Normalize = ranked })
+	local a, reason = self._robots:GetFighter(entry.Player)
 	if a == nil then
 		return nil, reason
 	end
 	local b = table.clone(copy.Fighter)
 	b.Mechanics = b.Mechanics or {}
-	if ranked then
-		b.Stats = RobotAssembler.Normalize(b.Stats, P.NormalizeTarget, P.NormalizeStrength)
-	end
 	self:LeaveQueue(entry.Player)
 	local battle = self:_start(entry.Mode, { A = entry.Player }, { A = a, B = b }, {
-		Ranked = ranked,
-		Saved = { UserId = copy.UserId, OwnerName = copy.OwnerName, Rating = copy.Rating },
+		Saved = { UserId = copy.UserId, OwnerName = copy.OwnerName },
 	})
 	return battle
 end
 
--- Builds both fighters and starts. Returns nil and a reason (with the side) if either can't fight.
+-- A fighter under a challenge's rules (a copy; CombatConfig.ChallengeRules).
+local function underRule(fighter: any, rule: any): any
+	local f = table.clone(fighter)
+	f.Stats = table.clone(fighter.Stats)
+	f.Stats.MaxHealth *= rule.HealthMult or 1
+	f.Stats.EnergyRegen *= rule.RegenMult or 1
+	f.Stats.CooldownMultiplier *= rule.CooldownMult or 1
+	f.Stats.CritChance = math.min(1, f.Stats.CritChance + (rule.CritAdd or 0))
+	if rule.NoAbilities then
+		f.Abilities, f.Passive = {}, nil
+	end
+	return f
+end
+
+-- Builds both fighters and starts. options.Normalize: evened-out stats. Returns nil and a reason (with the side) if either can't fight.
 function BattleService:_startPvp(mode: string, playerA: any, playerB: any, options: any): (any?, string?)
-	local normalize = options.Ranked == true
+	local rule = CombatConfig.ChallengeRules[options.Rule or "Classic"]
+	local normalize = options.Normalize == true or rule.Normalize == true
 	local a, ra = self._robots:GetFighter(playerA, { Normalize = normalize })
 	if a == nil then
 		return nil, "A:" .. tostring(ra)
@@ -581,11 +717,16 @@ function BattleService:_startPvp(mode: string, playerA: any, playerB: any, optio
 	if b == nil then
 		return nil, "B:" .. tostring(rb)
 	end
+	a, b = underRule(a, rule), underRule(b, rule)
+	if rule.Swap then
+		a, b = b, a
+	end
+	options.MaxDuration = rule.MaxDuration
 	return self:_start(mode, { A = playerA, B = playerB }, { A = a, B = b }, options)
 end
 
 -- A tournament fight between two chosen players (Person 4's tournaments, SHARED_CONTRACTS 15.4).
--- Mode "Tournament": ranked stat normalisation, no rating change, both leave the queue, spectatable.
+-- Mode "Tournament": evened-out stats, both leave the queue, spectatable.
 function BattleService:StartTournamentMatch(a: any, b: any, options: any?): (any?, string?)
 	local bestOf = if type(options) == "table" then options.BestOf else 1
 	if bestOf ~= 1 and bestOf ~= 3 then
@@ -599,18 +740,23 @@ function BattleService:StartTournamentMatch(a: any, b: any, options: any?): (any
 	end
 	self:LeaveQueue(a)
 	self:LeaveQueue(b)
-	return self:_startPvp("Tournament", a, b, { BestOf = bestOf, Ranked = true })
+	return self:_startPvp("Tournament", a, b, { BestOf = bestOf, Normalize = true })
 end
 
 ---------------------------------------------------------------- Challenges and private matches
 
--- Challenges another player in this server. bestOf 1 or 3; private = nobody can spectate.
-function BattleService:Challenge(from: any, target: any, bestOf: any, private: any): (string?, string?)
+-- Challenges another player in this server. bestOf 1, 3 or 5; private = nobody can spectate;
+-- rule = a CombatConfig.ChallengeRules id (nil: Classic).
+function BattleService:Challenge(from: any, target: any, bestOf: any, private: any, rule: any?): (string?, string?)
 	if target == nil or target == from or uid(target) == uid(from) then
 		return nil, "InvalidTarget"
 	end
-	if bestOf ~= 1 and bestOf ~= 3 then
+	if table.find(P.ChallengeLengths, bestOf) == nil then
 		return nil, "InvalidBestOf"
+	end
+	local ruleId = if rule == nil then "Classic" else rule
+	if type(ruleId) ~= "string" or CombatConfig.ChallengeRules[ruleId] == nil then
+		return nil, "InvalidRule"
 	end
 	if self:IsBusy(from) then
 		return nil, "Busy"
@@ -628,11 +774,11 @@ function BattleService:Challenge(from: any, target: any, bestOf: any, private: a
 		return nil, reason
 	end
 	local id = self:_id("c")
-	local challenge = { Id = id, From = from, To = target, BestOf = bestOf, Private = private == true, ExpiresAt = self._now() + P.ChallengeSeconds }
+	local challenge = { Id = id, From = from, To = target, BestOf = bestOf, Rule = ruleId, Private = private == true, ExpiresAt = self._now() + P.ChallengeSeconds }
 	self._challenges[id] = challenge
 	self:_send_(target, "Combat_ChallengeReceived", {
 		ChallengeId = id, FromUserId = uid(from), FromName = from.Name, RobotName = fighter.Name,
-		PowerRating = fighter.PowerRating, BestOf = bestOf, Private = challenge.Private, ExpiresIn = P.ChallengeSeconds,
+		PowerRating = fighter.PowerRating, BestOf = bestOf, Rule = ruleId, Private = challenge.Private, ExpiresIn = P.ChallengeSeconds,
 	})
 	return id
 end
@@ -653,7 +799,7 @@ function BattleService:RespondChallenge(player: any, challengeId: any, accept: a
 	self:LeaveQueue(c.From)
 	self:LeaveQueue(player)
 	local mode = if c.Private then "Private" else "Challenge"
-	local battle, reason = self:_startPvp(mode, c.From, player, { BestOf = c.BestOf, Private = c.Private })
+	local battle, reason = self:_startPvp(mode, c.From, player, { BestOf = c.BestOf, Rule = c.Rule, Private = c.Private })
 	if battle == nil then
 		self:_send_(c.From, "Combat_ChallengeAnswered", { ChallengeId = challengeId, Accepted = false, Reason = reason })
 		return nil, reason
@@ -670,7 +816,7 @@ function BattleService:ListLive(): { any }
 	for _, battle in self._battles do
 		if not battle.Private and not battle.Finished then
 			table.insert(list, {
-				BattleId = battle.Id, Mode = battle.Mode, BestOf = battle.BestOf,
+				BattleId = battle.Id, Mode = battle.Mode, BestOf = battle.BestOf, Rule = battle.Rule,
 				A = battle.Fighters.A.Name, B = battle.Fighters.B.Name,
 				Spectators = #battle.Spectators, Elapsed = played(battle, now),
 			})
@@ -773,41 +919,16 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 			Report = report(battle, "A"),
 		})
 	else
-		local ranked = battle.Mode == "Ranked"
-		local before = {}
-		local areas = {}
-		for side, player in battle.Players do
-			areas[side] = self._robots:GetArea(player)
-			before[side] = if areas[side] then areas[side].Pvp.Rating else P.StartRating
-		end
-		if battle.Saved then
-			before.B = battle.Saved.Rating -- the copy's rating when it was saved; it never changes
-			summary.Saved = true
-		end
-		summary.RatingChange = {}
-		summary.Division = {}
+		summary.Saved = if battle.Saved then true else nil
 		for side, player in battle.Players do
 			local other = if side == "A" then "B" else "A"
 			local s = score(winner, side)
-			local after = nil
-			if ranked and areas[side] then
-				after = Rating.Update(before[side], before[other], s, areas[side].Pvp.Games)
-				summary.RatingChange[side] = after - before[side]
-				summary.Division[side] = Rating.Division(after)
-			end
 			-- Recorded for the player who left too, so leaving never dodges a loss.
-			self._robots:RecordPvp(player, s, after)
-			if after and self._onRating then
-				local ok, err = pcall(self._onRating, player, after)
-				if not ok then
-					warn("[BattleService] OnRatingChanged failed: " .. tostring(err))
-				end
-			end
+			self._robots:RecordPvp(player, s)
 			self:_notify(player, {
 				BattleId = battle.Id, Mode = battle.Mode, Won = s == 1, Draw = s == 0.5,
-				Ranked = ranked, OpponentUserId = if battle.Players[other] then uid(battle.Players[other]) elseif battle.Saved then battle.Saved.UserId else nil,
+				OpponentUserId = if battle.Players[other] then uid(battle.Players[other]) elseif battle.Saved then battle.Saved.UserId else nil,
 				Saved = battle.Saved ~= nil, Forfeit = reason == "Forfeit",
-				Division = if after then Rating.Division(after) else nil,
 				Report = report(battle, side),
 			})
 		end
@@ -848,6 +969,8 @@ function BattleService:Update(now: number?)
 	for _, battle in self._battles do
 		if now >= battle.EndsAt then
 			self:_finish(battle)
+		else
+			self:_updateFeed(battle, now :: number)
 		end
 	end
 end

@@ -195,7 +195,7 @@ function Class.OnBattle(self: any, player: any, outcome: any)
 				c.PveLosses = (c.PveLosses or 0) + 1
 			end)
 		end
-	elseif outcome.Mode == "Ranked" or outcome.Mode == "Casual" then
+	elseif outcome.Mode == "Casual" then
 		pay, points = self:_pvp(player, outcome)
 	end
 	-- Every other mode (Private, Challenge, Tutorial, anything new) pays nothing until someone decides it should.

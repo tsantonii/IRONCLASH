@@ -46,7 +46,7 @@ Status at the time of writing (2026-12-18): **not ready to publish.** Open items
 
 - [ ] Join a live server: earn some Scrap, leave, rejoin, and check it's still there.
 - [ ] Open the Developer Console (F9) → Server: no `[Core]` or combat errors, no DataStore throttling warnings.
-- [ ] The ranked leaderboard and world boards fill in (`CombatRanked_v1` store).
+- [ ] Fight in PvP and hit a few timing circles: the robot speeds up, and both players see the same fight.
 - [ ] Do the two-server session lock check from section 2 if it wasn't done on a test server.
 - [ ] Watch the first hour: server errors, players being kicked for data, unexpected currency jumps (admin actions and tester grants are in each player's audit log and the server log).
 
@@ -57,6 +57,6 @@ Status at the time of writing (2026-12-18): **not ready to publish.** Open items
 | `PlayerData` | Player saves (`User_<UserId>`) | Live servers only |
 | `PlayerData_Studio` | Player saves while testing in Studio | Studio only |
 | `Serials` / `Serials_Studio` | Serial numbers for serialized items | Live / Studio |
-| `CombatRanked_v1` | Ranked leaderboard (ordered) | Combat |
+| `CombatSavedRobots_v2` | Saved robots for the PvP queue (MemoryStore, expires after 7 days) | Combat |
 
 Never point tests at `PlayerData`. Test stores (like `IRONCLASH_SaveTest`) use made-up negative UserIds and are cleaned up afterwards.

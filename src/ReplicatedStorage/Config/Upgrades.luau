@@ -18,7 +18,7 @@
 	  Requires      optional { { Metric, Count } } (metrics: Progression.Metrics), all must be reached
 	  MaxLevel, PerLevel   only for Source = "Progression"
 
-	No upgrade may change the click interval (Config.Click, a security value) or robot stats in ranked PvP.
+	No upgrade may change the click interval (Config.Click, a security value) or robot stats in tournaments.
 ]]
 
 local CoreUpgrades = require(script.Parent.CoreUpgrades) :: any
@@ -81,7 +81,7 @@ Upgrades.List = {
 	CollectionBonus = {
 		Order = 13, Source = "Progression", DisplayName = "Collection Bonus",
 		Description = "Extra click Scrap for every collection entry you have found.",
-		Currency = "Cores", BaseCost = 2, Growth = 1.35, Unit = "Percent", MaxLevel = 10, PerLevel = 0.001,
+		Currency = "Cores", BaseCost = 2, Growth = 1.35, Unit = "Percent", MaxLevel = 10, PerLevel = 0.0005,
 		Requires = { { Metric = "Finds", Count = 10 } },
 	},
 } :: { [string]: any }

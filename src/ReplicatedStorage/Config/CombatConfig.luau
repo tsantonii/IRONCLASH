@@ -430,39 +430,61 @@ CombatConfig.Robots = table.freeze({
 	DefaultName = "Robot",
 })
 
--- PvP rating, divisions and matchmaking.
+-- PvP matchmaking.
 CombatConfig.Pvp = table.freeze({
-	StartRating = 1000,
-	KFactor = 32,
-	NewPlayerKFactor = 48, -- for the first NewPlayerGames ranked games
-	NewPlayerGames = 10,
-	MinRating = 0,
-	Divisions = table.freeze({ -- lowest first: { Id, MinRating }
-		table.freeze({ "Bronze", 0 }),
-		table.freeze({ "Silver", 1100 }),
-		table.freeze({ "Gold", 1300 }),
-		table.freeze({ "Platinum", 1500 }),
-		table.freeze({ "Diamond", 1700 }),
-		table.freeze({ "Champion", 1900 }),
-	}),
-	-- Matchmaking: both limits widen the longer someone waits.
-	RatingWindow = 100, RatingWindowGrowth = 20, MaxRatingWindow = 500, -- per second waited
+	StartRating = 1000, -- only fills the old rating field in saves; there is no ranked mode any more
+	-- Matchmaking: the allowed gap in Power widens the longer someone waits (per second waited).
 	PowerRatio = 1.3, PowerRatioGrowth = 0.02, MaxPowerRatio = 2.0,
 	-- Beginner protection: a player who has cleared fewer PvE levels than this, or played fewer
 	-- PvP games, never faces a robot more than BeginnerMaxPowerRatio times stronger.
 	BeginnerPveLevel = 5, BeginnerGames = 5, BeginnerMaxPowerRatio = 1.25,
-	-- Competitive ruleset (ranked): health and damage are scaled so power ratings converge toward
-	-- NormalizeTarget. Strength 0 = no change, 1 = everyone equal. Build choices and style still matter.
+	-- Evened-out fights (tournaments, the Fair Fight challenge): health and damage are scaled so power ratings
+	-- converge toward NormalizeTarget. Strength 0 = no change, 1 = everyone equal. Build choices and style still matter.
 	NormalizeTarget = 400, NormalizeStrength = 0.7,
 	ChallengeSeconds = 30, -- a challenge expires after this
 	MaxSpectators = 30,
 	-- Saved robots: if nobody suitable is queued after SavedRobotWaitSeconds, the player fights a saved
-	-- copy of another player's robot (same fairness rules). Only the live player's rating changes.
+	-- copy of another player's robot (same fairness rules).
 	SavedRobotWaitSeconds = 15,
 	SavedRobotRetrySeconds = 20, -- if no copy fits, look again after this
 	SavedRobotSaveEverySeconds = 60, -- a player's copy is updated at most this often
 	SavedRobotDays = 7, -- copies expire after this
-	SavedRobotCasualRatingWindow = 1000, -- casual matches on power, so look at a wide rating range
+	ChallengeLengths = table.freeze({ 1, 3, 5 }), -- best of
+})
+
+--[[
+	Rules a challenge can be fought with (menus list them in this order). Every rule changes both robots the same way:
+	  Normalize  stats are evened out        HealthMult, RegenMult (energy), CooldownMult, CritAdd (0..1)
+	  NoAbilities no abilities or passives   Swap  each player fights with the other one's robot
+	  MaxDuration seconds before the judges decide
+]]
+CombatConfig.ChallengeRuleOrder = table.freeze({ "Classic", "FairFight", "SuddenDeath", "Marathon", "PowerSurge", "FistsOnly", "CritChaos", "RobotSwap" })
+CombatConfig.ChallengeRules = table.freeze({
+	Classic = table.freeze({ DisplayName = "Classic", Icon = "🥊", Color = Color3.fromRGB(60, 150, 255), Description = "Your robots exactly as you built them." }),
+	FairFight = table.freeze({ DisplayName = "Fair Fight", Icon = "⚖️", Color = Color3.fromRGB(120, 230, 160), Description = "Stats are evened out. Style and abilities decide it.", Normalize = true }),
+	SuddenDeath = table.freeze({ DisplayName = "Sudden Death", Icon = "💥", Color = Color3.fromRGB(255, 80, 80), Description = "Very little health. One good hit can end it.", HealthMult = 0.35 }),
+	Marathon = table.freeze({ DisplayName = "Marathon", Icon = "🛡️", Color = Color3.fromRGB(170, 140, 255), Description = "Double health and twice the time. Built to last.", HealthMult = 2, MaxDuration = 60 }),
+	PowerSurge = table.freeze({ DisplayName = "Power Surge", Icon = "⚡", Color = Color3.fromRGB(255, 215, 70), Description = "Energy floods in and abilities come back in half the time.", RegenMult = 3, CooldownMult = 0.5 }),
+	FistsOnly = table.freeze({ DisplayName = "Fists Only", Icon = "👊", Color = Color3.fromRGB(255, 160, 80), Description = "No abilities, no passives. Just punches.", NoAbilities = true }),
+	CritChaos = table.freeze({ DisplayName = "Crit Chaos", Icon = "🎯", Color = Color3.fromRGB(255, 110, 200), Description = "Critical hits everywhere.", CritAdd = 0.4 }),
+	RobotSwap = table.freeze({ DisplayName = "Robot Swap", Icon = "🔄", Color = Color3.fromRGB(90, 230, 240), Description = "You fight with their robot. They fight with yours.", Swap = true }),
+} :: { [string]: any })
+
+--[[
+	The timing circles a fighter clicks during their own fight. A circle's ring closes on it; clicking when they meet
+	helps that player's robot. The server checks each hit and works out the rest of the fight again.
+	Times are fight seconds; First and Every: when a circle is due (a game's clock starts again each game).
+]]
+CombatConfig.Circles = table.freeze({
+	Kinds = table.freeze({
+		Speed = table.freeze({ First = 2, Every = 2, Text = "2x", Color = Color3.fromRGB(70, 200, 255), SpeedMult = 2, Seconds = 1 }), -- punches come twice as fast
+		Stamina = table.freeze({ First = 3, Every = 4, Text = "+20", Color = Color3.fromRGB(120, 255, 110), Energy = 20 }),
+	} :: { [string]: any }),
+	Approach = 0.95, -- real seconds a ring takes to close
+	Window = 0.26, -- real seconds before or after the due time that still count
+	Early = 0.8, Late = 6, -- what the server accepts, in fight seconds: the picture can run behind it (slow motion, lag)
+	Lead = 0.7, -- the boost starts this much later, so no punch that is already on its way changes
+	FeedSeconds = 3, -- screens around the map hear about changed fights at most this often
 })
 
 -- The tutorial fight (Person 3's tutorial starts it): short, easy and always won. Works with an
@@ -482,13 +504,6 @@ CombatConfig.Rings = table.freeze({
 	Tag = "CombatRing",
 	WatchRadius = 35, -- studs from the ring's centre
 	CheckSeconds = 0.5, -- how often the client checks which ring it is near
-})
-
--- Ranked leaderboard (top players by rating across all servers).
-CombatConfig.Leaderboard = table.freeze({
-	Size = 50, -- entries kept and sent to clients
-	RefreshSeconds = 60, -- ratings written and the top list read this often
-	BoardRows = 10, -- rows on world boards (parts tagged "RankedLeaderboard")
 })
 
 -- Client presentation (pure visuals; never affects results). Person 3 may restyle any of this.
