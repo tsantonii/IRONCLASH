@@ -2,7 +2,7 @@
 
 Owner: Person 4. Code: `src/ServerScriptService/Progression`. Every number lives in `src/ReplicatedStorage/Config`; `EconomyValidator` checks all of it at startup and in the tests.
 
-**Status:** built and unit tested with combat, leaderboards and Roblox purchases faked. A first session was also played through in Studio. Not tested yet: tournaments with several real players, real DataStore leaderboards, and real purchases (no passes or products exist). All prices are first guesses for playtesting.
+**Status:** built and unit tested with combat, leaderboards and Roblox purchases faked. A first session was also played through in Studio. Not tested yet: tournaments with several real players, real DataStore leaderboards, and real purchases (passes and products exist since 2026-12-21; none bought yet). All prices are first guesses for playtesting.
 
 ## 1. The loop
 
@@ -96,14 +96,26 @@ Before switching it on:
 
 No price estimates are shown, because there is no real trade data to base them on.
 
-## 8. Robux store: built, nothing on sale
+## 8. Robux store: on sale
 
-Every `Id` in `Config.Store` is 0, so nothing is shown. To open it:
+Created on the Creator Dashboard by KirkRevived on 2026-12-21. Prices are set there, not in code, with managed pricing off so Roblox doesn't change them.
 
-1. ~~Core adds `SaveNow`.~~ Done: developer products can now be shown once they have ids. In Studio without API access `SaveNow` is always false, so test purchases there are never confirmed to Roblox.
-2. The project owner creates the passes and products, sets prices and pastes the ids.
-3. Keep **2x Luck** and **Luck Boost** unlisted on the dashboard: they change random odds, and the server hides them from players whose region restricts paid random items.
-4. Buy each one with a test account. Check the benefit, rejoin, and check it wasn't paid twice.
+| Item | Kind | Id | Robux |
+|---|---|---|---|
+| 2x Scrap | Pass | 2130312482 | 79 |
+| VIP Workshop | Pass | 2128882509 | 99 |
+| Auto-Scavenge+ | Pass | 2130420846 | 49 |
+| Auto-Open | Pass | 2132166592 | 49 |
+| Faster Production | Pass | 2129054477 | 79 |
+| 2x Luck | Pass | 2129988556 | off sale, `Id = 0` in config |
+| Pocket of Cores (20) | Product | 3749742194 | 25 |
+| Crate of Cores (110) | Product | 3749742277 | 99 |
+| Vault of Cores (600) | Product | 3749742418 | 449 |
+| Luck Boost (30 min) | Product | 3749742557 | 19 |
+| Scrap Boost (30 min) | Product | 3749742639 | 15 |
+
+- **2x Luck stays off sale.** It changes random odds, and an on-sale pass is listed in the experience's public Store tab, where our regional check for paid random items can't run. Developer products aren't listed anywhere, so Luck Boost is fine: the server hides it in restricted regions.
+- **Still to do:** buy each one with a test account on a live server. Check the benefit, rejoin, and check it wasn't paid twice. In Studio without API access `SaveNow` is always false, so test purchases there are never confirmed to Roblox.
 
 Selling Cores makes the Core Vault a paid random item. Core already treats it as one and shows its exact odds.
 

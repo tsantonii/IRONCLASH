@@ -28,38 +28,40 @@
 
 return {
 	Passes = {
+		-- Pass 2129988556 exists but stays OFF SALE: an on-sale pass is listed in the experience's public Store tab,
+		-- which can't apply the paid-random check above. Leave Id = 0 until the team decides how to sell it.
 		DoubleLuck = {
 			Order = 1, Id = 0, DisplayName = "2x Luck", Description = "Doubles your luck in every machine that uses luck, up to the x10 limit.",
 			Modifiers = { { Kind = "Luck", Mode = "Multiply", Value = 2 } },
 		},
 		DoubleScrap = {
-			Order = 2, Id = 0, DisplayName = "2x Scrap", Description = "Doubles Scrap from clicks.",
+			Order = 2, Id = 2130312482, DisplayName = "2x Scrap", Description = "Doubles Scrap from clicks.",
 			Modifiers = { { Kind = "ClickScrap", Mode = "Multiply", Value = 2 } },
 		},
 		VipWorkshop = {
-			Order = 3, Id = 0, DisplayName = "VIP Workshop", Description = "+25% click Scrap, +10% battle Credits and the VIP title.",
+			Order = 3, Id = 2128882509, DisplayName = "VIP Workshop", Description = "+25% click Scrap, +10% battle Credits and the VIP title.",
 			Modifiers = { { Kind = "ClickScrap", Mode = "Add", Value = 0.25 } }, CreditBonus = 0.1,
 		},
 		AutoScavenge = {
-			Order = 4, Id = 0, DisplayName = "Auto-Scavenge+", Description = "Your Auto-Scavenger collects twice as much while you play. Needs at least level 1.",
+			Order = 4, Id = 2130420846, DisplayName = "Auto-Scavenge+", Description = "Your Auto-Scavenger collects twice as much while you play. Needs at least level 1.",
 			Modifiers = { { Kind = "AutoScavenge", Mode = "Multiply", Value = 2 } },
 		},
 		AutoOpen = {
-			Order = 5, Id = 0, DisplayName = "Auto-Open", Description = "Use the production line right away, without Machine Efficiency.",
+			Order = 5, Id = 2132166592, DisplayName = "Auto-Open", Description = "Use the production line right away, without Machine Efficiency.",
 			Modifiers = {}, UnlocksProduction = true,
 		},
 		FasterProduction = {
-			Order = 6, Id = 0, DisplayName = "Faster Production", Description = "Your production line runs twice as fast, down to 3 seconds per part.",
+			Order = 6, Id = 2129054477, DisplayName = "Faster Production", Description = "Your production line runs twice as fast, down to 3 seconds per part.",
 			Modifiers = {}, Production = 2,
 		},
 	} :: { [string]: any },
 
 	Products = {
-		CoresSmall = { Order = 1, Id = 0, DisplayName = "Pocket of Cores", Description = "20 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 20 } } },
-		CoresMedium = { Order = 2, Id = 0, DisplayName = "Crate of Cores", Description = "110 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 110 } } },
-		CoresLarge = { Order = 3, Id = 0, DisplayName = "Vault of Cores", Description = "600 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 600 } } },
-		LuckBoost = { Order = 4, Id = 0, DisplayName = "Luck Boost", Description = "+1 luck for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopLuck", Modifier = "Luck", Value = 1, Seconds = 1800 } } },
-		ScrapBoost = { Order = 5, Id = 0, DisplayName = "Scrap Boost", Description = "+100% click Scrap for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopScrap", Modifier = "ClickScrap", Value = 1, Seconds = 1800 } } },
+		CoresSmall = { Order = 1, Id = 3749742194, DisplayName = "Pocket of Cores", Description = "20 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 20 } } },
+		CoresMedium = { Order = 2, Id = 3749742277, DisplayName = "Crate of Cores", Description = "110 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 110 } } },
+		CoresLarge = { Order = 3, Id = 3749742418, DisplayName = "Vault of Cores", Description = "600 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 600 } } },
+		LuckBoost = { Order = 4, Id = 3749742557, DisplayName = "Luck Boost", Description = "+1 luck for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopLuck", Modifier = "Luck", Value = 1, Seconds = 1800 } } },
+		ScrapBoost = { Order = 5, Id = 3749742639, DisplayName = "Scrap Boost", Description = "+100% click Scrap for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopScrap", Modifier = "ClickScrap", Value = 1, Seconds = 1800 } } },
 	} :: { [string]: any },
 
 	PassRefreshSeconds = 60, -- how often ownership is checked again (free trials end without an event)
