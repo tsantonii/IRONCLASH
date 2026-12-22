@@ -17,6 +17,10 @@ return function(t)
 				{ Kind = "Part", Choices = { "Shell_Mk1" }, Rarity = "Rare" },
 			},
 		},
+		Month = {
+			{ Days = 2, Reward = { Kind = "Currency", Currency = "Credits", Amount = 500 } },
+			{ Days = 3, Reward = { Kind = "Part", Choices = { "Shell_Mk1" }, Rarity = "Rare" } },
+		},
 		Sets = {
 			Xmas = {
 				DisplayName = "Tree Gifts",
@@ -112,34 +116,93 @@ return function(t)
 		expect.equal(daily:GetState(p).CanClaim, false)
 	end)
 
-	t.test("streak walks the days, loops, and resets after a missed day", function()
-		local kit, p, daily = setup()
-		expect.truthy(daily:Claim(p)) -- day 1
-		kit.time += DAY
+	t.test("the week walks its gifts, a missed day only costs one, and Monday starts it again", function()
+		local kit, p, daily = setup() -- a Friday: day 20000 = 2024-10-04
+		expect.equal(os.date("!%A", kit.time), "Friday")
+		expect.equal(daily:Claim(p).Day, 1)
+		expect.equal(daily:GetState(p).Day, 1) -- still today's
+		expect.equal(daily:GetState(p).Claimed, 1)
+		kit.time += 2 * DAY -- Sunday: Saturday was missed
 		expect.equal(daily:GetState(p).Day, 2)
-		expect.equal(daily:GetState(p).Streak, 1)
+		expect.equal(daily:GetState(p).Streak, 0)
+		expect.equal(daily:GetState(p).WeekEndsAt, 20003 * DAY)
 		expect.equal(daily:Claim(p).Day, 2)
-		expect.equal(kit.s.currency:Get(p, "Credits"), 10)
+		kit.time += DAY -- Monday
+		local state = daily:GetState(p)
+		expect.equal(state.Day, 1); expect.equal(state.Claimed, 0); expect.equal(state.CanClaim, true)
+		expect.equal(state.WeekEndsAt, 20010 * DAY)
+		expect.equal(daily:Claim(p).Day, 1)
+		kit.time += DAY
+		expect.equal(daily:Claim(p).Day, 2)
 		kit.time += DAY
 		local third = daily:Claim(p)
-		expect.equal(third.Day, 3)
 		expect.equal(third.Granted.DefinitionId, "Shell_Mk1")
 		expect.equal(kit.s.inventory:GetComponent(p, third.Granted.Uid).Rarity, "Rare")
-		kit.time += DAY
-		local fourth = daily:Claim(p)
-		expect.equal(fourth.Day, 1) -- looped
-		expect.equal(fourth.Streak, 4)
-
-		kit.time += 2 * DAY -- missed a day
-		local state = daily:GetState(p)
-		expect.equal(state.Streak, 0)
-		expect.equal(state.Day, 1)
-		expect.equal(daily:Claim(p).Streak, 1)
+		expect.equal(third.Streak, 4)
 		expect.equal(kit.data:GetArea(p, "Progression").DailyRewards.Total, 5)
+	end)
+
+	t.test("the month counts claimed days, pays each gift once and starts again on the 1st", function()
+		local kit, p, daily = setup()
+		local state = daily:GetState(p)
+		expect.equal(state.Month.Name, "October")
+		expect.equal(state.Month.EndsAt, os.time({ year = 2024, month = 11, day = 1, hour = 0 }))
+		expect.equal(select(2, daily:ClaimMonth(p, 1)), "not_reached")
+		assert(daily:Claim(p)); kit.time += DAY; assert(daily:Claim(p))
+		expect.equal(daily:GetState(p).Month.Days, 2)
+		expect.truthy(daily:GetState(p).Month.Goals[1].Ready)
+		expect.falsy(daily:GetState(p).Month.Goals[2].Ready)
+		local before = kit.s.currency:Get(p, "Credits")
+		local result = assert(daily:ClaimMonth(p, 1))
+		expect.equal(kit.s.currency:Get(p, "Credits"), before + 500)
+		expect.truthy(result.State.Month.Goals[1].Claimed)
+		expect.equal(select(2, daily:ClaimMonth(p, 1)), "already_claimed")
+		expect.equal(select(2, daily:ClaimMonth(p, 9)), "failed")
+		-- The 31st still counts for October, the 1st for November.
+		kit.time = os.time({ year = 2024, month = 10, day = 31, hour = 23, min = 59, sec = 59 })
+		expect.equal(daily:GetState(p).Month.Days, 2)
+		kit.time += 1
+		state = daily:GetState(p)
+		expect.equal(state.Month.Name, "November"); expect.equal(state.Month.Days, 0)
+		expect.falsy(state.Month.Goals[1].Claimed)
+		expect.equal(select(2, daily:ClaimMonth(p, 1)), "not_reached")
+		assert(daily:Claim(p))
+		expect.equal(daily:GetState(p).Month.Days, 1)
+		-- December ends with the year.
+		kit.time = os.time({ year = 2024, month = 12, day = 9, hour = 5 })
+		expect.equal(daily:GetState(p).Month.EndsAt, os.time({ year = 2025, month = 1, day = 1, hour = 0 }))
+	end)
+
+	t.test("a month part with no room for it can be collected later; records from before still load", function()
+		local kit, p, daily = setup()
+		kit.data:Update(p, "Progression", function(area)
+			area.DailyRewards = { LastDay = 19999, Streak = 6, Total = 40 }
+			return area
+		end)
+		expect.equal(daily:GetState(p).Day, 1)
+		expect.equal(daily:Claim(p).Streak, 7)
+		kit.data:Update(p, "Progression", function(area)
+			area.DailyRewards.MonthClaims = 3
+			return area
+		end)
+		kit.data:Update(p, "Inventory", function(inv)
+			for i = 1, InventoryConfig.BaseCapacity do
+				inv.Components["fake" .. i] = { Uid = "fake" .. i }
+			end
+			return inv
+		end)
+		expect.equal(select(2, daily:ClaimMonth(p, 2)), "full")
+		expect.truthy(daily:GetState(p).Month.Goals[2].Ready)
+		kit.data:Update(p, "Inventory", function(inv)
+			inv.Components.fake1 = nil
+			return inv
+		end)
+		expect.truthy(daily:ClaimMonth(p, 2))
 	end)
 
 	t.test("a full inventory refuses the part and uses nothing up", function()
 		local kit, p, daily = setup()
+		kit.time += 3 * DAY -- Monday, so the three days are in one week
 		expect.truthy(daily:Claim(p))
 		kit.time += DAY
 		expect.truthy(daily:Claim(p))

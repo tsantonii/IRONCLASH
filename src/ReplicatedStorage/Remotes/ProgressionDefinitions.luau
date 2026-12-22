@@ -26,6 +26,9 @@ return {
 	-- () -> ClaimResult   err = "not_loaded" | "already_claimed" | "full" | "failed"
 	Progression_ClaimDailyReward = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 }, Exclusive = true },
 
+	-- (goal: 1..#State.Month.Goals) -> { Goal, Reward, Granted, State }   err also "not_reached"
+	Progression_ClaimMonthReward = { Kind = "Function", From = "Client", Args = { { Type = "integer", Min = 1, Max = 31 } }, Rate = { Capacity = 3, PerSecond = 1 }, Exclusive = true },
+
 	-- () -> goals, milestones, machines, production line and active bonuses (ProgressionRoot:GetOverview)
 	Progression_GetOverview = get(),
 	-- (titleId?) -> true   nil takes the title off
@@ -50,6 +53,11 @@ return {
 
 	-- (boardId: a Config.Leaderboards board or "Global") -> entries
 	Progression_GetLeaderboard = get({ ID }),
+
+	-- (userId) -> the player's public stats card (PlayerStatsService), wherever they are
+	Progression_GetPlayerStats = { Kind = "Function", From = "Client", Args = { { Type = "integer", Min = -(2 ^ 53), Max = 2 ^ 53 } }, Rate = { Capacity = 6, PerSecond = 1 } },
+	-- (username) -> the same card   err = "no_player" | "no_stats" | "bad_name" | "unavailable"
+	Progression_FindPlayer = { Kind = "Function", From = "Client", Args = { { Type = "string", MaxLength = 40 } }, Rate = { Capacity = 4, PerSecond = 0.5 }, Exclusive = true },
 
 	-- () -> { View, Me } (TournamentService:GetView, :GetPlayer)
 	Progression_GetTournaments = get(),

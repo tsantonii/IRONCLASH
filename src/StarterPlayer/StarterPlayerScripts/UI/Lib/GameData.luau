@@ -35,7 +35,7 @@ local Weld = require(ReplicatedStorage.Config.Weld)
 local GameData = {}
 
 local changed = Instance.new("BindableEvent")
--- what: "Currencies" | "Inventory" | "Robots" | "Collection" | "Station" | "Shop" | "Settings" | "Ready"
+-- what: "Currencies" | "Inventory" | "Robots" | "Collection" | "Station" | "Shop" | "Controllers" | "Settings" | "Ready"
 GameData.Changed = changed.Event
 -- Fired with Core's ClickResult { Scrap, Crit, Combo, Auto, ... } once the server has paid a click.
 GameData.ClickConfirmed = CoreClient.ClickConfirmed
@@ -93,6 +93,7 @@ local ERRORS = {
 	restocked = "The shop just restocked, take another look",
 	bought = "You already bought that one",
 	bad_offer = "That isn't for sale any more",
+	owned = "You already own that one",
 	stale = "That just changed, try again",
 	max_condition = "Repairs can't improve it any further",
 	not_welding = "Stand at your welding station",
@@ -245,6 +246,12 @@ function GameData.IsShopBought(index: number): boolean
 	return shopBought[tostring(index)] == true
 end
 
+-- The player's controllers: { Owned = { [id] = true }, Equipped = id? } (Config.Controllers).
+function GameData.GetControllers(): { Owned: { [string]: boolean }, Equipped: string? }
+	local profile = CoreClient.GetProfile()
+	return profile and profile.Controllers or { Owned = {} }
+end
+
 -- How many capsules the player could open right now: money, free space and the most one request may ask for.
 function GameData.GetMaxOpens(machine: Machine): number
 	local used, capacity = GameData.GetCapacity()
@@ -386,6 +393,17 @@ function GameData.RequestBuyShopPart(window: number, index: number): (boolean, s
 	return reply.ok == true, reply.err
 end
 
+-- Buys one of the shop's controllers; the first one is equipped at once.
+function GameData.RequestBuyController(window: number, index: number): (boolean, string?)
+	local reply = CoreClient.BuyController(window, index)
+	return reply.ok == true, reply.err
+end
+
+function GameData.RequestEquipController(id: string?): (boolean, string?)
+	local reply = CoreClient.EquipController(id)
+	return reply.ok == true, reply.err
+end
+
 -- Salvage ("Salvage") or sell ("Sell") parts, in batches the server accepts. Returns ok, total paid, err.
 function GameData.RequestRecycle(kind: string, uids: { string }): (boolean, number, string?)
 	local batch = PartEconomy.Value.MaxBatch or 50
@@ -471,6 +489,8 @@ function GameData.Start()
 			changed:Fire("Collection")
 		elseif area == "Station" then
 			changed:Fire("Station")
+		elseif area == "Controllers" then
+			changed:Fire("Controllers")
 		elseif area == "Settings" then
 			changed:Fire("Settings")
 		end

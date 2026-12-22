@@ -6,7 +6,8 @@
 	The parts shop's stock and sales. Every server has its own stock, rolled when the clock reaches the next
 	window (Config.PartShop.RestockSeconds); it is the same for everyone in the server and never saved.
 
-	  GetStock() -> { Window, EndsAt, Offers = { { Index, Component, Price, Special, Premium } } }   read-only
+	  GetStock() -> { Window, EndsAt, Offers = { { Index, Component, Price, Special, Premium } },
+	                  Controllers = { { Index, Id } } }   read-only; controllers are sold by ControllerService
 	  GetBought(player) -> { [index string] = true }     what this player already bought from this stock
 	  Buy(player, window, index) -> (ok, componentOrErr)
 	      err: "not_loaded" | "restocked" (the stock changed) | "bad_offer" | "bought" | "full" | "insufficient" | "failed"
@@ -24,6 +25,7 @@ local PartShop = require(Config.PartShop)
 local Rarities = require(Config.Rarities)
 local Probability = require(ReplicatedStorage.Shared.Probability)
 local Schema = require(script.Parent.PlayerDataService.Schema)
+local ControllerService = require(script.Parent.ControllerService)
 
 local Class = {}
 Class.__index = Class
@@ -134,7 +136,7 @@ function Class._current(self: any): any
 			local component, special = self:_roll(slot)
 			offers[i] = { Index = i, Component = component, Price = PartShop.price(component, special), Special = special, Premium = slot.Premium == true }
 		end
-		stock = Schema.frozenCopy({ Window = window, EndsAt = PartShop.endsAt(now), Offers = offers })
+		stock = Schema.frozenCopy({ Window = window, EndsAt = PartShop.endsAt(now), Offers = offers, Controllers = ControllerService.roll(self._deps.rng) })
 		self._stock = stock
 		self._bought = {}
 	end

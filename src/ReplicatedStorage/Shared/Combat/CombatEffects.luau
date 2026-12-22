@@ -4,7 +4,8 @@
 --
 -- Pooled, cheap combat effects. Everything is reused (no Instance churn per punch) and kept readable:
 -- short bursts, no full-screen flashes.
---   Sparks(position, color, amount)      impact sparks (ParticleEmitter:Emit)
+--   Sparks(position, color, amount)      a burst of sparks (abilities, KO)
+--   HitSparks(position, direction, power, tint?, scale?)   where a punch lands, different every time (HitSparks)
 --   Shockwave(position, color, size)     expanding ring (Titan Punch, EMP, KO)
 --   Number(position, text, color, big)   floating damage / DODGE / BLOCK text
 --   Aura(rig, color, seconds)            glow around a robot (abilities, mechanics)
@@ -16,6 +17,7 @@
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 
+local HitSparks = require(script.Parent.HitSparks)
 local SoundKit = require(script.Parent.Parent.SoundKit)
 
 local CombatEffects = {}
@@ -102,6 +104,7 @@ function CombatEffects.new(parent: Instance?)
 	end
 	self._numberNext = 1
 
+	self._hits = HitSparks.new(self.Folder)
 	self._shake = 0
 	self._shakeTime = 0
 	self._sounds = {}
@@ -115,6 +118,14 @@ function CombatEffects:Sparks(position: Vector3, color: Color3, amount: number?)
 	self._flash.Color = color
 	self._flash.Brightness = 4
 	TweenService:Create(self._flash, TweenInfo.new(0.15), { Brightness = 0 }):Play()
+end
+
+function CombatEffects:HitSparks(position: Vector3, direction: Vector3, power: number, tint: Color3?, scale: number?)
+	self._hits.Scale = scale or 1
+	self._hits.Calm = self.NoShake == true
+	-- Never the same spot on the armour.
+	local off = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 0.9 * (scale or 1)
+	self._hits:Hit(position + off, direction, power, tint)
 end
 
 function CombatEffects:Shockwave(position: Vector3, color: Color3, size: number?)

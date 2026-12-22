@@ -45,6 +45,8 @@
 	  CoreClient.UpgradeStation(level)                -> { ok, err? }  welding station; progress is in profile.Station
 	  CoreClient.GetShop()                            -> { ok, Stock?, Bought?, err? }  parts shop; new stock: CoreClient.ShopRestocked(stock)
 	  CoreClient.BuyShopPart(window, index)           -> { ok, Component?, err? }
+	  CoreClient.BuyController(window, index)         -> { ok, err? }  Stock.Controllers; owned ones are in profile.Controllers
+	  CoreClient.EquipController(id?)                 -> { ok, err? }
 	  CoreClient.SalvageComponents({ uid, ... })      -> { ok, Scrap?, Count?, err? }
 	  CoreClient.SellComponents({ uid, ... })         -> { ok, Credits?, Count?, err? }
 	      Up to Config.PartEconomy.Value.MaxBatch parts per call; locked or equipped parts
@@ -125,6 +127,12 @@ function CoreClient.GetShop()
 end
 function CoreClient.BuyShopPart(window: number, index: number)
 	return invoke("Core_BuyShopPart", window, index)
+end
+function CoreClient.BuyController(window: number, index: number)
+	return invoke("Core_BuyController", window, index)
+end
+function CoreClient.EquipController(id: string?)
+	return invoke("Core_EquipController", id)
 end
 function CoreClient.RepairComponent(uid: string)
 	return invoke("Core_RepairComponent", uid)
