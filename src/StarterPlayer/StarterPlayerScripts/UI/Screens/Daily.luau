@@ -15,6 +15,7 @@ local Announcer = require(script.Parent.Parent.Announcer)
 local DailyRewardsClient = require(ReplicatedStorage.Shared.DailyRewardsClient)
 local Currencies = require(ReplicatedStorage.Config.Currencies)
 
+local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
 local Theme = Ui.Theme
 local P = Ui.P
 
@@ -138,6 +139,7 @@ function Screen.Build(container: Frame)
 		if reply.ok and reply.Value then
 			state = reply.Value.State or state
 			local g = reply.Value.Granted
+			SoundKit.Play("Gift")
 			local what = if type(g) == "table" and g.Currency then Ui.formatNumber(g.Amount or 0) .. " " .. currencyName(g.Currency) else "a new part"
 			Announcer.Show({ Title = "Daily gift!", Subtitle = "You got " .. what, Accent = P.Gold, Icon = "🎁" })
 			note.Text = "Come back every day: missing a day starts the streak again."

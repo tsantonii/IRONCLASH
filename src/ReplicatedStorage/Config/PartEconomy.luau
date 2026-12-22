@@ -56,6 +56,17 @@ PartEconomy.Upgrade = {
 	},
 }
 
+-- Repairs: pay Scrap to raise a part's condition, so good finds in bad shape are worth keeping.
+-- Stops below the best rolls, so a naturally Pristine part stays special. At most +7.7% stats from Neutral.
+-- Cost = round(Value.Salvage[rarity] * CostFactor * (0.5 + condition / 100)): always many times what the
+-- better condition adds to the part's salvage or sell value (ConfigValidator checks).
+PartEconomy.Repair = {
+	Currency = "Scrap",
+	Points = 5, -- condition per repair
+	MaxCondition = 90,
+	CostFactor = 2,
+}
+
 -- What a part is worth when it is destroyed.
 --   Salvage -> Scrap, Sell -> Credits.
 --   value = round(Base[rarity] * conditionFactor * qualityFactor * mutationFactor)

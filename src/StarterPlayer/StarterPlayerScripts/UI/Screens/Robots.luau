@@ -20,6 +20,7 @@ local GameData = require(script.Parent.Parent.Lib.GameData)
 local Dialog = require(script.Parent.Parent.Lib.Dialog)
 local ItemCard = require(script.Parent.Parent.Components.ItemCard)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
+local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
 
 local Theme = Ui.Theme
@@ -59,6 +60,9 @@ local function statText(value: number): string
 end
 
 local function setStatus(text: string, good: boolean?)
+	if text ~= "" and not good then
+		SoundKit.Play("Error")
+	end
 	status.Text = text
 	status.TextColor3 = if good then P.SuccessGreen else P.NeonOrange
 end
@@ -251,6 +255,7 @@ local function recycle(kind: string)
 		setStatus("...", true)
 		local ok, paid, err = GameData.RequestRecycle(kind, uids)
 		if ok then
+			SoundKit.Play(kind)
 			setStatus(string.format("%s %d parts for %s %s", if kind == "Sell" then "Sold" else "Salvaged", #uids, Ui.formatNumber(paid), currency), true)
 			table.clear(picked)
 		else
@@ -396,7 +401,8 @@ local function line(text: string, color: Color3?, order: number, font: Enum.Font
 	return Ui.label({ Text = text, TextColor3 = color or P.White, Font = font or Theme.Fonts.Body, TextSize = Theme.TextSize.Small + 1, LayoutOrder = order, Parent = detail })
 end
 
-local function renderDetail()
+local renderDetail: () -> ()
+renderDetail = function()
 	clear(detail)
 	local item = if selectedUid then GameData.GetInventory()[selectedUid] else nil
 	if not item then
@@ -438,7 +444,7 @@ local function renderDetail()
 	local robot = currentRobot()
 	if robot then
 		local onRobot = robot.Parts[item.Slot] == item.Uid
-		local equip = Ui.button({ Text = if onRobot then "Remove" else "Equip", TextSize = 14, LayoutOrder = 1, Parent = buttons }, if onRobot then "Ghost" else "Primary")
+		local equip = Ui.button({ Text = if onRobot then "Remove" else "Equip", TextSize = 14, Sound = "", LayoutOrder = 1, Parent = buttons }, if onRobot then "Ghost" else "Primary")
 		equip.Activated:Connect(function()
 			local ok, err
 			if onRobot then
@@ -446,18 +452,21 @@ local function renderDetail()
 			else
 				ok, err = GameData.RequestEquip(robot.Id, item.Uid)
 			end
-			if not ok then
+			if ok then
+				SoundKit.Play(if onRobot then "Unequip" else "Equip")
+			else
 				setStatus(GameData.ErrorText(err))
 			end
 		end)
 	end
 	local cost = PartMath.upgradeCost(item.Rarity, item.Level)
 	if cost then
-		local up = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost) .. " ◈", TextSize = 14, LayoutOrder = 2, Parent = buttons }, "Accent")
+		local up = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost) .. " ◈", TextSize = 14, Sound = "", LayoutOrder = 2, Parent = buttons }, "Accent")
 		up.Activated:Connect(function()
 			up.Text = "..."
 			local ok, err = GameData.RequestUpgrade(item.Uid)
 			if ok then
+				SoundKit.Play("Upgrade")
 				setStatus(item.DisplayName .. " is now level " .. (item.Level + 1), true)
 			else
 				setStatus(GameData.ErrorText(err, "Credits"))
@@ -465,7 +474,24 @@ local function renderDetail()
 			end
 		end)
 	end
-	local lock = Ui.button({ Text = if item.Locked then "Unlock" else "Lock", TextSize = 14, LayoutOrder = 3, Parent = buttons }, "Ghost")
+	-- Scrap keeps its use: a repair raises the condition, and with it the part's stats.
+	local repair = PartMath.repairCost(item.Rarity, item.Condition)
+	if repair then
+		local better = PartMath.repairedCondition(item.Condition)
+		local fix = Ui.button({ Text = "Repair to " .. math.floor(better + 0.5) .. "% · " .. Ui.formatNumber(repair) .. " ⚙", TextSize = 14, Sound = "", LayoutOrder = 3, Parent = buttons }, "Accent")
+		fix.Activated:Connect(function()
+			fix.Text = "..."
+			local ok, err = GameData.RequestRepair(item.Uid)
+			if ok then
+				SoundKit.Play("Repair")
+				setStatus(string.format("%s repaired to %d%%", item.DisplayName, math.floor(better + 0.5)), true)
+			else
+				setStatus(GameData.ErrorText(err, "Scrap"))
+				renderDetail()
+			end
+		end)
+	end
+	local lock = Ui.button({ Text = if item.Locked then "Unlock" else "Lock", TextSize = 14, Sound = "Lock", LayoutOrder = 4, Parent = buttons }, "Ghost")
 	lock.Activated:Connect(function()
 		local ok, err = GameData.RequestLock(item.Uid, not item.Locked)
 		if not ok then

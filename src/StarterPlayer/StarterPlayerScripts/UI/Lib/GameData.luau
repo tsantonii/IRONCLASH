@@ -29,11 +29,13 @@ local Components = require(ReplicatedStorage.Config.Components)
 local LootPools = require(ReplicatedStorage.Config.LootPools)
 local Currencies = require(ReplicatedStorage.Config.Currencies)
 local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
+local MachineBatch = require(ReplicatedStorage.Config.MachineBatch)
+local Weld = require(ReplicatedStorage.Config.Weld)
 
 local GameData = {}
 
 local changed = Instance.new("BindableEvent")
--- what: "Currencies" | "Inventory" | "Robots" | "Collection" | "Ready"
+-- what: "Currencies" | "Inventory" | "Robots" | "Collection" | "Station" | "Settings" | "Ready"
 GameData.Changed = changed.Event
 -- Fired with Core's ClickResult { Scrap, Crit, Combo, Auto, ... } once the server has paid a click.
 GameData.ClickConfirmed = CoreClient.ClickConfirmed
@@ -84,6 +86,11 @@ local ERRORS = {
 	locked = "That part is locked",
 	equipped = "Take it off your robot first",
 	max_level = "Already at max level",
+	upgrading = "Already building an upgrade",
+	stale = "That just changed, try again",
+	max_condition = "Repairs can't improve it any further",
+	not_welding = "Stand at your welding station",
+	nothing = "Nothing to open",
 }
 
 function GameData.ErrorText(err: string?, currency: string?): string
@@ -197,6 +204,23 @@ function GameData.GetCurrencies(): { [string]: number }
 	return profile and profile.Currencies or { Scrap = 0, Credits = 0, Cores = 0 }
 end
 
+-- The player's welding station: its level now, and whether (and until when) an upgrade is building.
+function GameData.GetStation(): { Level: number, Building: boolean, UpgradeEndsAt: number }
+	local profile = CoreClient.GetProfile()
+	local saved = profile and profile.Station
+	local now = workspace:GetServerTimeNow()
+	local ends = type(saved) == "table" and tonumber(saved.UpgradeEndsAt) or 0
+	return { Level = Weld.level(saved, now), Building = ends > now, UpgradeEndsAt = ends }
+end
+
+-- How many capsules the player could open right now: money, free space and the most one request may ask for.
+function GameData.GetMaxOpens(machine: Machine): number
+	local used, capacity = GameData.GetCapacity()
+	local money = GameData.GetCurrencies()[machine.Price.Currency] or 0
+	local affordable = if machine.Price.Amount > 0 then math.floor(money / machine.Price.Amount) else MachineBatch.Max
+	return math.clamp(math.min(affordable, capacity - used), 0, MachineBatch.Max)
+end
+
 -- Definition ids the player has ever owned, with the best rarity found.
 function GameData.GetDiscovered(): { [string]: { Count: number, Rarities: { [string]: boolean } } }
 	local profile = CoreClient.GetProfile()
@@ -292,6 +316,18 @@ function GameData.RequestUpgrade(uid: string): (boolean, string?)
 	return reply.ok == true, reply.err
 end
 
+-- Raises a part's condition for Scrap (PartMath.repairCost).
+function GameData.RequestRepair(uid: string): (boolean, string?)
+	local reply = CoreClient.RepairComponent(uid)
+	return reply.ok == true, reply.err
+end
+
+-- Starts building the station's next level. `level` is the one the player is looking at.
+function GameData.RequestUpgradeStation(level: number): (boolean, string?)
+	local reply = CoreClient.UpgradeStation(level)
+	return reply.ok == true, reply.err
+end
+
 -- Salvage ("Salvage") or sell ("Sell") parts, in batches the server accepts. Returns ok, total paid, err.
 function GameData.RequestRecycle(kind: string, uids: { string }): (boolean, number, string?)
 	local batch = PartEconomy.Value.MaxBatch or 50
@@ -314,6 +350,22 @@ function GameData.RequestOpenMachine(machineId: string): (boolean, Item?, string
 		return false, nil, reply.err, nil, nil
 	end
 	return true, toItem(reply.Component), nil, reply.IsNewDiscovery == true, tonumber(reply.DiscoveryReward) or 0
+end
+
+-- Opens several at once. Returns what the server granted (it may stop early, then err says why).
+function GameData.RequestOpenMachines(machineId: string, count: number): ({ Item }, number, string?)
+	local reply = CoreClient.OpenMachines(machineId, count)
+	local items, reward = {}, 0
+	if reply.ok and type(reply.Results) == "table" then
+		for _, one in reply.Results do
+			local item = toItem(one.Component)
+			if item then
+				table.insert(items, item)
+			end
+			reward += tonumber(one.DiscoveryReward) or 0
+		end
+	end
+	return items, reward, reply.err
 end
 
 ----------------------------------------------------------------------
@@ -343,6 +395,8 @@ function GameData.Start()
 			changed:Fire("Robots")
 		elseif area == "Collection" then
 			changed:Fire("Collection")
+		elseif area == "Station" then
+			changed:Fire("Station")
 		elseif area == "Settings" then
 			changed:Fire("Settings")
 		end

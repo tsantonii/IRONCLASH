@@ -134,6 +134,7 @@ function ItemCard.new(opts: Options): TextButton
 		Ui.corner(eq, 4)
 	end
 
+	Ui.sounds(card)
 	card.MouseEnter:Connect(function()
 		Ui.tween(card, Theme.TweenFast, { BackgroundColor3 = P.Steel600 })
 	end)

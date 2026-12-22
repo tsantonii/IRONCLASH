@@ -34,6 +34,7 @@ local MachineService = require(script.Parent.MachineService)
 local ClickService = require(script.Parent.ClickService)
 local AutoScavengeService = require(script.Parent.AutoScavengeService)
 local SettingsService = require(script.Parent.SettingsService)
+local StationService = require(script.Parent.StationService)
 local AdminService = require(script.Parent.AdminService)
 local CoreRemotes = require(script.Parent.CoreRemotes)
 local ConfigValidator = require(script.Parent.ConfigValidator)
@@ -57,6 +58,7 @@ export type BuildDeps = {
 	testerGrants: { [number]: { any } }?, -- by UserId; Core.TesterGrants in the game
 	pools: { [string]: any }?,
 	clickConfig: any?,
+	requireStation: boolean?, -- true in the game: clicks only pay at the player's welding station
 }
 
 function CoreRoot.build(deps: BuildDeps)
@@ -119,6 +121,10 @@ function CoreRoot.build(deps: BuildDeps)
 		log = deps.log,
 	})
 	s.settings = SettingsService.new({ data = deps.data })
+	s.station = StationService.new({ data = deps.data, currency = s.currency, now = deps.now })
+	s.modifiers:RegisterSource("Station", function(player, kind)
+		return if kind == "ClickScrap" then s.station:GetBonus(player) else 0
+	end)
 	s.clicks = ClickService.new({
 		data = deps.data,
 		currency = s.currency,
@@ -128,6 +134,7 @@ function CoreRoot.build(deps: BuildDeps)
 		rng = deps.rng,
 		isConnected = deps.isConnected,
 		settings = s.settings,
+		station = if deps.requireStation then s.station else nil,
 		config = clickConfig,
 	})
 	s.auto = AutoScavengeService.new({
@@ -175,6 +182,7 @@ function CoreRoot.build(deps: BuildDeps)
 	deps.data.Loaded:Connect(function(player)
 		s.loadouts:Repair(player)
 		s.inventory:ValidateAll(player)
+		s.station:Settle(player) -- an upgrade that finished while they were away
 		s.auto:GrantOffline(player)
 		local grants = deps.testerGrants and deps.testerGrants[player.UserId]
 		if grants then
@@ -241,6 +249,7 @@ function CoreRoot.get()
 			getRemote = Net.server,
 			definitions = Net.Definitions,
 			testerGrants = require(script.Parent.TesterGrants),
+			requireStation = true,
 		})
 	end
 	return shared
@@ -268,6 +277,7 @@ function CoreRoot.start()
 	Players.PlayerRemoving:Connect(function(player)
 		s.remoteGuard:Forget(player)
 		s.clicks:Forget(player)
+		s.station:Release(player)
 		s.auto:Forget(player)
 		s.suspicion:Forget(player)
 		s.policy:Forget(player)

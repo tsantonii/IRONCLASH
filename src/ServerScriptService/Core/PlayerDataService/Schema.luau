@@ -34,6 +34,7 @@ Schema.AREAS = {
 	Stats = "Person 1 (other areas propose new counters)",
 	Robots = "Person 2",
 	Progression = "Person 4",
+	Station = "Person 1 via StationService (welding station)",
 	Upgrades = "Person 4 (via CurrencyService.Purchase); Core reads levels",
 	Tournaments = "Person 4",
 	Entitlements = "Person 4 (game passes, developer product receipts)",
@@ -86,6 +87,7 @@ function Schema.default(now: number): { [string]: any }
 		},
 		Robots = {},
 		Progression = {},
+		Station = { Level = 1 }, -- { Level, UpgradeEndsAt? }: the welding station (Config.Weld)
 		Upgrades = {}, -- [UpgradeId] = level
 		Tournaments = {},
 		Entitlements = {},

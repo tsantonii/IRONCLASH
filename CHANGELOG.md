@@ -4,6 +4,15 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `core-systems` · The owner's welding, winter and presentation list, built by Person 1 across the areas:
+  - **Scrap comes from a welding station.** Ten evenly spaced slots around the spawn; a station appears with its player and leaves with them. Standing there welds slowly, WELD goes faster. Ten levels (+0% to +175% Scrap) that cost Scrap and 30 seconds to 4 hours. Scrap clicks away from the station are refused by the server.
+  - **Scrap keeps its use:** repair a part's condition (+5% each, up to 90%).
+  - **Craft:** Open has no prompt, Open 5x, and Max (up to 50, asks first).
+  - **Friends luck:** +0.05 per Roblox friend in the server, up to 5.
+  - **Presentation:** a bronze champion that shadow-boxes, camera drones that film the fights, billboards with the live drone picture, faded ropes during fights, softer neon and weather light, new trees, snowmen and ground snow.
+  - **Sound:** our own effects and music (`tools/audio/make_sounds.py`), Music and Sound effects sliders. The five files in `assets/audio` still have to be uploaded and their ids put in `Config/Sounds.luau`; until then effects use stand-ins and music is silent.
+  - Roblox's player list is hidden: it covered the Settings button. SHARED_CONTRACTS v1.4. 570 tests passing in Studio.
+
 - 2026-12-20 · `core-systems` · The owner's 2026-12-18 world and UI list, built by Person 1 for Person 3's area: one connected floor with ten watch-only rings (one per player), fight scoreboards and billboards fed by BattleFeed, animated robot crowds, more gritty detail, a giant Christmas tree with the Daily Gift calendar, an overlap check in WorldBuilder; one Robots screen for parts and presets (delete, upgrade, lock, salvage, sell), Machines renamed Craft, collection achievements, a simpler HUD, a skippable tutorial, walk 18 / sprint 26 with a server speed check. Max Players 10 is still to be set on the Creator Dashboard.
 
 - 2026-12-20 · `core-systems` · Proposal only: rerolling and refining parts (SHARED_CONTRACTS 15.7, v1.3) for Person 4 to answer. No code changes.

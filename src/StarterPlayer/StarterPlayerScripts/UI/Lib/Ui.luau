@@ -16,6 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Theme = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("World"):WaitForChild("Theme")) :: any
 local Settings = require(script.Parent.Settings)
+local SoundKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SoundKit"))
 
 local Ui = {}
 Ui.Theme = Theme
@@ -161,7 +162,20 @@ function Ui.tween(inst: Instance, time: number, goal: { [string]: any }, style: 
 	return tw
 end
 
+-- Hover and click sounds for any button. `click` is a Config/Sounds name; "" = silent (the caller plays its own).
+function Ui.sounds(btn: GuiButton, click: string?)
+	btn.MouseEnter:Connect(function()
+		SoundKit.Play("Hover")
+	end)
+	if click ~= "" then
+		btn.Activated:Connect(function()
+			SoundKit.Play(click or "Click")
+		end)
+	end
+end
+
 -- A themed button with hover and press feedback. `kind` = "Primary" | "Accent" | "Ghost" | "Danger".
+-- `Sound` in props names its click sound ("" = none).
 function Ui.button(props: { [string]: any }, kind: string?): TextButton
 	local colors = {
 		Primary = Ui.P.ElectricBlue,
@@ -178,8 +192,11 @@ function Ui.button(props: { [string]: any }, kind: string?): TextButton
 		TextColor3 = Ui.P.White,
 		Size = UDim2.fromOffset(160, 44),
 	}
+	local click = props.Sound
 	for k, v in props do
-		merged[k] = v
+		if k ~= "Sound" then
+			merged[k] = v
+		end
 	end
 	local btn: TextButton = Ui.make("TextButton", merged)
 	Ui.corner(btn, 8)
@@ -201,6 +218,7 @@ function Ui.button(props: { [string]: any }, kind: string?): TextButton
 	btn.MouseButton1Up:Connect(function()
 		Ui.tween(scale, 0.18, { Scale = 1 }, Enum.EasingStyle.Back)
 	end)
+	Ui.sounds(btn, click)
 	return btn
 end
 

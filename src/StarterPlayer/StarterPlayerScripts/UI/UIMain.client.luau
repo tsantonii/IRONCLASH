@@ -16,20 +16,25 @@ local Hud = require(UI.Hud)
 local Reveal = require(UI.Reveal)
 local ScreenManager = require(UI.Screens.ScreenManager)
 local GameData = require(UI.Lib.GameData)
+local Settings = require(UI.Lib.Settings)
 local WorldState = require(UI.Lib.WorldState)
 local WorldFolder = UI.Parent:WaitForChild("World")
 local WeatherPresenter = require(WorldFolder:WaitForChild("WeatherPresenter"))
 local FightScreens = require(WorldFolder:WaitForChild("FightScreens"))
 local Crowd = require(WorldFolder:WaitForChild("Crowd"))
 local Sprint = require(WorldFolder:WaitForChild("Sprint"))
+local WeldFx = require(WorldFolder:WaitForChild("WeldFx"))
+local Weld = require(ReplicatedStorage.Config.Weld)
 local Tutorial = require(UI.Tutorial)
 local Daily = require(UI.Screens.Daily)
 
+Settings.Connect() -- sound volumes and the saved comfort settings
 ScreenManager.Init()
 ScreenManager.Register("Robots", require(UI.Screens.Robots))
 ScreenManager.Register("Craft", require(UI.Screens.Craft))
 ScreenManager.Register("Fight", require(UI.Screens.Fight))
 ScreenManager.Register("Daily", Daily)
+ScreenManager.Register("Station", require(UI.Screens.Station))
 ScreenManager.Register("Collection", require(UI.Screens.Collection))
 ScreenManager.Register("Events", require(UI.Screens.Events))
 ScreenManager.Register("Settings", require(UI.Screens.SettingsScreen))
@@ -39,12 +44,24 @@ Reveal.Init()
 Hud.Init()
 WeatherPresenter.Init()
 -- These look after the world, so one failing never stops the rest of the interface.
-for name, mod in { FightScreens = FightScreens, Crowd = Crowd, Sprint = Sprint } do
+for name, mod in {
+	FightScreens = FightScreens,
+	Crowd = Crowd,
+	Sprint = Sprint,
+	WeldFx = WeldFx,
+	ChampionStatue = require(WorldFolder:WaitForChild("ChampionStatue")),
+	RingFights = require(WorldFolder:WaitForChild("RingFights")),
+	Music = require(WorldFolder:WaitForChild("Music")),
+} :: { [string]: { Init: () -> () } } do
 	local ok, err = pcall(mod.Init)
 	if not ok then
 		warn("[UIMain] " .. name .. " failed: " .. tostring(err))
 	end
 end
+
+-- Roblox's own player list opens in the top right corner, over the Settings button and the menu, and takes
+-- their clicks. Everyone in the server is still listed in the Esc menu.
+game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 
 -- World stations: a ProximityPrompt with an "OpensScreen" attribute opens that screen.
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -63,9 +80,15 @@ GameData.Changed:Connect(function(what)
 		ScreenManager.RefreshIfOpen("Robots")
 		ScreenManager.RefreshIfOpen("Fight") -- power and completeness follow the equipped parts
 	end
+	if what == "Station" or what == "Currencies" or what == "Ready" then
+		ScreenManager.RefreshIfOpen("Station")
+	end
 	if what == "Collection" or what == "Ready" then
 		ScreenManager.RefreshIfOpen("Collection")
 	end
+end)
+WeldFx.LevelUp:Connect(function(level)
+	Announcer.Show({ Title = Weld.Levels[level].Name .. " finished!", Subtitle = "Your welding station is now level " .. level, Accent = Color3.fromRGB(255, 160, 60), Icon = "⚒" })
 end)
 -- The HUD's gift chip follows the daily gift.
 Daily.Changed:Connect(function()

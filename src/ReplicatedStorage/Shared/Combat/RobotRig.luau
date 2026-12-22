@@ -116,6 +116,7 @@ function RobotRig.new(visual: any, options: any?)
 	local scale = opts.Scale or P.RigScale
 	local self = setmetatable({}, RobotRig)
 	self.Scale = scale
+	self._direct = opts.Direct == true -- inside a ViewportFrame: BulkMoveTo is for the workspace
 	self.Model = Instance.new("Model")
 	self.Model.Name = opts.Name or "CombatRobot"
 	local colors, glow = palette(visual, opts.Tint)
@@ -163,6 +164,19 @@ function RobotRig.new(visual: any, options: any?)
 	self.Model.Parent = opts.Parent or workspace
 	self:Step(0)
 	return self
+end
+
+-- Fixes an extra piece (gloves, a belt...) to a body part; `offset` is from that part's middle, in studs.
+-- The rig moves and destroys it.
+function RobotRig:AddPart(parentName: string, part: BasePart, offset: CFrame)
+	local joint = self._byName[parentName]
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Parent = self.Model
+	table.insert(self._decor, { Parent = parentName, Local = CFrame.new(joint.Offset) * offset, Part = part })
+	table.insert(self._parts, part)
 end
 
 function RobotRig:SetBase(cframe: CFrame)
@@ -290,7 +304,13 @@ function RobotRig:_draw()
 	end
 	for _, d in self._decor do
 		i += 1
-		cframes[i] = world[d.Parent] * CFrame.new(d.Offset)
+		cframes[i] = world[d.Parent] * (d.Local or CFrame.new(d.Offset))
+	end
+	if self._direct then
+		for n, part in self._parts do
+			part.CFrame = cframes[n]
+		end
+		return
 	end
 	workspace:BulkMoveTo(self._parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 end

@@ -6,19 +6,25 @@
 	Always-on interface:
 	  - currency pills (top left)
 	  - world status chips: weather, global events, season, with live countdowns (top centre)
-	  - the FORGE click button (bottom centre)
+	  - the WELD button (bottom centre): welds at your station, or shows the way to it
+	  - how many friends are here and the luck they give (Config.FriendLuck)
 	  - navigation: five big buttons (right column on desktop/gamepad, bottom row on touch), every
 	    screen one tap away; Settings is the small gear at the top right
 	  - a gift chip when the daily gift is ready (opens the Daily screen)
 ]]
 
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Ui = require(script.Parent.Lib.Ui)
 local GameData = require(script.Parent.Lib.GameData)
 local WorldState = require(script.Parent.Lib.WorldState)
+local Station = require(script.Parent.Lib.Station)
 local ScreenManager = require(script.Parent.Screens.ScreenManager)
+local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
 
+local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local Theme = Ui.Theme
 local P = Ui.P
 
@@ -137,6 +143,7 @@ local function chip(text: string, accent: Color3, order: number, endsAt: number?
 		})
 		table.insert(countdowns, { label = timer, endsAt = endsAt, prefix = "" })
 	end
+	Ui.sounds(btn, "")
 	btn.Activated:Connect(function()
 		ScreenManager.Open(screen or "Events")
 	end)
@@ -172,6 +179,11 @@ local function refreshStatus(snapshot: WorldState.Snapshot)
 	if snapshot.Season then
 		chip("🎉 " .. snapshot.Season.Def.DisplayName, snapshot.Season.Def.Palette.Primary, 50, snapshot.Season.EndsAt)
 	end
+	local friends = (Players.LocalPlayer :: Player):GetAttribute("FriendsHere")
+	if type(friends) == "number" and friends > 0 then
+		local bonus = math.min(friends, FriendLuck.MaxFriends) * FriendLuck.PerFriend
+		chip(string.format("👥 %d friend%s: +%g luck", friends, if friends == 1 then "" else "s", bonus), P.SuccessGreen, 55, nil, "Craft")
+	end
 	local luck = snapshot.Modifiers.Luck
 	local luckText = luck and WorldState.FormatKind("Luck", luck)
 	if luckText then
@@ -187,7 +199,7 @@ local function tickCountdowns()
 end
 
 ----------------------------------------------------------------------
--- FORGE (click) button
+-- WELD button
 ----------------------------------------------------------------------
 
 local function popText(parent: GuiObject, text: string, color: Color3)
@@ -212,7 +224,8 @@ end
 local function buildForge()
 	local forge = Ui.button({
 		Name = "Forge",
-		Text = "FORGE",
+		Text = "WELD",
+		Sound = "",
 		Font = Theme.Fonts.Display,
 		TextSize = 28,
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -220,9 +233,23 @@ local function buildForge()
 		Size = UDim2.fromOffset(220, 72),
 		Parent = gui,
 	}, "Accent")
+	-- At your station it welds; anywhere else it switches on the trail that leads there.
 	forge.Activated:Connect(function()
-		GameData.RequestClick()
+		if Station.IsWelding() then
+			GameData.RequestClick()
+		else
+			SoundKit.Play("Click")
+			Station.SetGuide(not Station.Guide)
+		end
 	end)
+	local function mode()
+		local welding = Station.IsWelding()
+		forge.Text = if welding then "WELD" elseif Station.Guide then "FOLLOW THE TRAIL" else "GO TO MY STATION"
+		forge.TextSize = if welding then 30 else 17
+	end
+	Station.Init()
+	Station.Changed:Connect(mode)
+	mode()
 	forgeButton = forge
 	-- Show what the server actually paid (crits and combos included), not a guess.
 	GameData.ClickConfirmed:Connect(function(result)
@@ -338,9 +365,12 @@ function Hud.Init()
 		end
 	end)
 	WorldState.Changed:Connect(refreshStatus)
+	;(Players.LocalPlayer :: Player):GetAttributeChangedSignal("FriendsHere"):Connect(function()
+		refreshStatus(WorldState.Get())
+	end)
 
 	-- Step aside while a fight is on screen: Person 2's combat HUD ("CombatHUD") uses the same
-	-- corners, and the FORGE button would sit over the ring. Covers fighting and spectating.
+	-- corners, and the WELD button would sit over the ring. Covers fighting and spectating.
 	local playerGui = gui.Parent :: Instance
 	local function syncCombat()
 		gui.Enabled = playerGui:FindFirstChild("CombatHUD") == nil

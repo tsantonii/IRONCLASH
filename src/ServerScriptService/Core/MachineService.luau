@@ -17,6 +17,9 @@
 	      DiscoveryReward: Credits already paid for the player's first find of this part at this rarity.
 	      err = "bad_pool" | "disabled" | "not_loaded" | "machine_locked" | "restricted"
 	            | "full" | "insufficient" | "sold_out" | "unavailable"
+	  MachineService.OpenMany(player, poolId, count) -> (results, err?)
+	      Opens up to count, one after the other, each with its own full checks, odds and pity. Stops at the
+	      first failure: results holds what was opened (and paid for), err why it stopped (nil = all of them).
 	  MachineService.SetUnlockCheck(fn(player, poolId) -> boolean)   (Person 4; must not yield)
 
 	Client: remote Core_OpenMachine(poolId). The client never sends cost, rarity or results.
@@ -25,6 +28,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Rarities = require(ReplicatedStorage.Config.Rarities)
 local Components = require(ReplicatedStorage.Config.Components)
+local MachineBatch = require(ReplicatedStorage.Config.MachineBatch)
 
 local Class = {}
 Class.__index = Class
@@ -147,6 +151,18 @@ function Class.OpenMachine(self: any, player: any, poolId: string): (any?, strin
 		DiscoveryReward = discoveryReward, -- Credits for a first find at this rarity (0 if not new)
 		PityTriggered = pityTriggered,
 	}, nil
+end
+
+function Class.OpenMany(self: any, player: any, poolId: string, count: number): ({ any }, string?)
+	local results = {}
+	for _ = 1, math.clamp(math.floor(count), 1, MachineBatch.Max) do
+		local opened, err = self:OpenMachine(player, poolId)
+		if opened == nil then
+			return results, err
+		end
+		table.insert(results, opened)
+	end
+	return results, nil
 end
 
 --------------------------------------------------------------------------------

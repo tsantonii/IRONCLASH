@@ -21,6 +21,10 @@
 	The interval is Config.Click.MinInterval clamped to [SecurityFloor, SecurityCeiling].
 	No upgrade, boost or purchase changes it.
 
+	Welding stations: with a `station` dependency (the game always has one) clicks only pay while the
+	player stands at their own station (StationService.IsWelding). While they stand there the server also
+	welds slowly by itself, once every Config.Weld.IdleSeconds, whatever the AutoClick setting says.
+
 	Server API:
 	  ClickService.GetEffectiveInterval() -> number
 	  ClickService.GetState(player) -> { Combo, Charge, OverchargeActive, AutoClickEndsIn }?   (for UI/debug)
@@ -41,6 +45,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ClickConfig = require(ReplicatedStorage.Config.Click)
+local WeldConfig = require(ReplicatedStorage.Config.Weld)
 local ClickMath = require(script.ClickMath)
 
 local Class = {}
@@ -55,6 +60,7 @@ export type Deps = {
 	rng: Random,
 	isConnected: (player: any) -> boolean,
 	settings: any?, -- SettingsService instance (needed for auto-click)
+	station: any?, -- StationService instance; nil = clicks count anywhere (tests)
 	config: any?, -- defaults to Config.Click (tests pass their own)
 }
 
@@ -100,6 +106,9 @@ function Class.HandleClick(self: any, player: any, seq: any): (any?, string?)
 		return nil, "duplicate"
 	end
 	st.lastSeq = seq
+	if deps.station and not deps.station:IsWelding(player) then
+		return nil, "not_welding" -- walked off the station; normal, so not suspicious
+	end
 
 	local now = deps.clock()
 	local cfg = self._cfg
@@ -157,7 +166,8 @@ end
 
 -- One auto-click attempt for one player. Returns (result, nil) when a click was made,
 -- otherwise (nil, reason): "disabled", "not_loaded", "not_connected", "off",
--- "session_ended" or "slot_taken".
+-- "session_ended", "slot_taken", "not_welding" (setting on, but not at the station) or "idle_wait"
+-- (at the station with the setting off: the slow weld isn't due yet).
 function Class.AutoClick(self: any, player: any): (any?, string?)
 	local deps: Deps = self._deps
 	local auto = self._cfg.AutoClick
@@ -168,7 +178,9 @@ function Class.AutoClick(self: any, player: any): (any?, string?)
 		return nil, "not_loaded"
 	end
 	local settings = deps.settings:Get(player)
-	if settings == nil or settings.AutoClick ~= true then
+	local welding = deps.station ~= nil and deps.station:IsWelding(player)
+	local on = settings ~= nil and settings.AutoClick == true
+	if not on and not welding then
 		local st = self._state[player]
 		if st then
 			st.autoSince = nil
@@ -181,10 +193,17 @@ function Class.AutoClick(self: any, player: any): (any?, string?)
 
 	local st = self:_stateFor(player)
 	local now = deps.clock()
-	if st.autoSince == nil then
+	if not on then
+		st.autoSince = nil
+		if now - (st.idleAt or -math.huge) < WeldConfig.IdleSeconds - 0.1 then
+			return nil, "idle_wait"
+		end
+	elseif deps.station and not welding then
+		return nil, "not_welding"
+	elseif st.autoSince == nil then
 		st.autoSince = now
 	end
-	if now - st.autoSince >= auto.MaxSessionSeconds then
+	if on and now - st.autoSince >= auto.MaxSessionSeconds then
 		st.autoSince = nil
 		deps.settings:Set(player, "AutoClick", false)
 		return nil, "session_ended"
@@ -194,6 +213,7 @@ function Class.AutoClick(self: any, player: any): (any?, string?)
 	end
 	st.nextAllowed = math.max(now, st.nextAllowed) + ClickMath.effectiveInterval(self._cfg)
 	st.autoSlot = st.nextAllowed
+	st.idleAt = now
 	return self:_reward(player, st, now, auto.RewardMultiplier, true), nil
 end
 

@@ -48,8 +48,8 @@ function Dialog.Confirm(parent: GuiObject, opts: Options, onYes: () -> ())
 	body.TextXAlignment = Enum.TextXAlignment.Center
 	local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 3, ZIndex = 52, Parent = box })
 	Ui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
-	local no = Ui.button({ Text = opts.No or "Cancel", Size = UDim2.fromOffset(160, 48), LayoutOrder = 1, ZIndex = 53, Parent = row }, "Ghost")
-	local yes = Ui.button({ Text = opts.Yes or "Confirm", Size = UDim2.fromOffset(160, 48), LayoutOrder = 2, ZIndex = 53, Parent = row }, if opts.Danger then "Danger" else "Primary")
+	local no = Ui.button({ Text = opts.No or "Cancel", Sound = "Cancel", Size = UDim2.fromOffset(160, 48), LayoutOrder = 1, ZIndex = 53, Parent = row }, "Ghost")
+	local yes = Ui.button({ Text = opts.Yes or "Confirm", Sound = "Confirm", Size = UDim2.fromOffset(160, 48), LayoutOrder = 2, ZIndex = 53, Parent = row }, if opts.Danger then "Danger" else "Primary")
 
 	Ui.tween(shade, Theme.TweenFast, { BackgroundTransparency = 0.45 })
 	Ui.tween(scale, Theme.TweenNormal, { Scale = 1 }, Enum.EasingStyle.Back)

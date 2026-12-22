@@ -201,7 +201,10 @@ CombatConfig.Abilities = table.freeze({
 	}),
 })
 -- Optional sound asset ids per ability, filled in by Person 3. Missing = no sound.
-CombatConfig.AbilitySounds = table.freeze({} :: { [string]: string })
+CombatConfig.AbilitySounds = table.freeze({
+	Overdrive = "Overdrive", ReinforcedGuard = "ReinforcedGuard", AdrenalineSurge = "AdrenalineSurge", CriticalProtocol = "CriticalProtocol",
+	EmpBurst = "EmpBurst", TitanPunch = "TitanCharge", InfernoDrive = "InfernoDrive", Counterstrike = "AbilityGeneric",
+} :: { [string]: string })
 
 -- Special mechanics opponents can have (bosses mostly). Logic in ServerScriptService.Combat.Mechanics.
 CombatConfig.Mechanics = table.freeze({
@@ -316,8 +319,16 @@ CombatConfig.Presentation = table.freeze({
 		SecondWind = { Started = "SECOND WIND!" },
 		Overcharged = { Started = "OVERCHARGED" },
 	}),
-	-- Sound ids (rbxassetid://...). Empty = silent until Person 3 supplies them.
-	Sounds = table.freeze({} :: { [string]: string }), -- Hit, HeavyHit, Crit, Block, Dodge, KO, Bell, Cheer, Victory, Defeat
+	-- Names in Config/Sounds (or sound ids). Punches pick theirs in CombatPresenter.HitSound.
+	Sounds = table.freeze({
+		Crit = "Crit", Block = "Block", Dodge = "Dodge", KO = "KO", Bell = "Bell", RoundEnd = "RoundEnd", Victory = "Victory", Defeat = "Defeat",
+		Burn = "Burn", Stagger = "Stagger", Step = "Step",
+	} :: { [string]: string }),
+	CrowdSounds = table.freeze({ Cheer = "CrowdCheer", Roar = "CrowdRoar", Ooh = "CrowdOoh", Gasp = "CrowdGasp" }),
+	MechanicSounds = table.freeze({
+		ArmoredPhase = { Started = "ArmorUp", Ended = "ArmorBreak" }, Enrage = { Started = "Enrage" }, SecondWind = { Started = "SecondWind" }, Overcharged = { Started = "Overcharged" },
+	}),
+	RopeFade = 0.72, -- how see-through a ring's ropes get while its fight is on screen (0..1)
 })
 
 return table.freeze(CombatConfig)

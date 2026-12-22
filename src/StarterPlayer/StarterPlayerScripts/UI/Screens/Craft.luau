@@ -1,12 +1,12 @@
 --!strict
 --[[
-	Craft screen (was Machines): odds, purchase confirmation, reveal, collection reward pop-up
+	Craft screen (was Machines): odds, open 1 / 5 / max, reveal, collection reward pop-up
 	Owner: Person 3 (World, UI and Events)
 
 	For each machine (Core's enabled Config.LootPools):
 	  * shows the price and EVERY outcome's exact % odds before buying
 	    (required for paid random items; SHARED_CONTRACTS.md 6),
-	  * asks for a clear confirmation naming the price,
+	  * opens at once: every button names its own full price. Only MAX, which can spend everything, asks first,
 	  * sends the request and plays the reveal for what the server ACTUALLY awarded.
 	Prices, odds and the roll are Person 4 / Person 1's. This screen only displays them:
 	the odds come from the server (CoreClient.GetOdds), never from client maths.
@@ -16,7 +16,10 @@ local Ui = require(script.Parent.Parent.Lib.Ui)
 local GameData = require(script.Parent.Parent.Lib.GameData)
 local Reveal = require(script.Parent.Parent.Reveal)
 local Announcer = require(script.Parent.Parent.Announcer)
+local Dialog = require(script.Parent.Parent.Lib.Dialog)
+local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
 local Currencies = require(game:GetService("ReplicatedStorage").Config.Currencies)
+local MachineBatch = require(game:GetService("ReplicatedStorage").Config.MachineBatch)
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -26,26 +29,7 @@ local Screen = { Title = "Craft" }
 local root: Frame
 local busy = false
 local selectedId: string? = nil
-
-local function confirmDialog(parent: Frame, text: string, onYes: () -> ())
-	local overlay = Ui.make("Frame", { BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.4, Size = UDim2.fromScale(1, 1), ZIndex = 50, Active = true, Parent = parent })
-	local box = Ui.panel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(380, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 51, Parent = overlay })
-	Ui.padding(box, 18)
-	Ui.list(box, Enum.FillDirection.Vertical, 12, Enum.HorizontalAlignment.Center)
-	local l = Ui.label({ Text = text, TextSize = Theme.TextSize.Heading - 2, Font = Theme.Fonts.Heading, ZIndex = 52, LayoutOrder = 1, Parent = box })
-	l.TextXAlignment = Enum.TextXAlignment.Center
-	local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(340, 44), LayoutOrder = 2, ZIndex = 52, Parent = box })
-	Ui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
-	local no = Ui.button({ Text = "Cancel", ZIndex = 53, LayoutOrder = 1, Parent = row }, "Ghost")
-	local yes = Ui.button({ Text = "Confirm", ZIndex = 53, LayoutOrder = 2, Parent = row }, "Accent")
-	no.Activated:Connect(function()
-		overlay:Destroy()
-	end)
-	yes.Activated:Connect(function()
-		overlay:Destroy()
-		onYes()
-	end)
-end
+local refreshMax: (() -> ())? = nil -- the shown MAX button's count follows your money and space
 
 local function percentText(p: number): string
 	local text = if p >= 1 then string.format("%.2f", p) elseif p >= 0.01 then string.format("%.3f", p) else string.format("%.4f", p)
@@ -160,45 +144,77 @@ local function render()
 		Parent = card,
 	})
 
-	local open = Ui.button({
-		Text = "OPEN",
-		Font = Theme.Fonts.Display,
-		TextSize = 24,
-		Size = UDim2.fromOffset(200, 60),
-		Position = UDim2.fromOffset(0, 120),
-		Parent = card,
-	}, "Accent")
 	local ready = { value = false }
-	open.Activated:Connect(function()
-		if busy or Reveal.IsPlaying() or not ready.value then
+	local buttons = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 118), Size = UDim2.new(0.48, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = card })
+	Ui.list(buttons, Enum.FillDirection.Vertical, 10)
+	local note = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, TextColor3 = P.NeonOrange, LayoutOrder = 9, Parent = buttons })
+
+	local function fail(text: string)
+		SoundKit.Play("Error")
+		note.Text = text
+	end
+	local function openNow(count: number)
+		if busy or Reveal.IsPlaying() then
 			return
+		elseif not ready.value then
+			return fail("The odds are still loading.")
 		end
-		confirmDialog(root, string.format("Open %s for %s?", machine.DisplayName, price), function()
-			busy = true
-			open.Text = "..."
-			local ok, item, err, _isNew, reward = GameData.RequestOpenMachine(machine.Id)
-			busy = false
-			open.Text = "OPEN"
-			if ok and item then
-				Reveal.Play({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look })
-				if reward and reward > 0 then
-					-- A first find at a new rarity pays Credits once (Core's discovery reward).
-					local found = item
-					task.delay(2.5, function()
-						Announcer.Show({ Title = "Collection reward!", Subtitle = string.format("First %s %s: +%s Credits", found.Rarity, found.DisplayName, Ui.formatNumber(reward)), Accent = P.Gold, Icon = "★" })
-					end)
-				end
-				render() -- odds can change (pity, luck)
-			else
-				open.Text = GameData.ErrorText(err, machine.Price.Currency)
-				task.delay(1.8, function()
-					if open.Parent then
-						open.Text = "OPEN"
-					end
-				end)
-			end
+		busy = true
+		note.Text = ""
+		local items, reward, err = GameData.RequestOpenMachines(machine.Id, count)
+		busy = false
+		if #items == 0 then
+			return fail(GameData.ErrorText(err, machine.Price.Currency))
+		end
+		local shown = {}
+		for i, item in items do
+			shown[i] = { DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look }
+		end
+		Reveal.PlayMany(shown)
+		if reward > 0 then
+			-- First finds at a new rarity pay Credits once (Core's discovery reward).
+			Announcer.Show({ Title = "Collection reward!", Subtitle = string.format("New finds: +%s Credits", Ui.formatNumber(reward)), Accent = P.Gold, Icon = "★" })
+		end
+		render() -- odds can change (pity, luck)
+		if #items < count and err then
+			Announcer.Show({ Title = "Opened " .. #items .. " of " .. count, Subtitle = GameData.ErrorText(err, machine.Price.Currency), Accent = P.NeonOrange })
+		end
+	end
+	local function button(order: number, label: string, count: number, kind: string): TextButton
+		local cost = Ui.formatNumber(machine.Price.Amount * count) .. " " .. currencyName(machine.Price.Currency)
+		return Ui.button({ Text = label .. "  ·  " .. cost, Font = Theme.Fonts.Display, TextSize = if order == 1 then 22 else 18, Size = UDim2.new(1, 0, 0, if order == 1 then 58 else 48), LayoutOrder = order, Sound = "", Parent = buttons }, kind)
+	end
+	button(1, "OPEN", 1, "Accent").Activated:Connect(function()
+		openNow(1)
+	end)
+	button(2, "OPEN " .. MachineBatch.Small .. "x", MachineBatch.Small, "Primary").Activated:Connect(function()
+		local can = GameData.GetMaxOpens(machine)
+		if can < MachineBatch.Small then
+			local used, capacity = GameData.GetCapacity()
+			return fail(if capacity - used < MachineBatch.Small then "Not enough room in your inventory" else GameData.ErrorText("insufficient", machine.Price.Currency))
+		end
+		openNow(MachineBatch.Small)
+	end)
+	local most = GameData.GetMaxOpens(machine)
+	local maxButton = button(3, "MAX (" .. most .. ")", most, "Ghost")
+	maxButton.Activated:Connect(function()
+		-- Counted again: Scrap keeps coming in while this screen is open.
+		local count = GameData.GetMaxOpens(machine)
+		if count == 0 then
+			return fail(GameData.ErrorText("insufficient", machine.Price.Currency))
+		end
+		Dialog.Confirm(root, {
+			Title = "Open " .. count .. " at once?",
+			Text = string.format("This spends %s %s on %d %s.", Ui.formatNumber(machine.Price.Amount * count), currencyName(machine.Price.Currency), count, machine.DisplayName),
+			Yes = "Open " .. count,
+		}, function()
+			openNow(count)
 		end)
 	end)
+	refreshMax = function()
+		local n = GameData.GetMaxOpens(machine)
+		maxButton.Text = "MAX (" .. n .. ")  ·  " .. Ui.formatNumber(machine.Price.Amount * n) .. " " .. currencyName(machine.Price.Currency)
+	end
 
 	-- Odds table: every outcome, exact %, from the server.
 	local oddsPanel = Ui.make("ScrollingFrame", {
@@ -222,6 +238,11 @@ end
 function Screen.Build(container: Frame)
 	root = container
 	render()
+	GameData.Changed:Connect(function(what)
+		if refreshMax and (what == "Currencies" or what == "Inventory") then
+			refreshMax()
+		end
+	end)
 end
 
 function Screen.Refresh()

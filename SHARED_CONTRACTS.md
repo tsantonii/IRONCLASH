@@ -1,6 +1,6 @@
 # IRONCLASH Shared Contracts
 
-**Status: v1.3.** Sections marked **Implemented** are built and covered by tests in `tests/` (537 passing in Studio on main). Sections marked *Proposed* still need agreement before anyone codes against them.
+**Status: v1.4.** Sections marked **Implemented** are built and covered by tests in `tests/` (570 passing in Studio). Sections marked *Proposed* still need agreement before anyone codes against them.
 
 This file is the single source of truth for anything one developer's code relies on from another's. If it's not here, don't depend on it. Propose it here instead.
 
@@ -374,6 +374,14 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 - An in-game admin panel (the server API in section 7.1 exists; a panel needs an allowlisted remote).
 - Duplicate protection beyond pity (e.g. "no duplicate until set complete").
 - Converting v1 components out of quarantine (no v1 components were ever granted in production).
+
+### 11a. Welding stations, repairs, batches, friends luck **(Implemented, v1.4)**
+
+- **Station** (`Core.StationService`, `Config.Weld`): saved in `PlayerData.Station = { Level, UpgradeEndsAt? }`, owned by Core. `Core_UpgradeStation(level)` starts the next level for Scrap; it finishes by itself, also while the player is away. The bonus is added to the click multiplier. `Services/WeldStations` places the stations and tells Core who is standing at one; only then is click Scrap paid.
+- **Repair**: `Core_RepairComponent(uid)` raises Condition by `PartEconomy.Repair.Points` for Scrap, up to `MaxCondition`. ConfigValidator refuses prices that would make repair and salvage pay for itself.
+- **Batch opening**: `Core_OpenMachines(poolId, count)` (at most `MachineBatch.Max`) opens one after the other with the normal checks and pity, and stops with `err` when money or space runs out.
+- **Friends luck**: `Core.FriendBonus`, `Config.FriendLuck`; counted by the server, added like other luck.
+- **Sound**: play everything through `Shared.SoundKit.Play(name)`; names are in `Config.Sounds`.
 
 ## 12. Proposals awaiting agreement *(Proposed)*
 

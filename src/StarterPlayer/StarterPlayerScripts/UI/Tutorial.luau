@@ -4,7 +4,7 @@
 	Owner: Person 3 (World, UI and Events)
 
 	A short, fast first-time tutorial with a Skip button on every step:
-	  1. Click FORGE for Scrap.
+	  1. Follow the trail to your welding station and weld some Scrap.
 	  2. Craft one part.
 	  3. Equip it on your robot.
 	  4. The first fight (Person 2's tutorial fight: short, easy, always won).
@@ -13,7 +13,7 @@
 	Finishing or skipping calls CoreClient.SetTutorialDone(), so it never shows again on any device.
 	(The tutorial fight also marks it done when it ends, in CombatClient.)
 
-	The card sits above the FORGE button and a pulsing ring points at the button for the step.
+	The card sits above the WELD button and a pulsing ring points at the button for the step.
 	While a screen is open the card shrinks to a slim hint at the top, so it never covers the screen,
 	and during a fight the tutorial hides until the fight's own HUD is gone.
 ]]
@@ -23,6 +23,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ui = require(script.Parent.Lib.Ui)
 local GameData = require(script.Parent.Lib.GameData)
+local Station = require(script.Parent.Lib.Station)
 local CoreClient = require(ReplicatedStorage.Shared.CoreClient)
 
 local Theme = Ui.Theme
@@ -33,7 +34,7 @@ local Tutorial = {}
 export type Step = { Id: string, Title: string, Text: string, Target: string?, Action: string? }
 
 Tutorial.STEPS = {
-	{ Id = "Click", Title = "Make Scrap", Text = "Press FORGE a few times to make Scrap.", Target = "Forge" },
+	{ Id = "Click", Title = "Make Scrap", Text = "Follow the trail to your welding station, then press WELD.", Target = "Forge" },
 	{ Id = "Craft", Title = "Craft a part", Text = "Open Craft and make your first part.", Target = "Craft" },
 	{ Id = "Equip", Title = "Equip it", Text = "Open Robots, tap your new part, then Equip.", Target = "Robots" },
 	{ Id = "Fight", Title = "First fight!", Text = "Your robot is ready. Take on the training dummy!", Action = "Start fight" },
@@ -125,7 +126,7 @@ local function show(i: number)
 	placePointer()
 end
 
--- Full card above FORGE, or a slim hint at the top while a screen is open.
+-- Full card above WELD, or a slim hint at the top while a screen is open.
 local function setCompact(compact: boolean)
 	screenOpen = compact
 	if not card then
@@ -152,7 +153,7 @@ function Tutorial.Check()
 	if step.Id == "Click" then
 		local need = scrapNeeded()
 		local have = GameData.GetCurrencies().Scrap or 0
-		progress.Text = string.format("%d / %d presses", math.min(clicks, Tutorial.CLICKS_NEEDED), Tutorial.CLICKS_NEEDED)
+		progress.Text = string.format("%d / %d welds", math.min(clicks, Tutorial.CLICKS_NEEDED), Tutorial.CLICKS_NEEDED)
 		if clicks >= Tutorial.CLICKS_NEEDED then
 			show(2)
 			Tutorial.Check()
@@ -163,7 +164,7 @@ function Tutorial.Check()
 		local need = scrapNeeded()
 		local have = GameData.GetCurrencies().Scrap or 0
 		if need and have < need then
-			progress.Text = string.format("Keep pressing FORGE: %s / %s Scrap", Ui.formatNumber(have), Ui.formatNumber(need))
+			progress.Text = string.format("Keep welding: %s / %s Scrap", Ui.formatNumber(have), Ui.formatNumber(need))
 		else
 			progress.Text = "You have enough Scrap!"
 		end
@@ -203,6 +204,9 @@ function Tutorial.Start(deps: { GetButton: (string) -> GuiObject?, OpenScreen: (
 		Tutorial._build()
 		running = true
 		show(1)
+		if not Station.IsWelding() then
+			Station.SetGuide(true)
+		end
 		setCompact(screenOpen)
 		Tutorial.Check()
 	end)

@@ -6,6 +6,8 @@
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local Settings = require(script.Parent.Parent.Lib.Settings)
+local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
+local UserInputService = game:GetService("UserInputService")
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -41,6 +43,77 @@ local function choice(controls: Frame, key: string, options: { { Label: string, 
 	draw()
 end
 
+-- An on/off button and a volume bar: tap or drag anywhere on it, or use - and +.
+local function volume(controls: Frame, onKey: string, volumeKey: string, sample: string?)
+	local toggle = Ui.button({ Text = "", Size = UDim2.fromOffset(58, 36), LayoutOrder = 1, Sound = "", Parent = controls }, "Ghost")
+	local minus = Ui.button({ Text = "-", TextSize = 22, Size = UDim2.fromOffset(36, 36), LayoutOrder = 2, Parent = controls }, "Ghost")
+	local track = Ui.make("TextButton", { Text = "", AutoButtonColor = false, BackgroundColor3 = P.Steel700, Size = UDim2.fromOffset(130, 18), LayoutOrder = 3, Parent = controls })
+	Ui.corner(track, 9)
+	local fill = Ui.make("Frame", { BackgroundColor3 = P.ElectricBlue, BorderSizePixel = 0, Parent = track })
+	Ui.corner(fill, 9)
+	local plus = Ui.button({ Text = "+", TextSize = 22, Size = UDim2.fromOffset(36, 36), LayoutOrder = 4, Parent = controls }, "Ghost")
+
+	local function draw()
+		local on, v = Settings.Get(onKey), Settings.Get(volumeKey)
+		toggle.Text = if on then "On" else "Off"
+		fill.Size = UDim2.fromScale(math.max(v, 0.001), 1)
+		fill.BackgroundColor3 = if on then P.ElectricBlue else P.Steel400
+	end
+	local function set(v: number, quiet: boolean?)
+		v = math.clamp(math.floor(v * 20 + 0.5) / 20, 0, 1)
+		if v > 0 then
+			Settings.Set(onKey, true)
+		end
+		Settings.Set(volumeKey, v)
+		if sample and not quiet then
+			SoundKit.Play(sample)
+		end
+	end
+	toggle.Activated:Connect(function()
+		local on = not Settings.Get(onKey)
+		Settings.Set(onKey, on)
+		SoundKit.Play(if on then "ToggleOn" else "ToggleOff")
+	end)
+	minus.Activated:Connect(function()
+		set(Settings.Get(volumeKey) - 0.1)
+	end)
+	plus.Activated:Connect(function()
+		set(Settings.Get(volumeKey) + 0.1)
+	end)
+	local dragging = false
+	local function follow(input: InputObject)
+		set((input.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), true)
+	end
+	local function pressed(input: InputObject): boolean
+		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+	end
+	track.InputBegan:Connect(function(input)
+		if pressed(input) then
+			dragging = true
+			follow(input)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			follow(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if dragging and pressed(input) then
+			dragging = false
+			if sample then
+				SoundKit.Play(sample)
+			end
+		end
+	end)
+	Settings.Changed:Connect(function(key)
+		if key == onKey or key == volumeKey then
+			draw()
+		end
+	end)
+	draw()
+end
+
 function Screen.Build(container: Frame)
 	list = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = container })
 	Ui.list(list, Enum.FillDirection.Vertical, 10)
@@ -58,14 +131,10 @@ function Screen.Build(container: Frame)
 		{ Label = "Off", Value = false },
 		{ Label = "On", Value = true },
 	})
-	choice(row("Ambience volume", "Weather and event sounds.", 4), "AmbienceVolume", {
-		{ Label = "Off", Value = 0 },
-		{ Label = "Low", Value = 0.3 },
-		{ Label = "Normal", Value = 0.6 },
-		{ Label = "High", Value = 1 },
-	})
+	volume(row("Music", "The workshop and fight music.", 4), "Music", "MusicVolume")
+	volume(row("Sound effects", "Buttons, welding and fights.", 5), "SoundEffects", "EffectsVolume", "Jab")
 	Ui.label({
-		Text = "Settings reset when you rejoin (saving them is coming).",
+		Text = "Sound and effect settings are saved. Text size and weather particles last until you leave.",
 		TextSize = Theme.TextSize.Small,
 		TextColor3 = P.Steel400,
 		LayoutOrder = 99,

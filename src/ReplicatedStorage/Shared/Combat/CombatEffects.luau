@@ -10,11 +10,13 @@
 --   Aura(rig, color, seconds)            glow around a robot (abilities, mechanics)
 --   Fire(rig, seconds)                   burning (Inferno Drive)
 --   Shake(intensity) / ShakeOffset(dt)   camera shake, read by the presenter's camera
---   Sound(id, position?)                 plays a configured sound id (nothing if the id is empty)
+--   Sound(id, position?)                 plays a Config/Sounds name or a sound id (nothing if it is empty)
 --   Destroy()
 
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
+
+local SoundKit = require(script.Parent.Parent.SoundKit)
 
 local CombatEffects = {}
 CombatEffects.__index = CombatEffects
@@ -221,6 +223,11 @@ function CombatEffects:Sound(id: string?, position: Vector3?, volume: number?)
 		return
 	end
 	if type(id) ~= "string" or id == "" then
+		return
+	end
+	-- One of the game's own sounds (Config/Sounds), by name.
+	if SoundKit.Has(id) then
+		SoundKit.Play(id, { Position = position, Volume = volume })
 		return
 	end
 	local holder = if position then anchoredPart("SoundAt", self.Folder) else self.Folder

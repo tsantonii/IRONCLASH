@@ -22,6 +22,7 @@ local TweenService = game:GetService("TweenService")
 local UI = script.Parent.Parent:WaitForChild("UI")
 local Settings = require(UI.Lib.Settings)
 local WorldState = require(UI.Lib.WorldState)
+local SoundKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SoundKit"))
 
 local Weather = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("World"):WaitForChild("Weather")) :: any
 
@@ -40,6 +41,7 @@ local currentKey = ""
 local lightningOn = false
 local currentAccent = Color3.fromRGB(40, 170, 255)
 local followConn: thread? = nil
+local wind: Sound? = nil
 
 local function tween(inst: Instance, goal: { [string]: any }, t: number?)
 	TweenService:Create(inst, TweenInfo.new(t or TRANSITION, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), goal):Play()
@@ -142,11 +144,20 @@ local function setParticles(p: any)
 	followCamera()
 end
 
+-- Glowing trims carry a Glow attribute (0..1): how bright that piece may be, so accents stay accents.
+local function accentFor(inst: Instance, color: Color3): Color3
+	local glow = inst:GetAttribute("Glow")
+	if inst:IsA("BasePart") and type(glow) == "number" then
+		return Color3.new(color.R * glow, color.G * glow, color.B * glow)
+	end
+	return color
+end
+
 local function setAccent(color: Color3)
 	currentAccent = color
 	for _, inst in CollectionService:GetTagged(ACCENT_TAG) do
 		if inst:IsA("BasePart") then
-			tween(inst, { Color = color }, 2)
+			tween(inst, { Color = accentFor(inst, color) }, 2)
 		elseif inst:IsA("Light") then
 			tween(inst, { Color = color }, 2)
 		end
@@ -184,7 +195,7 @@ local function setAudio(asset: string?)
 	end
 	if audioPlayer.Asset ~= asset then
 		audioPlayer.Asset = asset
-		audioPlayer.Volume = Settings.Get("AmbienceVolume")
+		audioPlayer.Volume = Settings.Volumes().Effects * 0.6
 		audioPlayer:Play()
 	end
 end
@@ -224,6 +235,20 @@ local function apply(snapshot: WorldState.Snapshot)
 	setParticles(p.Particle or (if isClear and season then season.Particle else nil))
 	setAccent(if isClear and season then season.Palette.Primary else p.Accent)
 	setAudio(p.AudioAsset)
+	-- Wind whenever snow falls: a breeze in the winter season, a gale in a blizzard.
+	local particle = p.Particle or (if isClear and season then season.Particle else nil)
+	local snowing = particle ~= nil and particle.Kind == "Snow"
+	if snowing and wind == nil then
+		wind = SoundKit.Loop("WindLoop", SoundService)
+	end
+	if wind then
+		wind.Volume = if p.Particle then 0.5 else 0.16
+		if snowing then
+			wind:Play()
+		else
+			wind:Stop()
+		end
+	end
 
 	if p.Lightning then
 		lightningLoop()
@@ -238,15 +263,15 @@ function WeatherPresenter.Init()
 	WorldState.Changed:Connect(apply)
 	CollectionService:GetInstanceAddedSignal(ACCENT_TAG):Connect(function(inst)
 		if inst:IsA("BasePart") or inst:IsA("Light") then
-			(inst :: any).Color = currentAccent
+			(inst :: any).Color = accentFor(inst, currentAccent)
 		end
 	end)
-	Settings.Changed:Connect(function(k, v)
+	Settings.Changed:Connect(function(k)
 		if k == "WeatherParticles" or k == "ReduceEffects" then
 			currentKey = "" -- force re-apply
 			apply(WorldState.Get())
-		elseif k == "AmbienceVolume" then
-			audioPlayer.Volume = v
+		elseif k == "EffectsVolume" or k == "SoundEffects" then
+			audioPlayer.Volume = Settings.Volumes().Effects * 0.6
 		end
 	end)
 end

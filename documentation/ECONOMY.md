@@ -6,7 +6,7 @@ Owner: Person 4. Code: `src/ServerScriptService/Progression`. Every number lives
 
 ## 1. The loop
 
-Click for Scrap → open machines → upgrade → build a robot → fight for Credits and Cores → unlock better machines → repeat. `Progression_GetOverview` always returns a next milestone per group, the next machine and the closest upgrade.
+Weld for Scrap → open machines → upgrade → build a robot → fight for Credits and Cores → unlock better machines → repeat. `Progression_GetOverview` always returns a next milestone per group, the next machine and the closest upgrade.
 
 Measured in one scripted Studio session (an automated clicker, so treat it as a best case): first reward after 2 s, first machine and a complete robot at 15 s, first win at 35 s.
 
@@ -14,7 +14,7 @@ Measured in one scripted Studio session (an automated clicker, so treat it as a 
 
 | | Comes from | Goes to |
 |---|---|---|
-| **Scrap** | clicks, Auto-Scavenger, PvE, salvage, milestones, daily rewards, season shop | Scrap Heap (250), Scrap upgrades |
+| **Scrap** | clicks, Auto-Scavenger, PvE, salvage, milestones, daily rewards, season shop | Scrap Heap (250), Scrap upgrades, welding station levels, part repairs |
 | **Credits** | PvE, PvP, tournaments, selling parts, discoveries, milestones, weekly prizes | Foundry (50), Credit upgrades, part upgrades, cup fees |
 | **Cores** | first boss clears (26 in total), milestones, weekly prizes, cups, season shop, Robux packs | Core Vault (10), Collection Bonus |
 | **Event Tokens** | battles (150 a day), season quests, Season Cup | season shop, Event Crate (switched off) |
