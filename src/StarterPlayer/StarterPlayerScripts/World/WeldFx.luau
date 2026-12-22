@@ -6,8 +6,8 @@
 	Brings the welding stations (Models tagged "WeldStation", Services/WeldStations) to life on this client:
 	  - while someone welds: a flickering blue-white arc, orange sparks that fall and bounce light, drifting
 	    smoke, and the welder's own buzz; a bigger burst on each of your own presses
-	  - a small sign above each station: whose it is, its level, and a build's countdown
-	  - helper arms that swing over the work, and a burst when a build finishes
+	  - a small sign above each station: whose it is and its level
+	  - helper arms that swing over the work, turning rings, and a big burst when a station levels up
 	  - the trail to your own station (Station.SetGuide), and other players' upgrade panels switched off
 	Reduce effects: a steady arc instead of a flickering one, fewer sparks, no smoke.
 ]]
@@ -44,6 +44,7 @@ type Fx = {
 	Name: TextLabel,
 	Info: TextLabel,
 	Arms: { { Model: Model, Rest: CFrame, Phase: number } },
+	Spinners: { { Model: Model, Rest: CFrame, Speed: number } },
 	On: number, -- 0..1, eased
 	Kick: number, -- extra light from a press
 	Level: number,
@@ -51,7 +52,7 @@ type Fx = {
 local stations: { [Model]: Fx } = {}
 local levels: { [number]: number } = {} -- owner -> level last seen, so a new look still counts as "levelled up"
 local onLevelUp = Instance.new("BindableEvent")
-WeldFx.LevelUp = onLevelUp.Event -- (level) your own station finished a build
+WeldFx.LevelUp = onLevelUp.Event -- (level) your own station was upgraded
 
 local function emitter(parent: Instance, props: { [string]: any }): ParticleEmitter
 	local e = Instance.new("ParticleEmitter")
@@ -75,7 +76,7 @@ local function sign(model: Model, own: boolean): (TextLabel, TextLabel)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "StationSign"
 	gui.Size = UDim2.fromScale(9, 2)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, 8.6, 0)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, if (model:GetAttribute("Level") or 1) >= 10 then 10.6 else 8.8, 0)
 	gui.MaxDistance = 75
 	gui.LightInfluence = 0
 	gui.Adornee = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
@@ -101,15 +102,10 @@ local function drawSign(fx: Fx)
 	local m = fx.Model
 	local level = m:GetAttribute("Level") or 1
 	fx.Name.Text = if fx.Own then "YOUR STATION" else string.upper(tostring(m:GetAttribute("OwnerName") or "")) .. "'S STATION"
-	local ends = m:GetAttribute("UpgradeEndsAt") or 0
-	local seconds = ends - Ui.serverNow()
-	fx.Info.Text = if ends > 0 and seconds > 0
-		then "Building level " .. (level + 1) .. " · " .. Ui.formatDuration(seconds)
-		else "Level " .. level .. " · " .. (if Weld.Levels[level] then Weld.Levels[level].Name else "")
-	fx.Info.TextColor3 = if ends > 0 and seconds > 0 then Ui.P.NeonOrange else Ui.P.White
+	fx.Info.Text = "Level " .. level .. " · " .. (if Weld.Levels[level] then Weld.Levels[level].Name else "")
 end
 
--- A press, a crit or a finished build.
+-- A press, a crit or a new level.
 local function burst(fx: Fx, sparks: number, kick: number)
 	if Settings.Get("ReduceEffects") then
 		sparks, kick = math.ceil(sparks / 3), kick * 0.3
@@ -124,7 +120,8 @@ local function levelChanged(fx: Fx)
 	local before = levels[owner]
 	levels[owner] = level
 	if before and level > before then
-		burst(fx, 60, 3)
+		burst(fx, 140, 6)
+		task.delay(0.25, burst, fx, 60, 3)
 		SoundKit.Play("BuildDone", { Position = fx.Point.WorldPosition, Volume = if fx.Own then 1 else 0.4 })
 		if fx.Own then
 			onLevelUp:Fire(level)
@@ -175,6 +172,7 @@ local function add(inst: Instance)
 		Name = name,
 		Info = info,
 		Arms = {},
+		Spinners = {},
 		On = 0,
 		Kick = 0,
 		Level = 0,
@@ -182,6 +180,8 @@ local function add(inst: Instance)
 	for i, d in model:GetDescendants() do
 		if d:IsA("Model") and d.Name == "HelperArm" then
 			table.insert(fx.Arms, { Model = d, Rest = d:GetPivot(), Phase = i * 1.9 })
+		elseif d:IsA("Model") and d.Name == "Spinner" then
+			table.insert(fx.Spinners, { Model = d, Rest = d:GetPivot(), Speed = if #fx.Spinners == 0 then 0.9 else -1.4 })
 		elseif d:IsA("ProximityPrompt") and not own then
 			d.Enabled = false
 		end
@@ -219,6 +219,11 @@ local function step(dt: number)
 				hum:Play()
 			elseif not on and hum.Playing and fx.On < 0.05 then
 				hum:Stop()
+			end
+		end
+		if near then
+			for _, s in fx.Spinners do
+				s.Model:PivotTo(s.Rest * CFrame.Angles(0, t * s.Speed * (1 + fx.On), 0))
 			end
 		end
 		if near and #fx.Arms > 0 then

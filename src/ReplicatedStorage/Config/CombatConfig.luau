@@ -253,11 +253,43 @@ CombatConfig.Abilities = table.freeze({
 		Description = "Raises critical chance and critical damage for a few seconds.",
 		Cooldown = 14, EnergyCost = 30, Duration = 5, CritAdd = 0.3, CritMultAdd = 0.4,
 	}),
+	NaniteRepair = table.freeze({
+		DisplayName = "Nanite Repair", Theme = "Bio", Color = Color3.fromRGB(90, 255, 150),
+		Description = "Tiny machines patch up part of the damage when hurt.",
+		Cooldown = 18, EnergyCost = 35, HealthBelow = 0.6, HealFraction = 0.13,
+	}),
+	LifeSiphon = table.freeze({
+		DisplayName = "Life Siphon", Theme = "Bio", Color = Color3.fromRGB(200, 60, 140),
+		Description = "A draining strike: part of the damage comes back as health.",
+		Cooldown = 12, EnergyCost = 30, HealthBelow = 0.85, DamageMult = 1.4, HealShare = 0.6,
+	}),
+	RocketBarrage = table.freeze({
+		DisplayName = "Rocket Barrage", Theme = "Fire", Color = Color3.fromRGB(255, 170, 70),
+		Description = "A volley that can't be dodged, then more rockets for two seconds.",
+		Cooldown = 13, EnergyCost = 35, DamageMult = 1.1, BurnSeconds = 2, BurnFraction = 0.6,
+	}),
+	PhaseShift = table.freeze({
+		DisplayName = "Phase Shift", Theme = "Electric", Color = Color3.fromRGB(120, 235, 255),
+		Description = "Flickers in and out: much harder to hit for a few seconds.",
+		Cooldown = 14, EnergyCost = 25, Duration = 3.5, EvasionAdd = 0.3,
+	}),
+	SeismicSlam = table.freeze({
+		DisplayName = "Seismic Slam", Theme = "Kinetic", Color = Color3.fromRGB(205, 150, 90),
+		Description = "Shakes the ring: can't be blocked, always staggers and drains some energy.",
+		Cooldown = 13, EnergyCost = 35, DamageMult = 1.5, EnergyDrain = 15,
+	}),
+	BerserkProtocol = table.freeze({
+		DisplayName = "Berserk Protocol", Theme = "Bio", Color = Color3.fromRGB(255, 50, 40),
+		Description = "Safety off: hits much harder, but takes more damage too.",
+		Cooldown = 15, EnergyCost = 30, Duration = 5, DamageMult = 1.4, IncomingMult = 1.15,
+	}),
 })
 -- Optional sound asset ids per ability, filled in by Person 3. Missing = no sound.
 CombatConfig.AbilitySounds = table.freeze({
 	Overdrive = "Overdrive", ReinforcedGuard = "ReinforcedGuard", AdrenalineSurge = "AdrenalineSurge", CriticalProtocol = "CriticalProtocol",
 	EmpBurst = "EmpBurst", TitanPunch = "TitanCharge", InfernoDrive = "InfernoDrive", Counterstrike = "AbilityGeneric",
+	NaniteRepair = "SecondWind", LifeSiphon = "AdrenalineSurge", RocketBarrage = "InfernoDrive", PhaseShift = "Overdrive",
+	SeismicSlam = "TitanCharge", BerserkProtocol = "Enrage",
 } :: { [string]: string })
 
 -- Special mechanics opponents can have (bosses mostly). Logic in ServerScriptService.Combat.Mechanics.
@@ -366,6 +398,7 @@ CombatConfig.Presentation = table.freeze({
 		Common = Color3.fromRGB(190, 190, 190), Uncommon = Color3.fromRGB(90, 200, 90), Rare = Color3.fromRGB(70, 140, 255),
 		Epic = Color3.fromRGB(170, 80, 255), Legendary = Color3.fromRGB(255, 170, 40), Mythic = Color3.fromRGB(255, 60, 90),
 		Divine = Color3.fromRGB(255, 240, 150), Celestial = Color3.fromRGB(120, 230, 255), Secret = Color3.fromRGB(30, 30, 30),
+		Exotic = Color3.fromRGB(190, 255, 60), Ascendant = Color3.fromRGB(255, 190, 240), Primordial = Color3.fromRGB(60, 255, 140),
 		Relic = Color3.fromRGB(255, 120, 50), Seasonal = Color3.fromRGB(90, 255, 225),
 		Exclusive = Color3.fromRGB(255, 90, 200),
 	}),

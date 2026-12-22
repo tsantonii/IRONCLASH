@@ -88,7 +88,7 @@ local function explain()
 	local money = math.floor(FriendLuck.CurrencyPerFriend * 100 + 0.5)
 	InfoPanel.open(root, "HOW OPENING WORKS", {
 		{ Title = "Opening a machine", Text = "Pay the price and the machine gives one random part: first its rarity is rolled, then which part it is. The ODDS list shows the exact chance of every result for your very next open, with your luck already counted." },
-		{ Title = "Rarities", Text = "Common, Uncommon, Rare, Epic, Legendary, Mythic, Divine, Celestial and Secret, from weakest to strongest. Relic parts only drop from bosses, and Seasonal parts only during an event.", Color = P.Gold },
+		{ Title = "Rarities", Text = "Common, Uncommon, Rare, Epic, Legendary, Exotic, Mythic, Divine, Celestial, Ascendant, Secret and Primordial, from weakest to strongest. Relic parts only drop from bosses, and Seasonal parts only during an event.", Color = P.Gold },
 		{ Title = "Luck", Text = "Luck makes the rarer results more likely. It comes from upgrades, boosts, the weather and events, and they all add up." , Color = P.SuccessGreen },
 		{ Title = "Friends", Text = string.format("Every friend in your server gives +%d%% luck, +%d%% Scrap from welding and +%d%% Credits from fights, for up to %d friends.", luck, money, money, FriendLuck.MaxFriends), Color = P.SuccessGreen },
 		{ Title = "Guaranteed parts", Text = "Some machines promise a Legendary or better at least once every so many opens. If one does, it says so under its odds." },

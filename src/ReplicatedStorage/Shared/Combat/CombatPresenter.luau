@@ -56,7 +56,7 @@ local CONTACT = { Jab = 4 / 30, Cross = 5 / 30, Heavy = 12 / 30, Titan = 16 / 30
 local ATTACK_ANIMS = { Jab = true, Cross = true, Heavy = true, Titan = true }
 -- Follow-up strikes happen in the same engine tick as the strike they follow; show them just after it.
 local FOLLOW_UP = { Combo = true, Counter = true }
-local BUFF_ABILITIES = { Overdrive = true, ReinforcedGuard = true, AdrenalineSurge = true, CriticalProtocol = true, EmpBurst = true, TitanPunch = true }
+local BUFF_ABILITIES = { Overdrive = true, ReinforcedGuard = true, AdrenalineSurge = true, CriticalProtocol = true, EmpBurst = true, TitanPunch = true, NaniteRepair = true, PhaseShift = true, BerserkProtocol = true }
 
 local function other(side: string): string
 	return if side == "A" then "B" else "A"
@@ -821,6 +821,19 @@ function CombatPresenter:_ability(e: any)
 		self.Effects:Fire(rig, 1)
 	elseif e.Ability == "AdrenalineSurge" then
 		self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), color, 12 * rig.Scale)
+	elseif e.Ability == "NaniteRepair" then
+		table.insert(self._auras[e.Actor], self.Effects:Aura(rig, color, 1.4))
+		self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), color, 10 * rig.Scale)
+	elseif e.Ability == "LifeSiphon" then
+		table.insert(self._auras[e.Actor], self.Effects:Aura(rig, color, 1))
+		self.Effects:Sparks(self.Rigs[e.Target]:GetChest(), color, 26)
+	elseif e.Ability == "RocketBarrage" then
+		self.Effects:Fire(self.Rigs[e.Target], cfg.BurnSeconds or 2)
+		self.Effects:Sparks(self.Rigs[e.Target]:GetChest(), color, 40)
+		self.Effects:Shake(0.45)
+	elseif e.Ability == "SeismicSlam" then
+		self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), color, 30 * rig.Scale)
+		self.Effects:Shake(0.7)
 	end
 	CombatPresenter.Crowd:Fire("Ooh", 0.5)
 	CombatPresenter.Moment:Fire("Ability", { Side = e.Actor, Ability = e.Ability })

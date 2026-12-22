@@ -59,22 +59,22 @@ local list: { any } = {
 	{ "Bolt Bruiser", "Training", 2, "Heavyweight", { "TitanPunch" }, {}, parts("Mk1", "Common", 0.45), 35, 0 },
 	{ "Drill Sergeant", "Training", 3, "Defensive", { "ReinforcedGuard" }, { "ArmoredPhase" }, parts("Mk1", "Common", 0.6), 60, 1 },
 	-- Street Fighters: Uncommon parts, mixed builds.
-	{ "Alley Cat", "Street", 3, "Technical", { "Counterstrike" }, {}, parts("Mk1", "Uncommon", 0.3, { Neuroptics = { "Mk1", "Rare", 0.4 } }), 45, 1 },
+	{ "Alley Cat", "Street", 3, "Technical", { "PhaseShift" }, {}, parts("Mk1", "Uncommon", 0.3, { Neuroptics = { "Mk1", "Rare", 0.4 } }), 45, 1 },
 	{ "Scrap Brawler", "Street", 3, "Aggressor", { "Overdrive" }, {}, parts("Mk1", "Uncommon", 0.45), 50, 1 },
 	{ "Pipe Wrench", "Street", 4, "Heavyweight", { "TitanPunch" }, {}, parts("Mk1", "Uncommon", 0.55, { Skeleton = { "Mk1", "Rare", 0.5 } }), 55, 1 },
 	{ "Neon Viper", "Street", 4, "Berserker", { "AdrenalineSurge" }, {}, parts("Mk1", "Uncommon", 0.65), 60, 2 },
 	{ "Block Boss", "Street", 5, "Defensive", { "ReinforcedGuard", "Counterstrike" }, { "SecondWind" }, parts("Mk1", "Rare", 0.15), 100, 3 },
 	-- Arena Challengers: Rare parts, two abilities.
-	{ "Circuit Breaker", "Arena", 5, "Technical", { "EmpBurst", "Counterstrike" }, {}, parts("Mk1", "Rare", 0.45), 80, 3 },
-	{ "Firebrand", "Arena", 6, "Aggressor", { "InfernoDrive", "Overdrive" }, {}, parts("Mk1", "Rare", 0.65), 90, 3 },
-	{ "Hammerhead", "Arena", 5, "Heavyweight", { "TitanPunch", "ReinforcedGuard" }, {}, parts("Mk1", "Rare", 0.55), 85, 3 },
+	{ "Circuit Breaker", "Arena", 5, "Technical", { "EmpBurst", "PhaseShift" }, {}, parts("Mk1", "Rare", 0.45), 80, 3 },
+	{ "Firebrand", "Arena", 6, "Aggressor", { "RocketBarrage", "Overdrive" }, {}, parts("Mk1", "Rare", 0.65), 90, 3 },
+	{ "Hammerhead", "Arena", 5, "Heavyweight", { "SeismicSlam", "ReinforcedGuard" }, {}, parts("Mk1", "Rare", 0.55), 85, 3 },
 	{ "Glass Cannon", "Arena", 6, "Berserker", { "CriticalProtocol", "AdrenalineSurge" }, {}, parts("Mk1", "Rare", 0.75, { Shell = { "Mk1", "Uncommon", 0.2 } }), 95, 4 },
 	{ "Arena Warden", "Arena", 7, "Defensive", { "ReinforcedGuard", "EmpBurst" }, { "ArmoredPhase" }, parts("Mk1", "Epic", 0.55), 160, 6 },
 	-- Elite Machines: Epic parts, Apex lines start appearing.
 	{ "Specter", "Elite", 7, "Technical", { "CriticalProtocol", "Counterstrike" }, {}, parts("Mk1", "Epic", 0.5, { Neuroptics = { "Apex", "Epic", 0.4 } }), 130, 6 },
 	{ "Static Storm", "Elite", 8, "Aggressor", { "EmpBurst", "Overdrive" }, {}, parts("Mk1", "Epic", 0.7, { Wiring = { "Apex", "Epic", 0.4 } }), 140, 7 },
 	{ "Juggernaut", "Elite", 7, "Heavyweight", { "TitanPunch", "Overdrive" }, {}, parts("Mk1", "Epic", 0.6, { Skeleton = { "Apex", "Epic", 0.4 } }), 135, 6 },
-	{ "Bloodline", "Elite", 8, "Berserker", { "AdrenalineSurge", "InfernoDrive" }, {}, parts("Apex", "Epic", 0.35), 145, 7 },
+	{ "Bloodline", "Elite", 8, "Berserker", { "AdrenalineSurge", "LifeSiphon" }, {}, parts("Apex", "Epic", 0.35), 145, 7 },
 	{ "Iron Regent", "Elite", 8, "Defensive", { "ReinforcedGuard", "Counterstrike" }, { "SecondWind" }, parts("Apex", "Epic", 0.5), 240, 10 },
 	-- Boss Robots: every one has special mechanics and a longer fight.
 	{ "Voltage Queen", "Boss", 9, "Technical", { "EmpBurst", "CriticalProtocol" }, { "Overcharged", "SecondWind" }, parts("Apex", "Legendary", 0.6), 320, 13 },
@@ -84,9 +84,9 @@ local list: { any } = {
 	{ "Omega Breaker", "Boss", 10, "Berserker", { "AdrenalineSurge", "TitanPunch" }, { "Enrage", "SecondWind", "Overcharged" }, parts("Apex", "Mythic", 0.4), 500, 25 },
 	-- Champion Robots: the best builds in the game.
 	{ "Silver Fang", "Champion", 10, "Technical", { "CriticalProtocol", "Counterstrike" }, { "Overcharged" }, parts("Apex", "Mythic", 0.7), 450, 20 },
-	{ "Titan Prime", "Champion", 10, "Heavyweight", { "TitanPunch", "Overdrive" }, { "ArmoredPhase" }, parts("Apex", "Mythic", 0.95), 475, 22 },
-	{ "Aegis Eternal", "Champion", 10, "Defensive", { "ReinforcedGuard", "EmpBurst" }, { "SecondWind", "ArmoredPhase" }, parts("Apex", "Divine", 0.8), 525, 26 },
-	{ "Crimson Fury", "Champion", 10, "Berserker", { "AdrenalineSurge", "InfernoDrive" }, { "Enrage" }, parts("Apex", "Divine", 0.45), 500, 24 },
+	{ "Titan Prime", "Champion", 10, "Heavyweight", { "SeismicSlam", "Overdrive" }, { "ArmoredPhase" }, parts("Apex", "Mythic", 0.95), 475, 22 },
+	{ "Aegis Eternal", "Champion", 10, "Defensive", { "ReinforcedGuard", "NaniteRepair" }, { "SecondWind", "ArmoredPhase" }, parts("Apex", "Divine", 0.8), 525, 26 },
+	{ "Crimson Fury", "Champion", 10, "Berserker", { "AdrenalineSurge", "BerserkProtocol" }, { "Enrage" }, parts("Apex", "Divine", 0.45), 500, 24 },
 	{ "The Champion", "Champion", 10, "Aggressor", { "Overdrive", "CriticalProtocol" }, { "Enrage", "SecondWind", "Overcharged" }, parts("Apex", "Divine", 0.5), 1000, 50 },
 }
 

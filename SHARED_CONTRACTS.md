@@ -377,7 +377,7 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 
 ### 11a. Welding stations, repairs, batches, friends luck **(Implemented, v1.4)**
 
-- **Station** (`Core.StationService`, `Config.Weld`): saved in `PlayerData.Station = { Level, UpgradeEndsAt? }`, owned by Core. `Core_UpgradeStation(level)` starts the next level for Scrap; it finishes by itself, also while the player is away. The bonus is added to the click multiplier. `Services/WeldStations` places the stations and tells Core who is standing at one; only then is click Scrap paid.
+- **Station** (`Core.StationService`, `Config.Weld`): saved in `PlayerData.Station = { Level }`, owned by Core. `Core_UpgradeStation(level)` buys the next level for Scrap and is done at once (v1.6; an old `UpgradeEndsAt` counts as finished). The bonus is added to the click multiplier. `Services/WeldStations` places the stations and tells Core who is standing at one; only then is click Scrap paid.
 - **Repair**: `Core_RepairComponent(uid)` raises Condition by `PartEconomy.Repair.Points` for Scrap, up to `MaxCondition`. ConfigValidator refuses prices that would make repair and salvage pay for itself.
 - **Batch opening**: `Core_OpenMachines(poolId, count)` (at most `MachineBatch.Max`) opens one after the other with the normal checks and pity, and stops with `err` when money or space runs out.
 - **Friends luck**: `Core.FriendBonus`, `Config.FriendLuck`; counted by the server, added like other luck.
@@ -395,6 +395,19 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 - **Friends** (Persons 1, 4): `FriendLuck.CurrencyPerFriend` adds to welding Scrap and battle Credits as well as luck.
 
 No schema change: all new saved tables are optional.
+
+### 11c. Parts shop, new tiers, crowd sound **(Implemented by Person 2 across areas, v1.6: each owner please review your part)**
+
+- **Parts shop** (Persons 1, 4): `Core.PartShopService`, numbers in `Config.PartShop`. Six parts per server, new ones every 5 minutes by the clock, same for everyone there, never saved. `Core_GetShop()` -> `{ ok, Stock = { Window, EndsAt, Offers }, Bought }`, `Core_BuyShopPart(window, index)` -> `{ ok, Component?, err? }` (`restocked`, `bad_offer`, `bought`, `full`, `insufficient`), event `Core_ShopRestocked(stock)` to everyone. The part shown is the part sold, so it is not a paid random item. Bought parts have Source `Shop`. `Services/ShopStall` builds the stall, `World/ShopStall` fills it, `UI/Screens/Shop` sells.
+- **Rarities** (Person 1): Exotic (after Legendary), Ascendant (after Seasonal) and Primordial (after Secret, serialized). `Order` numbers moved; ids did not, so saves are unaffected. Never store `Order`.
+- **Mutations** (Person 1): Molten, Cryogenic, Voltaic, Irradiated, Voidtouched, Radiant.
+- **Modifier kind `ShopLuck`** (Persons 1, 3): makes Legendary-or-better parts likelier in a restock. Global events only.
+- **Weather and events** (Person 3): six of each; particle kinds `Rain`, `Meteors` and a real `Dust`.
+- **Abilities** (Person 2): NaniteRepair, LifeSiphon, RocketBarrage, PhaseShift, SeismicSlam, BerserkProtocol. The `Combat_SetAbilities` list now comes from `CombatConfig.Abilities`.
+- **Sound** (Person 3): `Config.Sounds.Playlists`, `Crowd` and `Library` use free Creator Store ids. Settings `Crowd` and `CrowdVolume`; `SoundKit` group `Crowd`.
+- **Stations** (Person 3): twelve levels, each with its own look from `Services/StationLooks`.
+
+No schema change.
 
 ## 12. Proposals awaiting agreement *(Proposed)*
 
@@ -640,6 +653,23 @@ When the answers are in, Core builds it with tests, raises the schema to v4 and 
 
 ---
 
+### 15.8 Player market: `TakeOut` / `PutBack` *(Built by Person 4 in Core's InventoryService, needs Person 1's review)*
+
+The market (ECONOMY.md 7b) sells a part while its seller is offline, on any server. That needs a part to leave the inventory without being destroyed and to come back exactly as it was, which no existing function did (`GrantSpecific` makes a new part; `TransferComponent` needs both players on one server). Person 4 added two small functions, written like `TransferComponent` and using its checks, so Person 1 please review them in the PR:
+
+```lua
+InventoryService.TakeOut(player, uid, reason, opts?) -> (ok, ComponentInstance | err)
+    -- Same refusals as TransferComponent: not_loaded, not_owned, locked, equipped, paid_item (unless
+    -- opts.AllowPaidRandom). Removes the part and returns a full plain copy. Never yields.
+InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
+    -- Adds that exact part through _insert (validated, space, duplicate_uid). opts.FromUserId = bought
+    -- from that player: arrives as Source "Trade" (no collection entry, no discovery Credits, trade hold).
+```
+
+- The caller stores the copy in the **same player's** data (`Progression.Market.Listings`) in the same change, with no yield in between, so a part is always in exactly one saved place.
+- The market only opens when both functions exist (`core.takeOut`/`putBack` in ProgressionBootstrap). If Person 1 would rather own a different shape, the market only calls these two.
+- Tests: `EconomyMarket_Test` (Core functions at the end, plus crash and race tests for the market).
+
 ## Change log
 
 | Version | Date | Change |
@@ -661,3 +691,4 @@ When the answers are in, Core builds it with tests, raises the schema to v4 and 
 | 1.2 | 2026-12-20 | One-machine luck: boosts (`AddTimed` opts `{ Pool }`) and event modifiers (`Pool`) for one `Config.LootPools` id; `poolId` argument on `GetLuck`, `GetMutationChanceMultiplier`, `Aggregate`, and as the third argument to sources. Machine opens and odds use the machine's luck. Saved boosts may carry `Pool`. No schema version change. |
 | 1.3 | 2026-12-20 | Section 15.7 *proposed*: rerolling and refining parts (rules, API, schema v4 plan, questions for Person 4). Nothing built yet. |
 | 1.5 | 2026-12-21 | Section 11b: unique part models and pictures, boss and limited and season parts, item tags, missions, rollable styles, 2x fights, companions, friends currency bonus. No schema change. |
+| 1.6 | 2026-12-21 | Section 11c: parts shop, three rarities, six mutations, `ShopLuck`, weather, events, abilities, crowd sound setting; station upgrades are instant (11a). No schema change. |

@@ -30,6 +30,7 @@ local TYPES = {
 	SeasonShop = "Shop",
 	Sell = "Shop",
 	Salvage = "Shop",
+	Market = "Shop",
 }
 
 local function transactionType(reason: string): string

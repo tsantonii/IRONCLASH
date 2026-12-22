@@ -139,7 +139,8 @@ return function(t)
 		local function abilityEvents(results, id)
 			return count(results, "A", function(e) return e.Type == "Ability" and e.Ability == id end)
 		end
-		for _, id in { "Overdrive", "TitanPunch", "EmpBurst", "ReinforcedGuard", "AdrenalineSurge", "Counterstrike", "InfernoDrive", "CriticalProtocol" } do
+		for _, id in { "Overdrive", "TitanPunch", "EmpBurst", "ReinforcedGuard", "AdrenalineSurge", "Counterstrike", "InfernoDrive", "CriticalProtocol",
+			"NaniteRepair", "LifeSiphon", "RocketBarrage", "PhaseShift", "SeismicSlam", "BerserkProtocol" } do
 			local results = many(fighter("Technical", { id }), fighter("Defensive", { "Overdrive" }), 30)
 			expect.truthy(abilityEvents(results, id) > 0)
 		end
@@ -147,6 +148,20 @@ return function(t)
 		expect.truthy(count(titan, "A", function(e) return e.Kind == "Titan" and e.Result == "Hit" and e.Stagger end) > 0)
 		local inferno = many(fighter("Aggressor", { "InfernoDrive" }), fighter("Aggressor"), 20)
 		expect.truthy(count(inferno, "A", function(e) return e.Type == "Burn" end) > 0)
+		local rockets = many(fighter("Aggressor", { "RocketBarrage" }), fighter("Aggressor"), 20)
+		expect.truthy(count(rockets, "A", function(e) return e.Type == "Burn" end) > 0)
+		local slam = many(fighter("Aggressor", { "SeismicSlam" }), fighter("Aggressor"), 20)
+		expect.truthy(count(slam, "A", function(e) return e.Ability == "SeismicSlam" and e.Type == "Attack" and e.Stagger end) > 0)
+	end)
+	t.test("no new ability decides a fight by itself", function()
+		for _, id in { "NaniteRepair", "LifeSiphon", "RocketBarrage", "PhaseShift", "SeismicSlam", "BerserkProtocol" } do
+			local wins = 0
+			for _, r in many(fighter("Technical", { id }), fighter("Technical", { "Overdrive" }), 200) do
+				wins += if r.Winner == "A" then 1 else 0
+			end
+			task.wait() -- let tests with timers run in between
+			expect.truthy(wins > 40 and wins < 160, id .. " won " .. wins .. " of 200 against Overdrive")
+		end
 	end)
 	t.test("Overdrive makes punches faster", function()
 		local s = table.clone(BASE); s.MaxHealth *= 20

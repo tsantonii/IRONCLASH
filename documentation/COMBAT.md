@@ -19,7 +19,7 @@ Fights are **automatic**. The server simulates the whole battle from both robots
 | `CombatOpponents` | `ReplicatedStorage.Config` | The 30-level PvE ladder in 6 tiers, with parts, styles, abilities, mechanics and declared rewards. |
 | `RobotAssembler` | `ServerScriptService.Combat` | Turns five rolled `ComponentInstance`s into fight stats. Also computes the power rating and the ranked normalisation. |
 | `BattleEngine` | `ServerScriptService.Combat` | Deterministic 20 Hz simulation: hits, dodges, blocks, crits, stagger, combos, counters, abilities, burns, mechanics, KO and time-out. |
-| `Abilities/*` | `ServerScriptService.Combat.Abilities` | One module per ability, registered by name. Adding an ability means adding a module and a config entry. |
+| `Abilities/*` | `ServerScriptService.Combat.Abilities` | One module per ability, registered by name. Adding an ability means adding a module and a config entry (and, if it should look special, a line in `CombatPresenter`). Fourteen so far. |
 | `Mechanics` | `ServerScriptService.Combat` | Boss mechanics: Armored Phase, Enrage, Second Wind and Overcharged. |
 | `Opponents` | `ServerScriptService.Combat` | Builds PvE fighters from `CombatOpponents` using the same component formula as player parts. |
 | `Rating` | `ServerScriptService.Combat` | Elo, divisions and matchmaking compatibility, including beginner protection. |

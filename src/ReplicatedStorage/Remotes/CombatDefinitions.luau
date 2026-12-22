@@ -13,7 +13,12 @@ local CombatConfig = require(script.Parent.Parent.Config.CombatConfig)
 local INDEX = { Type = "integer", Min = 1, Max = Inventory.MaxLoadouts }
 local NAME = { Type = "string", MaxLength = 80 }
 local STYLE = { Type = "enum", Values = table.clone(CombatConfig.StyleOrder) }
-local ABILITY = { Type = "enum", Optional = true, Values = { "Overdrive", "TitanPunch", "EmpBurst", "ReinforcedGuard", "AdrenalineSurge", "Counterstrike", "InfernoDrive", "CriticalProtocol" } }
+local ABILITIES = {}
+for id in CombatConfig.Abilities do
+	table.insert(ABILITIES, id)
+end
+table.sort(ABILITIES)
+local ABILITY = { Type = "enum", Optional = true, Values = ABILITIES }
 local ID = { Type = "string", MaxLength = 32 }
 
 return {

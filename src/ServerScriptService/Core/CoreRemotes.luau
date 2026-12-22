@@ -119,7 +119,19 @@ function CoreRemotes.bind(s: any)
 	end)
 
 	guard:Bind("Core_UpgradeStation", function(player, level)
-		return result(s.station:StartUpgrade(player, level))
+		return result(s.station:Upgrade(player, level))
+	end)
+
+	guard:Bind("Core_GetShop", function(player)
+		return { ok = true, Stock = s.shop:GetStock(), Bought = s.shop:GetBought(player) }
+	end)
+
+	guard:Bind("Core_BuyShopPart", function(player, window, index)
+		local ok, value = s.shop:Buy(player, window, index)
+		if not ok then
+			return result(false, value)
+		end
+		return { ok = true, Component = value }
 	end)
 
 	guard:Bind("Core_RepairComponent", function(player, uid)

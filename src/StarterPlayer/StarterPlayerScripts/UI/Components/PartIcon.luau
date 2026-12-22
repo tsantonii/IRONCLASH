@@ -87,6 +87,20 @@ local function background(props: any, color: Color3): Frame
 	return frame
 end
 
+-- One part on its own as an anchored Model, for showing it in the world (the parts shop).
+function PartIcon.model(look: any, scale: number): Model
+	local model = Instance.new("Model")
+	model.Name = "PartOnShow"
+	for _, piece in PartModels.pieces(look, 1) do
+		local part, offset = PartModels.make(piece, scale)
+		part.CFrame = CFrame.new(CENTRES[piece.Joint] * scale) * offset
+		part.Anchored = true
+		part.CanCollide, part.CanQuery, part.CanTouch = false, false, false
+		part.Parent = model
+	end
+	return model
+end
+
 local function build(frame: Frame, look: any, locked: boolean)
 	local definition = Components.Definitions[look.DefinitionId]
 	local category = if definition then definition.Category else "Shell"

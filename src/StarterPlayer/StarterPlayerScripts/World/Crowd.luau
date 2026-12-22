@@ -133,6 +133,8 @@ local function ringTargets(BattleFeed: any): { [number]: number }
 	return targets
 end
 
+Crowd.RingTargets = ringTargets
+
 local started = false
 function Crowd.Init()
 	if started then

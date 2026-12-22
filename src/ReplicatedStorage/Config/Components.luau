@@ -62,7 +62,7 @@ Components.Definitions = {
 		DisplayName = "Titan Apex Frame",
 		Category = "Skeleton",
 		MinRarity = "Epic",
-		MaxRarity = "Secret",
+		MaxRarity = "Primordial",
 		BaseStats = { Durability = { 110, 150 }, Weight = { 55, 75 }, Stability = { 8, 14 } },
 		Variants = DEFAULT_VARIANTS,
 	},
@@ -79,7 +79,7 @@ Components.Definitions = {
 		DisplayName = "Fusion Apex Drive",
 		Category = "Systems",
 		MinRarity = "Epic",
-		MaxRarity = "Secret",
+		MaxRarity = "Primordial",
 		BaseStats = { Power = { 11, 16 }, Energy = { 55, 80 } },
 		Variants = DEFAULT_VARIANTS,
 	},
@@ -96,7 +96,7 @@ Components.Definitions = {
 		DisplayName = "Oracle Apex Optics",
 		Category = "Neuroptics",
 		MinRarity = "Epic",
-		MaxRarity = "Secret",
+		MaxRarity = "Primordial",
 		BaseStats = { Accuracy = { 65, 85 }, Reaction = { 8, 14 }, CritChance = { 2, 5 } },
 		Variants = DEFAULT_VARIANTS,
 	},
@@ -113,7 +113,7 @@ Components.Definitions = {
 		DisplayName = "Superconductor Apex Loom",
 		Category = "Wiring",
 		MinRarity = "Epic",
-		MaxRarity = "Secret",
+		MaxRarity = "Primordial",
 		BaseStats = { AttackSpeed = { 5, 8 }, Efficiency = { 18, 30 }, AbilityRate = { 3, 6 } },
 		Variants = DEFAULT_VARIANTS,
 	},
@@ -130,7 +130,7 @@ Components.Definitions = {
 		DisplayName = "Aegis Apex Shell",
 		Category = "Shell",
 		MinRarity = "Epic",
-		MaxRarity = "Secret",
+		MaxRarity = "Primordial",
 		BaseStats = { Armor = { 18, 30 }, Resistance = { 9, 15 } },
 		Variants = DEFAULT_VARIANTS,
 	},
@@ -218,14 +218,14 @@ line({ Line = "Bastion", Min = "Uncommon", Max = "Celestial" }, {
 	{ "Shell_Bastion", "Riot Plating", { { 14, 24 }, { 6, 11 } } },
 })
 -- Limited lines.
-line({ Line = "Obsidian", Min = "Epic", Max = "Celestial", Limited = true }, {
+line({ Line = "Obsidian", Min = "Epic", Max = "Ascendant", Limited = true }, {
 	{ "Skeleton_Obsidian", "Obsidian Frame", { { 105, 150 }, { 50, 68 }, { 10, 16 } } },
 	{ "Systems_Obsidian", "Obsidian Reactor", { { 12, 17 }, { 52, 76 } } },
 	{ "Neuroptics_Obsidian", "Obsidian Mask", { { 66, 86 }, { 9, 15 }, { 2, 5 } } },
 	{ "Wiring_Obsidian", "Obsidian Veins", { { 6, 9 }, { 16, 28 }, { 3, 6 } } },
 	{ "Shell_Obsidian", "Obsidian Carapace", { { 19, 31 }, { 9, 14 } } },
 })
-line({ Line = "Solar", Min = "Epic", Max = "Celestial", Limited = true }, {
+line({ Line = "Solar", Min = "Epic", Max = "Ascendant", Limited = true }, {
 	{ "Skeleton_Solar", "Sunforged Frame", { { 112, 152 }, { 55, 74 }, { 8, 13 } } },
 	{ "Systems_Solar", "Solar Crucible", { { 11, 16 }, { 60, 88 } } },
 	{ "Neuroptics_Solar", "Corona Crown", { { 64, 84 }, { 8, 13 }, { 3, 6 } } },
