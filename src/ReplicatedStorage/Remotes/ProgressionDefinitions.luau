@@ -51,6 +51,24 @@ return {
 	-- (groupId, missionId) -> { Group, Id, Granted }
 	Progression_ClaimMission = act({ { Type = "enum", Values = { "Daily", "Weekly", "Event" } }, ID }),
 
+	-- () -> the Achievement Book (AchievementService:GetState)
+	Progression_GetAchievements = get(),
+	-- (achievementId) -> { Id, Granted }
+	Progression_ClaimAchievement = act({ ID }, 3),
+
+	-- () -> emotes, KO finishers and victory cutscenes: owned, equipped, crates (CosmeticService:GetState)
+	Progression_GetCosmetics = get(),
+	-- (cosmeticId) -> State   a KO finisher or a victory cutscene
+	Progression_EquipCosmetic = act({ ID }, 3),
+	-- (slot, emoteId?) -> State   nil empties the slot
+	Progression_SetEmoteSlot = act({ { Type = "integer", Min = 1, Max = 8 }, { Type = "string", MaxLength = 40, Optional = true } }, 3),
+	-- (crateId) -> { Id, New, Refund, State }
+	Progression_OpenCosmeticCrate = act({ ID }, 1),
+	-- (emoteId) -> true   dance in the hub; everybody sees the player attribute "Emote"
+	Progression_Emote = act({ ID }, 1),
+	-- () -> true   stop dancing
+	Progression_StopEmote = act({}, 2),
+
 	-- (boardId: a Config.Leaderboards board or "Global") -> entries
 	Progression_GetLeaderboard = get({ ID }),
 

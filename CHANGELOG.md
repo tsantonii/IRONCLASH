@@ -4,6 +4,14 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `core-systems` · The owner's achievements and cosmetics list, built by Person 1 across the areas (each owner please review your part):
+  - **Achievement Book** (J, or the book in the Collection shop): 39 one-time quests in four chapters, from Easy to Legendary, paying Scrap, Credits, Cores, parts, cosmetics and 30 new titles ("Mr. Fist of Fury"). Titles show over your head.
+  - **Emotes** (V, D-pad down or the dancer button): 19 dances your character and your robot do together, the dab and the whip and nae nae included. **KO finishers** (12) and **victory cutscenes** (11, about five seconds). Only for show: nothing here changes a fight.
+  - **Craft, Cosmetics tab:** three crates for Credits with exact odds, duplicate refunds and a guaranteed new one, and the wardrobe with your own robot performing.
+  - **Robux packs** (Person 4): Dance Floor, Finisher and Showstopper, three named exclusives each. Hidden until their passes exist (`Id = 0` in `Config.Store`).
+  - **Shops in the hub:** every shop has its own floor, wall, props and roof landmark that fit its title. Rebuild the map with WorldBuilder to see them.
+  - SHARED_CONTRACTS v1.8.
+
 - 2026-12-21 · `combat-stats-rewards` · The owner's stats, gifts and effects list, built by Person 2 across the areas:
   - **Player stats:** click a player or search any username; win rates, net worth, robot and more. Four new leaderboards.
   - **Gifts:** a weekly row and a monthly bar, starting over every Monday and on the 1st.

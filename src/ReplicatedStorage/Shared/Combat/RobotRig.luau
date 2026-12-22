@@ -17,19 +17,22 @@
 --     each time a foot lands
 --   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
 --   rig:SetBase(cframe)            ground position, facing along LookVector
---   rig:Play("Jab", { Speed = 1 })  one-shots return to Idle; KO and Defeat hold their last pose
+--   rig:Play("Jab", { Speed = 1 })  one-shots return to Idle; KO, Defeat and cosmetic scenes hold their last pose
+--     also plays Shared.Combat.CosmeticAnimations (emotes, KO finishers, victory scenes) by cosmetic id
+--   rig:IsDown()                    knocked out, whichever way it went down
+--   RobotRig.Sample(name, seconds, pose)   any animation's pose, for something else than this rig
 --   rig:Step(dt)                    advance and draw
 --   rig:Destroy()
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Data = require(script.Parent.RobotAnimations) :: any
+local CosmeticAnimations = require(script.Parent.CosmeticAnimations)
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
 local PartAura = require(script.Parent.Parent.PartAura)
 local PartModels = require(script.Parent.Parent.PartModels)
 
 local P = CombatConfig.Presentation
-local HOLD = { KO = true, Defeat = true }
 local DEFAULT_FADE = 0.08
 local SLIM = Vector3.new(0.58, 1, 0.58)
 local LEGS = { "ThighL", "ThighR", "ShinL", "ShinR" }
@@ -61,6 +64,12 @@ for name, anim in Data.Animations do
 		root[i] = Vector3.new(r[1], r[2], r[3])
 	end
 	ANIMS[name] = { Name = name, Loop = anim.Loop, Times = anim.Times, Length = anim.Times[#anim.Times], Tracks = tracks, Root = root }
+end
+-- Hold: keeps its last pose. FullBody: the walk leaves the legs alone. Down: this one is knocked out.
+ANIMS.KO.Hold, ANIMS.KO.FullBody, ANIMS.KO.Down = true, true, true
+ANIMS.Defeat.Hold, ANIMS.Defeat.FullBody = true, true
+for name, anim in CosmeticAnimations.Build(Data) do
+	ANIMS[name] = anim
 end
 
 local function v3(t: { number }, scale: number): Vector3
@@ -271,6 +280,10 @@ function RobotRig:Playing(): string?
 	return self._current and self._current.Name
 end
 
+function RobotRig:IsDown(): boolean
+	return self._current ~= nil and self._current.Down == true
+end
+
 function RobotRig:Play(name: string, options: any?)
 	local anim = ANIMS[name]
 	if anim == nil then
@@ -313,11 +326,24 @@ local function sample(anim: any, t: number, out: any)
 		out.Root = anim.Root[n]
 		return
 	end
-	local a = smooth(math.clamp((t - times[i]) / (times[i + 1] - times[i]), 0, 1))
+	local a = math.clamp((t - times[i]) / (times[i + 1] - times[i]), 0, 1)
+	if anim.Flow == nil or not (anim.Flow[i] or anim.Flow[i + 1]) then
+		a = smooth(a)
+	end
 	for part, keys in anim.Tracks do
 		out.Rot[part] = keys[i]:Lerp(keys[i + 1], a)
 	end
 	out.Root = anim.Root[i]:Lerp(anim.Root[i + 1], a)
+end
+
+-- Fills pose = { Rot = {}, Root = Vector3 } with an animation at a time (looping ones go round).
+function RobotRig.Sample(name: string, t: number, pose: any): boolean
+	local anim = ANIMS[name]
+	if anim == nil then
+		return false
+	end
+	sample(anim, if anim.Loop then t % math.max(anim.Length, 1e-3) else math.min(t, anim.Length), pose)
+	return true
 end
 
 function RobotRig:Step(dt: number)
@@ -327,7 +353,7 @@ function RobotRig:Step(dt: number)
 		if self._time >= anim.Length then
 			if anim.Loop then
 				self._time %= math.max(anim.Length, 1e-3)
-			elseif not HOLD[anim.Name] then
+			elseif not anim.Hold then
 				self:Play("Idle", { Fade = 0.15 })
 				anim = self._current
 			end
@@ -366,8 +392,8 @@ end
 function RobotRig:_stride(dt: number)
 	local s = self._strideNow + (self._strideTarget - self._strideNow) * (1 - math.exp(-STRIDE_RESPONSE * dt))
 	self._strideNow = s
-	local name = self._current and self._current.Name
-	if s < 0.02 or name == "KO" or name == "Defeat" or name == "Walk" then
+	local current = self._current
+	if s < 0.02 or (current and (current.FullBody or current.Name == "Walk")) then
 		return
 	end
 	local walk = ANIMS.Walk
@@ -406,7 +432,7 @@ function RobotRig:_heavyStride(dt: number)
 	self._strideNow = s
 	h.Impact *= math.exp(-9 * dt)
 	local name = self._current and self._current.Name
-	if name == "KO" or name == "Defeat" then
+	if self._current and self._current.FullBody then
 		return
 	end
 	local rot = self._pose.Rot

@@ -13,6 +13,7 @@
 	the camera's way. It can never be left behind: the further away it is the faster it runs, it is held
 	within MAX_LAG of its place, and after a teleport it appears next to its player again.
 	A robot steps aside while its player is in a fight, because then it is in the ring.
+	When its player dances (attribute "Emote") the robot does the same dance.
 	Only the nearest MAX_SHOWN robots within SHOW_DISTANCE are built, with fewer pieces when further off.
 ]]
 
@@ -59,6 +60,7 @@ type Companion = {
 	Lean: number,
 	NextTrick: number,
 	Placed: boolean,
+	Emote: string?, -- the dance its player does
 }
 local companions: { [Player]: Companion } = {}
 local folder: Folder
@@ -217,10 +219,18 @@ local function step(c: Companion, root: BasePart, humanoid: Humanoid, dt: number
 	local rig = c.Rig
 	rig:SetBase(CFrame.lookAlong(at, c.Facing) * CFrame.Angles(-c.Lean, 0, 0))
 	rig:SetStride(if pace > 0.6 then pace / STRIDE_SPEED else 0)
+	-- Dances with its player, once it has caught up.
+	local dance = if pace < 1.5 then c.Emote else nil
+	local playing = rig:Playing()
+	if dance and playing ~= dance then
+		rig:Play(dance, { Fade = 0.25 })
+	elseif dance == nil and playing and string.sub(playing, 1, 6) == "Emote_" then
+		rig:Play("Idle", { Fade = 0.25 })
+	end
 	local clock = os.clock()
 	if clock > c.NextTrick then
 		c.NextTrick = clock + math.random(9, 20)
-		if pace < 1 and c.Fine then
+		if pace < 1 and c.Fine and not dance then
 			rig:Play(TRICKS[math.random(#TRICKS)], { Fade = 0.15 })
 		end
 	end
@@ -252,6 +262,13 @@ local function track(player: Player)
 	end
 	player:GetAttributeChangedSignal("Showcase"):Connect(read)
 	read()
+	local function readEmote()
+		local value = player:GetAttribute("Emote")
+		local id = if type(value) == "string" then string.split(value, ":")[1] else nil
+		c.Emote = if id and RobotRig.Animations[id] then id else nil
+	end
+	player:GetAttributeChangedSignal("Emote"):Connect(readEmote)
+	readEmote()
 end
 
 local started = false

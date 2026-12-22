@@ -157,6 +157,13 @@ Selling Cores makes the Core Vault a paid random item. Core already treats it as
 
 Not built yet: Extra Loadouts and Premium Storage (Core's hooks now exist: `LoadoutService.SetBonusLoadouts` and `InventoryService.SetBonusCapacity`, contracts 15.5, so only the pass entries and StoreService wiring are left), and reroll or refinement tokens (still need Core). No pass raises robot stats.
 
+## 8b. Cosmetics and the Achievement Book
+
+- **Cosmetics are only for show.** Emotes, KO finishers and victory cutscenes: `Config.Cosmetics`.
+- **Crates** cost Credits: Dance 60, Knockout 90, Spotlight 120. One you already have pays 25, 40 or 50 back, and after three of those in a row the next is new for sure. Luck doesn't change them. Credits can't be bought with Robux, so they are not paid random items.
+- **Robux packs**: Dance Floor, Finisher and Showstopper, three named exclusives each, never random. **To put them on sale** create the three passes on the Creator Dashboard and paste their ids into `Config.Store`; until then the store hides them.
+- **Some are only in the Achievement Book** (`Config.Achievements`): 39 quests paying Scrap, Credits, Cores, parts and titles by difficulty.
+
 ## 9. Seasons
 
 Dates, names and looks are Person 3's (`Config.World.Seasons`). `Config.SeasonalEconomy` holds what each season sells and asks for, found by the season's `ShopId` and `QuestSetId`; no service mentions a season by name. Bought limits, quests and the season board restart each run. Leftover tokens are kept.
@@ -173,6 +180,8 @@ Use `Shared.ProgressionClient`; each call returns `{ ok, Value }` or `{ ok = fal
 | Upgrades | `GetUpgrades()`, `BuyUpgrade(id, level)` | list of `Id, DisplayName, Description, Unit, Level, MaxLevel, Value, NextValue?, Currency, Cost?, Unlocked, Requires, CanAfford` |
 | Machines | `GetOverview().Machines`, `SetProduction(poolId?)` | `PoolId, Cost, Unlocked, Requires`; production `Unlocked, Seconds, PoolId, NextIn` |
 | Milestones, titles | `GetOverview().Progress`, `EquipTitle(id?)` | `Milestones, Goals, Collection, Unlocks, Title`. Worn title: the player attribute `Title` |
+| Achievement Book | `GetAchievements()`, `ClaimAchievement(id)` | `Achievements, Ready` |
+| Cosmetics, emotes | `GetCosmetics()`, `EquipCosmetic(id)`, `SetEmoteSlot(slot, id?)`, `OpenCosmeticCrate(id)`, `Emote(id)`, `StopEmote()` | `Owned, Equipped, Wheel, Crates` |
 | Season | `GetSeason()`, `BuySeasonItem(id)` | `Active, DisplayName, CurrencyName, EndsAt, Balance, Shop, Quests` |
 | Leaderboards | `GetLeaderboard(id)` | `DisplayName, ValueName, Entries = { { Rank, UserId, Name, Value } }, EndsAt?` |
 | Tournaments | `GetTournaments()`, `JoinTournament()`, `LeaveTournament()`, `OnTournament(fn)` | `View = { Registration?, NextOpensAt, Running, History }`, `Me`. Spectate with `CombatNet.Spectate(match.BattleId)` |

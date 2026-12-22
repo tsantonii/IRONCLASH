@@ -295,9 +295,9 @@ local STATIONS: { Station } = {
 	{ Name = "CollectionHall", Angle = 10, Accent = C.Gold, Title = "Collection", Sub = "Every part ever found", Screen = "Collection", Action = "View" },
 	{ Name = "EventBoard", Angle = 50, Accent = C.Purple, Title = "Events", Sub = "Weather · events · seasons", Screen = "Events", Action = "View" },
 	{ Name = "TradingPlaza", Angle = 90, Accent = C.Cyan, Title = "Trading", Sub = "Buy · sell · trade", Screen = "Market", Action = "Open" },
-	{ Name = "InspectionBay", Angle = 130, Accent = C.Pink, Title = "Showcase", Sub = "Show off your robot", Screen = nil, Action = "Inspect" },
+	{ Name = "InspectionBay", Angle = 130, Accent = C.Pink, Title = "Showcase", Sub = "Dances · KOs · victories", Screen = "Cosmetics", Action = "Show off" },
 	{ Name = "AssemblyStation", Angle = 170, Accent = C.Blue, Title = "Robots", Sub = "Build your robots", Screen = "Robots", Action = "Build" },
-	{ Name = "ComponentStorage", Angle = 210, Accent = C.Steel500, Title = "Storage", Sub = "Your parts", Screen = "Robots", Action = "Open" },
+	{ Name = "ComponentStorage", Angle = 210, Accent = Color3.fromRGB(150, 188, 226), Title = "Storage", Sub = "Your parts", Screen = "Robots", Action = "Open" },
 	{ Name = "CraftStation", Angle = 250, Accent = C.Orange, Title = "Craft", Sub = "Make new parts", Screen = "Craft", Action = "Craft" },
 }
 
@@ -503,14 +503,606 @@ local function buildCentre(world: Instance)
 	end
 end
 
+-- What each shop looks like: its own floor and wall, props that belong to what it does, and something big on the
+-- roof that tells it apart from across the plaza. Everything is measured from the platform's middle: X along the
+-- wall, Z from the open front (-6) to the wall (+5.5), the floor at Y = 1. The console stands at X -2.5..2.5.
+local STATION_LOOKS: { [string]: { Floor: { any }, Wall: { any } } } = {
+	FightClub = { Floor = { Color3.fromRGB(150, 104, 62), Enum.Material.WoodPlanks }, Wall = { Color3.fromRGB(104, 44, 38), Enum.Material.Brick } },
+	UpgradeStation = { Floor = { Color3.fromRGB(92, 94, 98), Enum.Material.Concrete }, Wall = { Color3.fromRGB(58, 72, 92), Enum.Material.CorrodedMetal } },
+	CollectionHall = { Floor = { Color3.fromRGB(214, 208, 196), Enum.Material.Marble }, Wall = { Color3.fromRGB(96, 26, 40), Enum.Material.Fabric } },
+	EventBoard = { Floor = { Color3.fromRGB(40, 36, 60), Enum.Material.SmoothPlastic }, Wall = { Color3.fromRGB(30, 44, 86), Enum.Material.SmoothPlastic } },
+	TradingPlaza = { Floor = { Color3.fromRGB(128, 92, 58), Enum.Material.WoodPlanks }, Wall = { Color3.fromRGB(112, 82, 54), Enum.Material.WoodPlanks } },
+	InspectionBay = { Floor = { Color3.fromRGB(26, 26, 32), Enum.Material.SmoothPlastic }, Wall = { Color3.fromRGB(58, 24, 78), Enum.Material.Fabric } },
+	AssemblyStation = { Floor = { Color3.fromRGB(70, 76, 84), Enum.Material.DiamondPlate }, Wall = { Color3.fromRGB(168, 174, 182), Enum.Material.Metal } },
+	ComponentStorage = { Floor = { Color3.fromRGB(104, 104, 104), Enum.Material.Concrete }, Wall = { Color3.fromRGB(126, 132, 136), Enum.Material.CorrodedMetal } },
+	CraftStation = { Floor = { Color3.fromRGB(58, 52, 50), Enum.Material.Cobblestone }, Wall = { Color3.fromRGB(78, 58, 50), Enum.Material.Brick } },
+}
+
+-- Small builders in a station's own space.
+local function dresser(m: Model, cf: CFrame)
+	local k = {}
+	local function make(props: any, solid: boolean?): BasePart
+		if not solid then
+			props.CanCollide = false
+			props.CastShadow = false
+		end
+		return part(m, props)
+	end
+	-- turn = extra rotation in degrees (X, Y, Z)
+	local function at(x: number, y: number, z: number, turn: Vector3?): CFrame
+		local r = turn or Vector3.zero
+		return cf * CFrame.new(x, y, z) * CFrame.Angles(math.rad(r.X), math.rad(r.Y), math.rad(r.Z))
+	end
+	k.at = at
+	function k.box(name: string, size: { number }, pos: { number }, color: Color3, material: Enum.Material?, turn: Vector3?, solid: boolean?): BasePart
+		return make({ Name = name, Size = Vector3.new(size[1], size[2], size[3]), CFrame = at(pos[1], pos[2], pos[3], turn), Color = color, Material = material or Enum.Material.SmoothPlastic }, solid)
+	end
+	function k.wedge(name: string, size: { number }, pos: { number }, color: Color3, material: Enum.Material?, turn: Vector3?): BasePart
+		return make({ Class = "WedgePart", Name = name, Size = Vector3.new(size[1], size[2], size[3]), CFrame = at(pos[1], pos[2], pos[3], turn), Color = color, Material = material or Enum.Material.SmoothPlastic })
+	end
+	-- Round things: axis = which way it is long.
+	function k.rod(name: string, axis: string, length: number, width: number, pos: { number }, color: Color3, material: Enum.Material?, solid: boolean?): BasePart
+		local turn = if axis == "Y" then CFrame.Angles(0, 0, math.rad(90)) elseif axis == "Z" then CFrame.Angles(0, math.rad(90), 0) else CFrame.identity
+		return make({ Name = name, Shape = Enum.PartType.Cylinder, Size = Vector3.new(length, width, width), CFrame = at(pos[1], pos[2], pos[3]) * turn, Color = color, Material = material or Enum.Material.Metal }, solid)
+	end
+	function k.ball(name: string, width: number, pos: { number }, color: Color3, material: Enum.Material?): BasePart
+		return make({ Name = name, Shape = Enum.PartType.Ball, Size = Vector3.one * width, CFrame = at(pos[1], pos[2], pos[3]), Color = color, Material = material or Enum.Material.SmoothPlastic })
+	end
+	function k.glow(size: { number }, pos: { number }, color: Color3, turn: Vector3?, share: number?): BasePart
+		return neon(m, Vector3.new(size[1], size[2], size[3]), at(pos[1], pos[2], pos[3], turn), color, false, share or 0.75)
+	end
+	-- Words or an emoji on a part's front.
+	function k.text(board: BasePart, words: string, color: Color3, face: Enum.NormalId?)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face or Enum.NormalId.Front
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 40
+		gui.LightInfluence = 0.3
+		gui.MaxDistance = 90
+		gui.Parent = board
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.Size = UDim2.fromScale(0.92, 0.92)
+		label.Position = UDim2.fromScale(0.04, 0.04)
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.Text = words
+		label.TextColor3 = color
+		label.Parent = gui
+	end
+	return k
+end
+
+-- A gear standing upright, its flat side to the front.
+local function gear(k: any, x: number, y: number, z: number, size: number, color: Color3)
+	k.rod("Gear", "Z", 0.5, size, { x, y, z }, color)
+	for i = 0, 3 do
+		k.box("Teeth", { size * 1.28, size * 0.2, 0.5 }, { x, y, z }, color, Enum.Material.Metal, Vector3.new(0, 0, i * 45 + 11))
+	end
+	k.rod("Hub", "Z", 0.56, size * 0.36, { x, y, z }, C.Steel900)
+end
+
+-- A boxing glove, knuckles up.
+local function glove(k: any, x: number, y: number, z: number, s: number, color: Color3, tilt: number)
+	local leather = Enum.Material.Leather
+	k.rod("Cuff", "Y", 1.1 * s, 1.35 * s, { x, y, z }, C.White, leather)
+	k.box("Lace", { 0.5 * s, 0.9 * s, 0.1 * s }, { x, y, z - 0.68 * s }, C.Steel500, Enum.Material.Fabric)
+	k.ball("Fist", 2.2 * s, { x - tilt * 0.2 * s, y + 1.35 * s, z }, color, leather)
+	k.ball("Knuckles", 1.9 * s, { x - tilt * 0.3 * s, y + 2.05 * s, z - 0.15 * s }, color, leather)
+	k.ball("Thumb", 1.05 * s, { x + tilt * 1.05 * s, y + 1.5 * s, z - 0.35 * s }, color, leather)
+end
+
+local function crate(k: any, x: number, y: number, z: number, s: number, turn: number?)
+	local wood = Color3.fromRGB(166, 122, 74)
+	local r = Vector3.new(0, turn or 0, 0)
+	k.box("Crate", { s, s, s }, { x, y + s / 2, z }, wood, Enum.Material.WoodPlanks, r, true)
+	k.box("Band", { s + 0.08, s * 0.14, s + 0.08 }, { x, y + s * 0.88, z }, dim(wood, 0.65), Enum.Material.Wood, r)
+	k.box("Band", { s + 0.08, s * 0.14, s + 0.08 }, { x, y + s * 0.12, z }, dim(wood, 0.65), Enum.Material.Wood, r)
+end
+
+local DRESS: { [string]: (any, Model, CFrame, any) -> () } = {}
+
+function DRESS.FightClub(k, m, cf, st)
+	-- The red corner of a ring: post, pads, ropes, stool, bucket and towel.
+	k.box("Mat", { 5, 0.3, 5.4 }, { -5, 1.15, 1.6 }, Color3.fromRGB(38, 52, 92), Enum.Material.Fabric)
+	k.rod("CornerPost", "Y", 6, 0.6, { -7, 4, 3.9 }, C.Steel900, nil, true)
+	for i, y in { 3, 4.5, 6 } do
+		local color = if i == 2 then C.White else C.Red
+		k.rod("Rope", "X", 4.2, 0.2, { -4.9, y, 3.9 }, color, Enum.Material.Fabric)
+		k.rod("Rope", "Z", 5, 0.2, { -7, y, 1.4 }, color, Enum.Material.Fabric)
+		k.box("Turnbuckle", { 0.9, 0.7, 0.9 }, { -6.7, y, 3.6 }, C.Red, Enum.Material.Leather, Vector3.new(0, 45, 0))
+	end
+	robot(m, cf * CFrame.new(-4.6, 1.3, 1.6), C.Red, 0.55)
+	k.rod("Stool", "Y", 0.3, 1.5, { -6.2, 2.5, -2.6 }, C.Red, Enum.Material.Leather)
+	k.rod("StoolLeg", "Y", 1.4, 0.35, { -6.2, 1.7, -2.6 }, C.Steel500)
+	k.rod("Bucket", "Y", 1.1, 1.1, { -4.7, 1.55, -3.3 }, C.Steel500)
+	k.box("Towel", { 1, 0.12, 0.7 }, { -4.7, 2.14, -3.3 }, C.White, Enum.Material.Fabric, Vector3.new(0, 20, 6))
+	-- Heavy bag on its frame.
+	for _, x in { 3.6, 7.2 } do
+		k.box("BagFrame", { 0.3, 6.4, 0.3 }, { x, 4.2, 2.4 }, C.Steel900, Enum.Material.Metal, nil, true)
+	end
+	k.box("BagFrame", { 3.9, 0.3, 0.3 }, { 5.4, 7.3, 2.4 }, C.Steel900, Enum.Material.Metal)
+	k.rod("Chain", "Y", 1.1, 0.14, { 5.4, 6.7, 2.4 }, C.Steel500)
+	k.rod("PunchBag", "Y", 4, 1.8, { 5.4, 4.2, 2.4 }, C.Red, Enum.Material.Leather, true)
+	k.rod("Tape", "Y", 0.5, 1.86, { 5.4, 4.3, 2.4 }, C.White, Enum.Material.Fabric)
+	-- Dumbbells and the bell.
+	for i, z in { -1.6, -2.5, -3.4 } do
+		local w = 0.8 + i * 0.12
+		k.rod("Dumbbell", "X", 1.9, 0.2, { 6.2, 1.5, z }, C.Steel500)
+		for _, side in { -1, 1 } do
+			k.rod("Weight", "X", 0.45, w, { 6.2 + side * 0.8, 1.5, z }, C.Rubber)
+		end
+	end
+	k.rod("RoundBell", "Z", 0.35, 1.5, { 3.6, 6.4, 5.2 }, C.Gold)
+	k.ball("BellKnob", 0.45, { 3.6, 6.4, 4.9 }, C.Steel900, Enum.Material.Metal)
+	-- Gloves hung up on the wall, and a fight poster.
+	for i, x in { -3.4, -1.6 } do
+		glove(k, x, 4.6, 5, 0.5, if i == 1 then C.Blue else C.Red, if i == 1 then 1 else -1)
+	end
+	local poster = k.box("Poster", { 2.2, 3, 0.1 }, { 1.2, 5.3, 5.42 }, Color3.fromRGB(236, 214, 160), Enum.Material.Fabric)
+	k.text(poster, "TONIGHT\nIRON\nVS\nRUST", C.WeldRed)
+	-- Roof: a pair of giant gloves.
+	glove(k, -2.6, 13.9, 4.3, 1.9, C.Red, 1)
+	glove(k, 2.6, 13.9, 4.3, 1.9, C.Red, -1)
+end
+
+function DRESS.UpgradeStation(k, _m, _cf, st)
+	-- Workbench: vice, a motor under repair, a lamp.
+	k.box("Workbench", { 4.8, 0.4, 2.4 }, { -5.2, 3.5, 3.6 }, Color3.fromRGB(150, 108, 64), Enum.Material.Wood, nil, true)
+	for _, x in { -7.3, -3.1 } do
+		k.box("BenchLeg", { 0.35, 2.3, 2 }, { x, 2.15, 3.6 }, C.Steel900, Enum.Material.Metal)
+	end
+	k.box("Vice", { 0.9, 0.7, 0.8 }, { -7, 4.05, 2.8 }, C.Blue, Enum.Material.Metal)
+	k.rod("ViceScrew", "Z", 1.3, 0.2, { -7, 4.1, 2.1 }, C.Steel500)
+	k.rod("Motor", "X", 1.6, 1.2, { -4.9, 4.3, 3.6 }, C.Copper)
+	k.rod("MotorShaft", "X", 2.4, 0.3, { -4.9, 4.3, 3.6 }, C.Steel500)
+	k.rod("LampArm", "Y", 1.7, 0.14, { -3.4, 4.5, 4.2 }, C.Steel500)
+	k.glow({ 0.9, 0.25, 0.6 }, { -3.5, 5.35, 3.9 }, C.Warm, Vector3.new(-15, 0, 0))
+	-- Pegboard with tools.
+	k.box("Pegboard", { 6.6, 3.2, 0.15 }, { -4.2, 5.9, 5.42 }, Color3.fromRGB(196, 158, 104), Enum.Material.Wood)
+	for i = 0, 3 do -- spanners, small to large
+		local h = 1.1 + i * 0.3
+		k.box("Spanner", { 0.24, h, 0.12 }, { -7 + i * 0.75, 6, 5.3 }, C.Steel500, Enum.Material.Metal)
+		k.rod("SpannerHead", "Z", 0.14, 0.55, { -7 + i * 0.75, 6 + h / 2, 5.29 }, C.Steel500)
+	end
+	k.box("HammerHandle", { 0.22, 1.7, 0.16 }, { -3.7, 5.8, 5.3 }, C.Bark, Enum.Material.Wood)
+	k.box("HammerHead", { 1.1, 0.45, 0.4 }, { -3.7, 6.7, 5.25 }, C.Steel500, Enum.Material.Metal)
+	k.box("Saw", { 1.6, 0.6, 0.08 }, { -2, 6.4, 5.3 }, C.Steel500, Enum.Material.Metal, Vector3.new(0, 0, 12))
+	k.box("SawGrip", { 0.6, 0.8, 0.16 }, { -1.1, 6.6, 5.28 }, C.Orange, nil, Vector3.new(0, 0, 12))
+	-- Red tool chest on wheels with its drawers.
+	k.box("ToolChest", { 3.4, 4, 2 }, { 5.4, 3.3, 3.9 }, C.Red, Enum.Material.Metal, nil, true)
+	for i = 0, 4 do
+		k.box("Drawer", { 3.1, 0.6, 0.1 }, { 5.4, 1.85 + i * 0.72, 2.87 }, dim(C.Red, 0.8), Enum.Material.Metal)
+		k.box("Handle", { 1.6, 0.12, 0.12 }, { 5.4, 2 + i * 0.72, 2.78 }, C.Steel500, Enum.Material.Metal)
+	end
+	k.box("ToolBox", { 1.8, 0.8, 1 }, { 5, 5.7, 3.9 }, C.Gold, Enum.Material.Metal)
+	k.rod("ToolBoxGrip", "X", 1, 0.14, { 5, 6.3, 3.9 }, C.Steel900)
+	-- A robot arm on a stand with its price tag: better every time.
+	k.rod("Stand", "Y", 0.4, 2.2, { -5.6, 1.2, -1.6 }, C.Steel900)
+	k.rod("StandPole", "Y", 2, 0.25, { -5.6, 2.3, -1.6 }, C.Steel500)
+	k.box("Forearm", { 0.9, 1.8, 0.9 }, { -5.6, 4, -1.6 }, st.Accent, Enum.Material.Metal, Vector3.new(0, 25, 0))
+	k.box("Hand", { 1.2, 1, 1.2 }, { -5.6, 5.4, -1.6 }, C.Steel900, Enum.Material.Metal, Vector3.new(0, 25, 0))
+	-- LEVEL UP lights, one step higher each.
+	for i = 0, 3 do
+		k.box("Step", { 0.9, 0.8 + i * 0.8, 0.9 }, { 4 + i * 1.02, 1.4 + i * 0.4, -2.4 }, C.Steel900, Enum.Material.Metal)
+		k.glow({ 0.92, 0.18, 0.92 }, { 4 + i * 1.02, 1.85 + i * 0.8, -2.4 }, C.Green)
+	end
+	k.box("TyreMark", { 5, 0.03, 0.5 }, { 0, 1.02, -4 }, C.Gold, nil)
+	-- Roof: gears and a giant spanner.
+	gear(k, -3.6, 16, 4.4, 4.2, C.Copper)
+	gear(k, -0.2, 14.9, 4.6, 2.4, C.Steel500)
+	k.box("BigSpanner", { 1.1, 5.4, 0.7 }, { 4.2, 16.3, 4.4 }, C.Steel500, Enum.Material.Metal, Vector3.new(0, 0, -24))
+	k.rod("BigSpannerEye", "Z", 0.8, 2.2, { 5.4, 19, 4.4 }, C.Steel500)
+	k.rod("BigSpannerHole", "Z", 0.84, 1.1, { 5.4, 19, 4.4 }, C.Steel900)
+end
+
+function DRESS.CollectionHall(k, m, _cf, _st)
+	local marble = Color3.fromRGB(232, 226, 214)
+	-- Columns.
+	for _, x in { -6.9, 6.9 } do
+		k.rod("Column", "Y", 9.6, 1.2, { x, 6.3, 2.4 }, marble, Enum.Material.Marble, true)
+		k.box("Foot", { 1.7, 0.6, 1.7 }, { x, 1.3, 2.4 }, marble, Enum.Material.Marble)
+		k.box("Capital", { 1.7, 0.6, 1.7 }, { x, 11.2, 2.4 }, C.Gold, Enum.Material.Metal)
+	end
+	-- Glass cases with finds on cushions.
+	local finds = { { -4.6, C.Cyan }, { 4.6, C.Pink } }
+	for i, f in finds do
+		k.box("Plinth", { 2.2, 2, 2.2 }, { f[1], 2, 3.4 }, marble, Enum.Material.Marble, nil, true)
+		k.box("Cushion", { 1.6, 0.3, 1.6 }, { f[1], 3.15, 3.4 }, Color3.fromRGB(120, 20, 40), Enum.Material.Fabric)
+		local glass = k.box("Case", { 2, 2.4, 2 }, { f[1], 4.2, 3.4 }, C.White, Enum.Material.Glass)
+		glass.Transparency = 0.7
+		local plate = k.box("Plaque", { 1.4, 0.5, 0.1 }, { f[1], 2.2, 2.26 }, C.Gold, Enum.Material.Metal)
+		k.text(plate, if i == 1 then "FIRST CORE" else "OLD FIST", C.Steel900)
+		if i == 1 then
+			k.rod("Relic", "Y", 1.2, 0.9, { f[1], 4, 3.4 }, C.Steel500)
+			k.glow({ 0.5, 0.9, 0.98 }, { f[1], 4, 3.4 }, f[2])
+		else
+			k.box("Relic", { 1, 1, 1 }, { f[1], 3.9, 3.4 }, C.Bronze, Enum.Material.CorrodedMetal, Vector3.new(0, 30, 0))
+			k.box("RelicThumb", { 0.4, 0.7, 0.5 }, { f[1] - 0.65, 3.9, 3.2 }, C.Bronze, Enum.Material.CorrodedMetal, Vector3.new(0, 30, 0))
+		end
+	end
+	-- Paintings.
+	for i, x in { -3.2, 0, 3.2 } do
+		local frame = k.box("Frame", { 2.4, 2, 0.2 }, { x, 6.2, 5.4 }, C.Gold, Enum.Material.Wood)
+		local canvas = k.box("Painting", { 2, 1.6, 0.1 }, { x, 6.2, 5.27 }, ({ Color3.fromRGB(70, 110, 150), Color3.fromRGB(180, 120, 60), Color3.fromRGB(60, 120, 90) })[i], Enum.Material.Fabric)
+		k.text(canvas, ({ "🤖", "🥊", "⚙️" })[i], C.White)
+		frame.Reflectance = 0.1
+	end
+	-- Velvet ropes by the entrance.
+	for _, side in { -1, 1 } do
+		for i = 0, 1 do
+			k.rod("RopePost", "Y", 2, 0.18, { side * (3.6 + i * 3), 2, -3.6 }, C.Gold)
+			k.ball("RopeKnob", 0.42, { side * (3.6 + i * 3), 3.1, -3.6 }, C.Gold, Enum.Material.Metal)
+		end
+		k.box("VelvetRope", { 2.9, 0.22, 0.22 }, { side * 5.1, 2.6, -3.6 }, Color3.fromRGB(150, 20, 45), Enum.Material.Fabric)
+	end
+	-- The Achievement Book on its stand.
+	k.box("LecternFoot", { 1.8, 0.3, 1.6 }, { 5.6, 1.15, -0.8 }, C.Bark, Enum.Material.Wood)
+	local stand = k.box("Lectern", { 1, 2.6, 0.9 }, { 5.6, 2.5, -0.8 }, C.Bark, Enum.Material.Wood, nil, true)
+	k.box("LecternTop", { 2.8, 0.2, 2 }, { 5.6, 4, -0.8 }, C.Bark, Enum.Material.Wood, Vector3.new(-25, 0, 0))
+	k.box("BookCover", { 2.6, 0.16, 1.8 }, { 5.6, 4.2, -0.86 }, Color3.fromRGB(110, 36, 28), Enum.Material.Leather, Vector3.new(-25, 0, 0))
+	for _, side in { -1, 1 } do
+		k.box("Pages", { 1.18, 0.2, 1.6 }, { 5.6 + side * 0.62, 4.34, -0.9 }, Color3.fromRGB(246, 236, 210), Enum.Material.Fabric, Vector3.new(-25, 0, side * 5))
+	end
+	k.glow({ 0.16, 0.06, 1.7 }, { 5.6, 4.45, -0.95 }, C.Gold, Vector3.new(-25, 0, 0))
+	prompt(stand, "Read", "Achievement Book", "Achievements", 7)
+	-- Roof: a museum gable with a golden robot head on top.
+	for _, side in { -1, 1 } do
+		k.wedge("Gable", { 1.4, 3.2, 8.2 }, { side * 4.1, 14.9, 4 }, marble, Enum.Material.Marble, Vector3.new(0, -90 * side, 0))
+	end
+	k.box("Ledge", { 16.8, 0.4, 2 }, { 0, 13.45, 4 }, marble, Enum.Material.Marble)
+	k.box("GoldHead", { 2.2, 1.9, 1.9 }, { 0, 17.5, 4 }, C.Gold, Enum.Material.Metal)
+	k.glow({ 1.5, 0.35, 0.1 }, { 0, 17.7, 3.02 }, C.Cyan)
+	k.box("GoldJaw", { 1.5, 0.5, 1.6 }, { 0, 16.5, 3.9 }, C.Bronze, Enum.Material.Metal)
+	local _ = m
+end
+
+function DRESS.EventBoard(k, _m, _cf, _st)
+	-- The calendar: today is lit.
+	k.box("Calendar", { 6, 4.6, 0.2 }, { -4.4, 5, 5.4 }, C.White, nil)
+	local month = k.box("Month", { 6, 0.9, 0.24 }, { -4.4, 6.95, 5.38 }, C.Red, nil)
+	k.text(month, "WHAT'S ON", C.White)
+	for row = 0, 3 do
+		for col = 0, 6 do
+			local today = row == 1 and col == 4
+			local at = { -6.8 + col * 0.8, 6 - row * 0.85, 5.26 }
+			if today then
+				k.glow({ 0.66, 0.68, 0.1 }, at, C.Gold)
+			else
+				k.box("Day", { 0.66, 0.68, 0.08 }, at, if (row * 7 + col) % 5 == 0 then Color3.fromRGB(150, 200, 255) else Color3.fromRGB(220, 226, 236))
+			end
+		end
+	end
+	-- The forecast: sun, cloud, bolt.
+	k.box("Forecast", { 5, 2.8, 0.2 }, { 4.6, 5.6, 5.4 }, Color3.fromRGB(20, 26, 44))
+	k.rod("Sun", "Z", 0.2, 1.2, { 3, 5.8, 5.25 }, C.Gold, Enum.Material.Neon)
+	for i, x in { 4.2, 4.7, 5.2 } do
+		k.rod("Cloud", "Z", 0.2, if i == 2 then 1.1 else 0.8, { x, if i == 2 then 5.9 else 5.7, 5.24 }, C.White)
+	end
+	k.glow({ 0.25, 0.9, 0.12 }, { 6.6, 6.1, 5.25 }, C.Gold, Vector3.new(0, 0, -25))
+	k.glow({ 0.25, 0.9, 0.12 }, { 6.45, 5.4, 5.25 }, C.Gold, Vector3.new(0, 0, -25))
+	-- A small stage with a microphone and speakers.
+	k.rod("Stage", "Y", 0.5, 4.6, { 5.2, 1.25, 1 }, C.Steel900, nil, true)
+	k.rod("StageRim", "Y", 0.14, 4.7, { 5.2, 1.4, 1 }, C.Pink, Enum.Material.Neon)
+	k.rod("MicStand", "Y", 3.2, 0.14, { 5.2, 3.1, 0.6 }, C.Steel500)
+	k.ball("Mic", 0.5, { 5.2, 4.9, 0.5 }, C.Steel900, Enum.Material.Metal)
+	for _, x in { 3.6, 6.9 } do
+		k.box("Speaker", { 1.4, 2.8, 1.2 }, { x, 2.9, 3.6 }, C.Rubber, nil, nil, true)
+		k.rod("Cone", "Z", 0.1, 1, { x, 2.4, 2.98 }, C.Steel500)
+		k.rod("Cone", "Z", 0.1, 0.6, { x, 3.6, 2.98 }, C.Steel500)
+	end
+	-- Balloons and presents.
+	for i, b in { { -6.4, 6.6, C.Red }, { -5.4, 7.2, C.Gold }, { -4.6, 6.4, C.Cyan }, { -5.7, 5.6, C.Pink }, { -4.7, 7.9, C.Green } } do
+		k.ball("Balloon", 1.25, { b[1], b[2] - 0.4, -1.4 + (i % 3) * 0.5 }, b[3])
+		k.box("String", { 0.05, b[2] - 3, 0.05 }, { (b[1] - 5.4) / 2, (b[2] - 1) / 2 + 1, -1.1 }, C.White)
+	end
+	k.box("Present", { 1.6, 1.3, 1.6 }, { -5.4, 1.65, -1.1 }, C.Purple, nil, Vector3.new(0, 15, 0), true)
+	k.box("Ribbon", { 0.3, 1.34, 1.64 }, { -5.4, 1.66, -1.1 }, C.Gold, nil, Vector3.new(0, 15, 0))
+	k.box("Present", { 1, 0.9, 1 }, { -3.9, 1.45, -2.2 }, C.Green, nil, Vector3.new(0, -20, 0))
+	k.box("Ribbon", { 0.2, 0.94, 1.04 }, { -3.9, 1.46, -2.2 }, C.White, nil, Vector3.new(0, -20, 0))
+	-- Roof: a big clock, a weather dish and the siren mast.
+	k.rod("Clock", "Z", 0.7, 5, { -2.6, 16, 4.2 }, C.Steel900)
+	k.rod("ClockFace", "Z", 0.74, 4.4, { -2.6, 16, 4.2 }, C.White)
+	k.box("HourHand", { 0.35, 1.3, 0.1 }, { -2.2, 16.5, 3.78 }, C.Steel900, nil, Vector3.new(0, 0, -40))
+	k.box("MinuteHand", { 0.22, 1.9, 0.1 }, { -2.6, 16.9, 3.76 }, C.Red)
+	k.rod("Mast", "Y", 5, 0.4, { 4.6, 15.8, 4.4 }, C.Steel500)
+	k.rod("Dish", "Z", 0.4, 3.2, { 4.6, 17.4, 3.9 }, C.White, Enum.Material.Metal)
+	k.rod("DishHorn", "Z", 1.6, 0.2, { 4.6, 17.4, 3 }, C.Steel500)
+	k.glow({ 0.8, 0.8, 0.8 }, { 4.6, 18.7, 4.4 }, C.Red).Shape = Enum.PartType.Ball
+end
+
+function DRESS.TradingPlaza(k, _m, _cf, st)
+	-- A striped awning over each counter.
+	for _, side in { -1, 1 } do
+		local x0 = side * 5.3
+		for i = 0, 5 do
+			k.box("Awning", { 0.82, 0.14, 3.4 }, { x0 - 2.05 + i * 0.82, 6.6, 1.6 }, if i % 2 == 0 then st.Accent else C.White, Enum.Material.Fabric, Vector3.new(-18, 0, 0))
+		end
+		for _, x in { x0 - 2.2, x0 + 2.2 } do
+			k.box("AwningPole", { 0.25, 5.2, 0.25 }, { x, 3.6, 0.2 }, C.Bark, Enum.Material.Wood)
+		end
+		k.box("Counter", { 4.6, 2.2, 1.6 }, { x0, 2.1, 1.6 }, Color3.fromRGB(150, 106, 62), Enum.Material.WoodPlanks, nil, true)
+		k.box("CounterTop", { 4.9, 0.25, 1.9 }, { x0, 3.3, 1.6 }, C.Bark, Enum.Material.Wood)
+	end
+	-- Left counter: a balance scale, one part against a pile of coins.
+	k.rod("ScaleFoot", "Y", 0.25, 1.1, { -5.3, 3.55, 1.6 }, C.Gold)
+	k.rod("ScalePost", "Y", 2, 0.18, { -5.3, 4.6, 1.6 }, C.Gold)
+	k.box("ScaleBeam", { 3, 0.16, 0.16 }, { -5.3, 5.5, 1.6 }, C.Gold, Enum.Material.Metal, Vector3.new(0, 0, 8))
+	for _, side in { -1, 1 } do
+		local y = 4.3 + side * 0.2
+		k.rod("Pan", "Y", 0.12, 1.1, { -5.3 + side * 1.4, y, 1.6 }, C.Gold)
+		k.box("PanWire", { 0.05, 1, 0.05 }, { -5.3 + side * 1.4, y + 0.6, 1.6 }, C.Steel500)
+	end
+	k.box("PartOnScale", { 0.6, 0.6, 0.6 }, { -6.7, 4.45, 1.6 }, st.Accent, Enum.Material.Metal, Vector3.new(0, 30, 0))
+	for i = 0, 3 do
+		k.rod("Coin", "Y", 0.12, 0.55, { -3.9, 4.62 + i * 0.13, 1.6 }, C.Gold)
+	end
+	-- Right counter: goods with price tags.
+	for i, g in { { 4, C.Red }, { 5.3, C.Cyan }, { 6.6, C.Purple } } do
+		k.box("Goods", { 0.8, 0.5 + i * 0.2, 0.8 }, { g[1], 3.7 + i * 0.1, 1.7 }, g[2], Enum.Material.Metal, Vector3.new(0, i * 20, 0))
+		local tag = k.box("PriceTag", { 0.7, 0.4, 0.06 }, { g[1], 2.9, 0.75 }, C.White)
+		k.text(tag, tostring(i * 25), C.Steel900)
+	end
+	-- Crates, a barrel, sacks and hanging lanterns.
+	crate(k, -6.6, 1, 4.2, 1.8, 8)
+	crate(k, -4.6, 1, 4.4, 1.5, -10)
+	crate(k, -6.4, 2.8, 4.3, 1.3, 20)
+	k.rod("Barrel", "Y", 2.4, 1.8, { 6.6, 2.2, 4.3 }, C.Bark, Enum.Material.Wood, true)
+	for _, y in { 1.6, 2.9 } do
+		k.rod("Hoop", "Y", 0.2, 1.88, { 6.6, y, 4.3 }, C.Steel500)
+	end
+	k.ball("Sack", 1.7, { 4.4, 1.75, 4.3 }, Color3.fromRGB(190, 164, 118), Enum.Material.Fabric)
+	k.ball("SackTie", 0.6, { 4.4, 2.75, 4.3 }, Color3.fromRGB(190, 164, 118), Enum.Material.Fabric)
+	local board = k.box("Chalkboard", { 4, 2.4, 0.2 }, { 0, 6, 5.38 }, Color3.fromRGB(34, 48, 42))
+	k.text(board, "BUY LOW\nSELL HIGH\nSHAKE HANDS", C.White)
+	for _, x in { -2.7, 2.7 } do
+		k.glow({ 0.6, 0.8, 0.6 }, { x, 5.6, 0.2 }, C.Warm)
+		k.box("LanternCap", { 0.8, 0.2, 0.8 }, { x, 6.1, 0.2 }, C.Steel900, Enum.Material.Metal)
+	end
+	-- Roof: a giant coin between two swap arrows.
+	k.rod("BigCoin", "Z", 0.8, 5, { 0, 16.1, 4.3 }, C.Gold)
+	k.rod("BigCoinRim", "Z", 0.86, 4, { 0, 16.1, 4.3 }, C.Bronze)
+	k.rod("BigCoinFace", "Z", 0.9, 3.5, { 0, 16.1, 4.3 }, C.Gold)
+	k.box("CoinMark", { 0.7, 2.2, 0.96 }, { 0, 16.1, 4.3 }, C.Bronze, Enum.Material.Metal)
+	for _, side in { -1, 1 } do
+		k.box("Arrow", { 2.6, 0.7, 0.5 }, { side * 4.7, 16.1 + side * 0.9, 4.3 }, st.Accent, Enum.Material.Metal)
+		k.wedge("ArrowTip", { 0.5, 1, 1.2 }, { side * 6.5, 16.6 + side * 0.9, 4.3 }, st.Accent, Enum.Material.Metal, Vector3.new(0, -90 * side, 0))
+		k.wedge("ArrowTip", { 0.5, 1, 1.2 }, { side * 6.5, 15.6 + side * 0.9, 4.3 }, st.Accent, Enum.Material.Metal, Vector3.new(0, -90 * side, 180))
+	end
+end
+
+function DRESS.InspectionBay(k, m, cf, st)
+	-- Curtains, a star robot on a turntable under lights.
+	for i = -7, 7 do
+		if math.abs(i) > 2 then
+			k.rod("Curtain", "Y", 6.2, 1, { i, 4.2, 5 }, if i % 2 == 0 then Color3.fromRGB(150, 24, 60) else Color3.fromRGB(116, 16, 46), Enum.Material.Fabric)
+		end
+	end
+	k.rod("CurtainRail", "X", 15, 0.25, { 0, 7.4, 5 }, C.Gold)
+	k.rod("Turntable", "Y", 0.6, 4.6, { -5, 1.3, 1.6 }, C.Steel900, nil, true)
+	k.rod("TurntableRim", "Y", 0.16, 4.7, { -5, 1.45, 1.6 }, st.Accent, Enum.Material.Neon)
+	robot(m, cf * CFrame.new(-5, 1.6, 1.6) * CFrame.Angles(0, math.rad(-20), 0), st.Accent, 0.62)
+	local beam = k.rod("LightBeam", "Y", 6, 3.6, { -5, 4.6, 1.6 }, C.Warm, Enum.Material.Neon)
+	beam.Transparency = 0.93
+	-- A film camera on its tripod.
+	for i = 0, 2 do
+		local a = i * 120 + 30
+		local x, z = math.cos(math.rad(a)) * 0.8, math.sin(math.rad(a)) * 0.8
+		k.box("TripodLeg", { 0.14, 3, 0.14 }, { 5.2 + x * 0.6, 2.4, -2.2 + z * 0.6 }, C.Steel900, Enum.Material.Metal, Vector3.new(-math.sin(math.rad(a)) * 16, 0, math.cos(math.rad(a)) * 16))
+	end
+	k.box("Camera", { 1, 1.1, 1.8 }, { 5.2, 4.4, -2.2 }, C.Rubber, nil, Vector3.new(0, 70, 0))
+	k.rod("Lens", "X", 0.8, 0.7, { 4, 4.4, -1.8 }, C.Steel500)
+	for _, x in { 4.7, 5.9 } do
+		k.rod("Reel", "Z", 0.25, 1.2, { x, 5.5, -2.2 }, C.Steel900)
+	end
+	-- Director's chair and clapperboard.
+	k.box("ChairSeat", { 1.7, 0.2, 1.5 }, { 5.6, 2.6, 2.4 }, C.Red, Enum.Material.Fabric)
+	local back = k.box("ChairBack", { 1.7, 0.9, 0.14 }, { 5.6, 4, 3.1 }, C.Red, Enum.Material.Fabric)
+	k.text(back, "STAR", C.White)
+	for _, x in { 4.8, 6.4 } do
+		k.box("ChairLeg", { 0.15, 1.7, 1.4 }, { x, 1.8, 2.4 }, C.Bark, Enum.Material.Wood)
+		k.box("ChairPost", { 0.15, 1.9, 0.15 }, { x, 3.5, 3.1 }, C.Bark, Enum.Material.Wood)
+	end
+	local clap = k.box("Clapperboard", { 1.6, 1.1, 0.12 }, { 3.7, 1.9, 0.2 }, C.Rubber, nil, Vector3.new(-15, 20, 0))
+	k.text(clap, "TAKE 1", C.White)
+	k.box("ClapperTop", { 1.6, 0.25, 0.14 }, { 3.7, 2.7, 0.3 }, C.White, nil, Vector3.new(-15, 20, 14))
+	-- Studio lights and a red carpet with stars.
+	for _, x in { -7.3, -2.9 } do
+		k.rod("LightStand", "Y", 5.4, 0.16, { x, 3.7, -1.8 }, C.Steel500)
+		k.box("Softbox", { 1.5, 1.1, 0.7 }, { x, 6.5, -1.7 }, C.Rubber, nil, Vector3.new(20, if x < -5 then -145 else 145, 0))
+	end
+	k.box("RedCarpet", { 4.4, 0.06, 5 }, { 0, 1.03, -3.2 }, Color3.fromRGB(170, 20, 40), Enum.Material.Fabric)
+	-- Roof: a giant star between searchlights.
+	for i = 0, 4 do
+		local a = i * 72
+		local r = math.rad(a)
+		k.box("Star", { 1.5, 2.6, 0.7 }, { -math.sin(r) * 1.3, 16.4 + math.cos(r) * 1.3, 4.3 }, C.Gold, Enum.Material.Metal, Vector3.new(0, 0, a))
+		k.box("StarTip", { 0.95, 0.95, 0.66 }, { -math.sin(r) * 2.6, 16.4 + math.cos(r) * 2.6, 4.3 }, C.Gold, Enum.Material.Metal, Vector3.new(0, 0, a + 45))
+	end
+	for _, side in { -1, 1 } do
+		k.box("Searchlight", { 1.5, 1.5, 1.5 }, { side * 5.8, 14.3, 4.2 }, C.Steel900, Enum.Material.Metal, Vector3.new(0, 0, -side * 20))
+		local shaft = k.box("Searchbeam", { 0.9, 7, 0.9 }, { side * 7.1, 18, 4.2 }, C.Warm, Enum.Material.Neon, Vector3.new(0, 0, -side * 20))
+		shaft.Transparency = 0.86
+	end
+end
+
+function DRESS.AssemblyStation(k, m, cf, st)
+	-- A robot on the stand with a gantry crane bringing its next arm.
+	k.rod("BuildStand", "Y", 0.5, 4.2, { -5, 1.25, 2 }, C.Steel900, nil, true)
+	k.box("Hazard", { 4.6, 0.04, 0.4 }, { -5, 1.03, -0.5 }, C.Gold)
+	robot(m, cf * CFrame.new(-5, 1.5, 2), st.Accent, 0.64)
+	for _, x in { -7.4, -2.8 } do
+		k.box("GantryLeg", { 0.4, 6.3, 0.4 }, { x, 4.15, 0.4 }, C.Gold, Enum.Material.Metal, nil, true)
+	end
+	k.box("GantryBeam", { 5, 0.5, 0.6 }, { -5.1, 7.45, 0.4 }, C.Gold, Enum.Material.Metal)
+	k.box("Trolley", { 1, 0.5, 0.9 }, { -3.7, 7, 0.4 }, C.Steel900, Enum.Material.Metal)
+	k.rod("CraneCable", "Y", 0.7, 0.1, { -3.7, 6.5, 0.4 }, C.Steel500)
+	k.box("HangingArm", { 0.6, 1.6, 0.6 }, { -3.7, 5.4, 0.4 }, st.Accent, Enum.Material.Metal)
+	k.box("HangingFist", { 0.8, 0.7, 0.8 }, { -3.7, 4.3, 0.4 }, C.Steel900, Enum.Material.Metal)
+	-- An orange welding arm.
+	k.rod("ArmBase", "Y", 1, 1.6, { 4.4, 1.5, 3.2 }, C.Steel900, nil, true)
+	k.box("ArmLower", { 0.8, 3, 0.8 }, { 4.6, 3.3, 3.2 }, C.Orange, Enum.Material.Metal, Vector3.new(0, 0, -14))
+	k.rod("ArmElbow", "Z", 1.1, 1.1, { 5, 4.8, 3.2 }, C.Steel900)
+	k.box("ArmUpper", { 0.6, 2.6, 0.6 }, { 5.9, 5.3, 2.7 }, C.Orange, Enum.Material.Metal, Vector3.new(-25, 0, -72))
+	k.rod("ArmTool", "Y", 1, 0.3, { 7, 5, 2.2 }, C.Steel500)
+	k.glow({ 0.4, 0.4, 0.4 }, { 7, 4.4, 2.2 }, C.Cyan)
+	-- The belt with parts on their way.
+	k.box("Conveyor", { 3.8, 1.4, 6 }, { 5.8, 1.7, -1.4 }, C.Steel700, Enum.Material.Metal, nil, true)
+	k.box("Belt", { 3, 0.12, 6.1 }, { 5.8, 2.44, -1.4 }, C.Rubber, Enum.Material.DiamondPlate)
+	k.box("PartHead", { 1.1, 0.9, 0.9 }, { 5.6, 2.95, -3.4 }, C.Steel500, Enum.Material.Metal, Vector3.new(0, 25, 0))
+	k.glow({ 0.8, 0.2, 0.06 }, { 5.38, 3, -3.86 }, C.Cyan, Vector3.new(0, 25, 0))
+	k.box("PartChest", { 1.6, 1.2, 1 }, { 5.9, 3.1, -1.4 }, st.Accent, Enum.Material.Metal, Vector3.new(0, -10, 0))
+	k.box("PartLeg", { 0.7, 0.7, 1.7 }, { 5.6, 2.85, 0.7 }, C.Steel500, Enum.Material.Metal, Vector3.new(0, 15, 0))
+	-- Blueprints.
+	for i, x in { -2, 1.6 } do
+		local print = k.box("Blueprint", { 2.9, 2, 0.1 }, { x, 6.2, 5.42 }, Color3.fromRGB(30, 84, 170), Enum.Material.Fabric)
+		k.text(print, if i == 1 then "MODEL A\n🤖" else "ARM x2\n🦾", C.White)
+	end
+	-- Roof: a giant robot head.
+	k.box("BigHead", { 4.6, 3.6, 3 }, { 0, 15.4, 4.2 }, Color3.fromRGB(196, 202, 212), Enum.Material.Metal)
+	k.box("BigVisor", { 3.8, 1.3, 0.3 }, { 0, 15.8, 2.66 }, C.Steel900, Enum.Material.Glass)
+	for _, side in { -1, 1 } do
+		k.glow({ 0.9, 0.5, 0.2 }, { side * 0.95, 15.8, 2.5 }, st.Accent)
+		k.rod("BigEar", "X", 0.7, 1.7, { side * 2.6, 15.6, 4.2 }, st.Accent)
+	end
+	for i = -2, 2 do
+		k.box("BigGrille", { 0.3, 0.7, 0.2 }, { i * 0.55, 14.4, 2.66 }, C.Steel900, Enum.Material.Metal)
+	end
+	k.rod("Antenna", "Y", 1.8, 0.2, { 1.4, 18, 4.2 }, C.Steel500)
+	k.glow({ 0.6, 0.6, 0.6 }, { 1.4, 19, 4.2 }, C.Red).Shape = Enum.PartType.Ball
+end
+
+function DRESS.ComponentStorage(k, _m, _cf, st)
+	-- Pallet racks, two bays, three levels.
+	local blue, beam = Color3.fromRGB(40, 78, 140), C.Orange
+	local wares = { Color3.fromRGB(176, 132, 84), C.Steel500, Color3.fromRGB(150, 108, 66), st.Accent, Color3.fromRGB(120, 126, 134) }
+	for _, side in { -1, 1 } do
+		local x0 = side * 5.2
+		for _, x in { x0 - 2.2, x0 + 2.2 } do
+			for _, z in { 3, 5 } do
+				k.box("RackPost", { 0.25, 6.2, 0.25 }, { x, 4.1, z }, blue, Enum.Material.Metal)
+			end
+		end
+		for level = 0, 2 do
+			local y = 1.4 + level * 2.05
+			k.box("Shelf", { 4.6, 0.2, 2.2 }, { x0, y, 4 }, beam, Enum.Material.Metal, nil, level == 0)
+			for i = 0, 2 do
+				if (i + level + side) % 4 ~= 0 then
+					local h = 1 + ((i * 7 + level * 3) % 4) * 0.16
+					k.box("Box", { 1.25, h, 1.5 }, { x0 - 1.45 + i * 1.45, y + 0.1 + h / 2, 4 }, wares[(i + level * 2 + (if side > 0 then 1 else 3)) % #wares + 1], if (i + level) % 2 == 0 then Enum.Material.Cardboard else Enum.Material.Metal, Vector3.new(0, (i * 5 + level * 4) % 9 - 4, 0))
+				end
+			end
+		end
+	end
+	-- The forklift, a crate on its forks.
+	local yellow = Color3.fromRGB(236, 180, 30)
+	k.box("ForkliftBody", { 2.2, 1.5, 2.6 }, { 5.4, 2.4, -1.2 }, yellow, Enum.Material.Metal, nil, true)
+	k.box("ForkliftBack", { 2.2, 1, 0.8 }, { 5.4, 3.4, -0.3 }, C.Steel900, Enum.Material.Metal)
+	k.box("ForkliftSeat", { 1.2, 0.9, 0.9 }, { 5.4, 3.5, -1.2 }, C.Rubber, Enum.Material.Leather)
+	for _, x in { 4.45, 6.35 } do
+		k.box("RollBar", { 0.16, 2.6, 0.16 }, { x, 4.8, -0.2 }, C.Steel900, Enum.Material.Metal)
+		k.box("RollBar", { 0.16, 2.6, 0.16 }, { x, 4.8, -2.2 }, C.Steel900, Enum.Material.Metal)
+		k.box("Mast", { 0.25, 4.6, 0.3 }, { x + (5.4 - x) * 0.3, 3.7, -2.75 }, C.Steel500, Enum.Material.Metal)
+		k.box("Fork", { 0.3, 0.14, 2 }, { x + (5.4 - x) * 0.4, 1.7, -3.8 }, C.Steel500, Enum.Material.Metal)
+		for _, z in { -0.4, -2.2 } do
+			k.rod("Wheel", "X", 0.5, 1.2, { x + (if x < 5.4 then -0.2 else 0.2), 1.7, z }, C.Rubber)
+		end
+	end
+	k.box("ForkliftRoof", { 2.3, 0.16, 2.4 }, { 5.4, 6.1, -1.2 }, C.Steel900, Enum.Material.Metal)
+	crate(k, 5.4, 1.8, -3.9, 1.6)
+	-- A pallet of oil drums and boxes to be sorted.
+	k.box("Pallet", { 3.2, 0.35, 3 }, { -5.4, 1.2, -1.2 }, C.Bark, Enum.Material.WoodPlanks, nil, true)
+	for i, d in { { -6.2, -1.9, C.Red }, { -4.7, -1.9, st.Accent }, { -6.2, -0.5, C.Steel500 } } do
+		k.rod("Drum", "Y", 1.9, 1.3, { d[1], 2.35, d[2] }, d[3], nil, true)
+		k.rod("DrumRim", "Y", 0.12, 1.38, { d[1], 2.9, d[2] }, C.Steel900)
+		local _ = i
+	end
+	k.box("Box", { 1.2, 1, 1.1 }, { -4.6, 1.9, -0.5 }, wares[1], Enum.Material.Cardboard, Vector3.new(0, 12, 0))
+	-- The roller door and the yellow lines.
+	for i = 0, 7 do
+		k.box("Shutter", { 5, 0.7, 0.12 }, { 0, 1.5 + i * 0.74, 5.4 }, if i % 2 == 0 then C.Steel500 else C.Steel700, Enum.Material.Metal)
+	end
+	for _, x in { -2.9, 2.9 } do
+		k.box("Line", { 0.25, 0.04, 9.5 }, { x, 1.03, -1 }, C.Gold)
+	end
+	-- Roof: stacked shipping containers.
+	for _, c in { { -3.4, 14.6, C.WeldRed, "PARTS" }, { 3.6, 14.6, Color3.fromRGB(40, 90, 150), "BOLTS" }, { 0.4, 17.1, Color3.fromRGB(60, 130, 80), "KEEP DRY" } } do
+		local box = k.box("Container", { 6.4, 2.5, 2.8 }, { c[1], c[2], 4.2 }, c[3], Enum.Material.CorrodedMetal)
+		k.text(box, c[4], C.White)
+		for _, x in { -3.1, 3.1 } do
+			k.box("ContainerEdge", { 0.25, 2.52, 2.9 }, { c[1] + x, c[2], 4.2 }, dim(c[3], 0.65), Enum.Material.Metal)
+		end
+	end
+end
+
+function DRESS.CraftStation(k, m, cf, st)
+	-- Two capsule machines full of parts; each opens the Craft screen.
+	for i, x in { -5.4, 5.4 } do
+		local body = part(m, { Name = "Capsule" .. i, Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 3.2, 3.2), CFrame = cf * CFrame.new(x, 2.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = if i == 1 then C.WeldRed else st.Accent })
+		k.rod("Collar", "Y", 0.4, 3.5, { x, 4.1, 0 }, C.Gold)
+		local glass = part(m, { Name = "Glass", Shape = Enum.PartType.Ball, Size = Vector3.one * 3.6, CFrame = cf * CFrame.new(x, 5.6, 0), Material = Enum.Material.Glass, Color = C.White, Transparency = 0.72, CanCollide = false, CastShadow = false })
+		glass.Reflectance = 0.05
+		for n = 0, 8 do
+			local a = n * 2.4
+			local r = if n < 5 then 0.95 else 0.5
+			k.ball("Prize", 0.85, { x + math.cos(a) * r, 4.75 + (if n < 5 then 0 else 0.7) + (n % 2) * 0.12, math.sin(a) * r }, ({ C.Red, C.Gold, C.Green, C.Blue, C.Purple })[n % 5 + 1])
+		end
+		k.rod("Cap", "Y", 0.5, 1.6, { x, 7.4, 0 }, C.Gold)
+		k.rod("Crank", "Z", 0.4, 1, { x, 3, -1.65 }, C.Gold)
+		k.box("CrankBar", { 1.2, 0.25, 0.2 }, { x, 3, -1.9 }, C.Steel500, Enum.Material.Metal, Vector3.new(0, 0, 30))
+		k.box("Chute", { 1.2, 0.9, 0.5 }, { x, 1.6, -1.55 }, C.Steel900, Enum.Material.Metal)
+		prompt(body, "Craft", "Craft Machine", "Craft")
+	end
+	-- The furnace, its pipes, and an anvil with a hammer on it.
+	k.box("Furnace", { 4, 4.4, 2.2 }, { -5, 3.2, 4.3 }, Color3.fromRGB(70, 62, 60), Enum.Material.Cobblestone, nil, true)
+	k.glow({ 2, 1.7, 0.15 }, { -5, 2.6, 3.18 }, C.Orange, nil, 0.95)
+	for i = -1, 1 do
+		k.box("Grate", { 0.16, 1.8, 0.16 }, { -5 + i * 0.6, 2.6, 3.06 }, C.Steel900, Enum.Material.Metal)
+	end
+	k.box("FurnaceLip", { 2.6, 0.3, 0.6 }, { -5, 3.6, 3 }, C.Steel900, Enum.Material.Metal)
+	k.rod("Flue", "Y", 2, 1.1, { -5, 6.4, 4.4 }, C.Copper)
+	k.box("Stump", { 1.5, 1.1, 1.3 }, { 4.2, 1.55, 3.6 }, C.Bark, Enum.Material.Wood)
+	k.box("Anvil", { 1.1, 0.6, 0.7 }, { 4.2, 2.4, 3.6 }, C.Steel900, Enum.Material.Metal)
+	k.box("AnvilTop", { 2.1, 0.5, 0.9 }, { 4.2, 2.95, 3.6 }, C.Steel900, Enum.Material.Metal)
+	k.glow({ 0.9, 0.14, 0.3 }, { 3.9, 3.27, 3.6 }, C.Orange, nil, 0.95)
+	k.box("HammerShaft", { 1.3, 0.16, 0.16 }, { 5, 3.35, 3.5 }, C.Bark, Enum.Material.Wood, Vector3.new(0, 25, 0))
+	k.box("HammerHead", { 0.5, 0.5, 0.9 }, { 4.5, 3.4, 3.3 }, C.Steel500, Enum.Material.Metal, Vector3.new(0, 25, 0))
+	-- A star-shaped costume rail: the cosmetics crates.
+	k.rod("Mirror", "Z", 0.2, 2.6, { 6.6, 5.4, 5.3 }, C.Gold)
+	local mirror = k.rod("MirrorGlass", "Z", 0.24, 2.2, { 6.6, 5.4, 5.28 }, Color3.fromRGB(190, 220, 240), Enum.Material.Glass)
+	mirror.Reflectance = 0.4
+	local ad = k.box("Poster", { 2.4, 2.4, 0.1 }, { 2.4, 6, 5.42 }, C.Purple, Enum.Material.Fabric)
+	k.text(ad, "NEW!\n🕺 DANCES", C.White)
+	local ad2 = k.box("Poster", { 2.4, 2.4, 0.1 }, { -1.4, 6, 5.42 }, Color3.fromRGB(40, 44, 58), Enum.Material.Fabric)
+	k.text(ad2, "WHAT WILL\nYOU GET?", C.Gold)
+	-- Roof: two smoking chimneys and a gear.
+	for i, x in { -4.8, -2.4 } do
+		local h = 5 - i
+		k.rod("Chimney", "Y", h, 1.7, { x, 13.3 + h / 2, 4.4 }, Color3.fromRGB(128, 62, 48), Enum.Material.Brick)
+		local top = k.rod("ChimneyTop", "Y", 0.5, 2.1, { x, 13.5 + h, 4.4 }, C.Steel900)
+		local smoke = Instance.new("ParticleEmitter")
+		smoke.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		smoke.Color = ColorSequence.new(Color3.fromRGB(150, 150, 158))
+		smoke.Rate = 3
+		smoke.Lifetime = NumberRange.new(3, 4.5)
+		smoke.Speed = NumberRange.new(2, 3)
+		smoke.EmissionDirection = Enum.NormalId.Right
+		smoke.Size = NumberSequence.new(1, 3.4)
+		smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 1) })
+		smoke.Parent = top
+	end
+	gear(k, 3.4, 15.9, 4.4, 3.8, st.Accent)
+end
+
 local function buildStation(world: Instance, st: Station)
 	local m = model(world, st.Name)
 	local pos = hubPoint(st.Angle, STATION_RADIUS)
 	-- Face the centre.
 	local cf = CFrame.lookAt(pos, Vector3.new(0, 0, 0))
-	part(m, { Name = "Platform", Size = Vector3.new(16, 1, 12), CFrame = cf * CFrame.new(0, 0.5, 0), Color = C.Steel700, Material = Enum.Material.DiamondPlate })
+	local look = STATION_LOOKS[st.Name] or { Floor = { C.Steel700, Enum.Material.DiamondPlate }, Wall = { C.Steel800, Enum.Material.Metal } }
+	part(m, { Name = "Platform", Size = Vector3.new(16, 1, 12), CFrame = cf * CFrame.new(0, 0.5, 0), Color = look.Floor[1], Material = look.Floor[2] })
 	neon(m, Vector3.new(15.6, 0.15, 0.35), cf * CFrame.new(0, 1.05, -5.85), st.Accent) -- lit front edge
-	part(m, { Name = "BackWall", Size = Vector3.new(16, 12, 1), CFrame = cf * CFrame.new(0, 6.5, 6), Color = C.Steel800 })
+	part(m, { Name = "BackWall", Size = Vector3.new(16, 12, 1), CFrame = cf * CFrame.new(0, 6.5, 6), Color = look.Wall[1], Material = look.Wall[2] })
 	part(m, { Name = "Roof", Size = Vector3.new(17, 0.8, 5), CFrame = cf * CFrame.new(0, 12.9, 4.2), Color = C.Steel900 })
 	neon(m, Vector3.new(17, 0.3, 0.3), cf * CFrame.new(0, 12.5, 1.75), st.Accent)
 	for _, side in { -1, 1 } do
@@ -526,42 +1118,9 @@ local function buildStation(world: Instance, st: Station)
 	light(console, "PointLight", st.Accent, 12, 0.5)
 	prompt(console, st.Action, st.Title, st.Screen)
 
-	-- Station-specific dressing.
-	if st.Name == "AssemblyStation" or st.Name == "InspectionBay" then
-		robot(m, cf * CFrame.new(-4.5, 1, 3) * CFrame.Angles(0, math.rad(180), 0), st.Accent, 0.6)
-	elseif st.Name == "FightClub" then
-		robot(m, cf * CFrame.new(-4.2, 1, 2.6) * CFrame.Angles(0, math.rad(130), 0), st.Accent, 0.6)
-		part(m, { Name = "BagStand", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 2.6, 2.6), CFrame = cf * CFrame.new(4.6, 1.3, 2.6) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel900 })
-		part(m, { Name = "PunchBag", Shape = Enum.PartType.Cylinder, Size = Vector3.new(4.5, 2.2, 2.2), CFrame = cf * CFrame.new(4.6, 3.85, 2.6) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Red, Material = Enum.Material.Fabric })
-	elseif st.Name == "UpgradeStation" then
-		part(m, { Name = "Workbench", Size = Vector3.new(4.5, 0.5, 2.4), CFrame = cf * CFrame.new(-5, 3.2, 3.4), Color = C.Steel500 })
-		part(m, { Name = "BenchLegs", Size = Vector3.new(4.1, 2.2, 2), CFrame = cf * CFrame.new(-5, 1.95, 3.4), Color = C.Steel900 })
-		neon(m, Vector3.new(1.2, 0.8, 1.2), cf * CFrame.new(-5, 3.85, 3.4), st.Accent)
-	elseif st.Name == "TradingPlaza" then
-		for i, x in { -4.8, 4.8 } do
-			part(m, { Name = "Plinth" .. i, Size = Vector3.new(2.4, 3, 2.4), CFrame = cf * CFrame.new(x, 2.5, 3.6), Color = C.Steel900 })
-			neon(m, Vector3.new(1.2, 1.2, 1.2), cf * CFrame.new(x, 4.8, 3.6) * CFrame.Angles(math.rad(45), math.rad(45), 0), st.Accent)
-		end
-	elseif st.Name == "EventBoard" then
-		part(m, { Name = "Mast", Size = Vector3.new(0.4, 8, 0.4), CFrame = cf * CFrame.new(5.6, 17.3, 4.2), Color = C.Steel500 })
-		neon(m, Vector3.new(0.8, 0.8, 0.8), cf * CFrame.new(5.6, 21.5, 4.2), C.Red, false).Shape = Enum.PartType.Ball
-	elseif st.Name == "CraftStation" then
-		for i, x in { -5, 5 } do
-			local body = part(m, { Name = "Capsule" .. i, Shape = Enum.PartType.Cylinder, Size = Vector3.new(6, 3.4, 3.4), CFrame = cf * CFrame.new(x, 4, 2.5) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel700 })
-			local glass = part(m, { Name = "Glass", Shape = Enum.PartType.Ball, Size = Vector3.new(3.2, 3.2, 3.2), CFrame = cf * CFrame.new(x, 8, 2.5), Material = Enum.Material.Glass, Color = st.Accent, Transparency = 0.45, CanCollide = false })
-			CollectionService:AddTag(glass, "WeatherAccent")
-			prompt(body, "Craft", "Craft Machine", "Craft")
-		end
-	elseif st.Name == "ComponentStorage" then
-		for row = 0, 2 do
-			for col = -2, 2 do
-				part(m, { Name = "Crate", Size = Vector3.new(2.2, 2, 2), CFrame = cf * CFrame.new(col * 2.6, 1.0 + 2.1 * row + 1, 4.5), Color = if (row + col) % 2 == 0 then C.Steel700 else C.Steel500 })
-			end
-		end
-	elseif st.Name == "CollectionHall" then
-		for i, x in { -5, 0, 5 } do
-			part(m, { Name = "Case" .. i, Size = Vector3.new(3, 4, 3), CFrame = cf * CFrame.new(x, 3, 3.5), Material = Enum.Material.Glass, Transparency = 0.6, Color = C.Gold, CanCollide = false })
-		end
+	local dress = DRESS[st.Name]
+	if dress then
+		dress(dresser(m, cf), m, cf, st)
 	end
 	m.WorldPivot = cf
 end

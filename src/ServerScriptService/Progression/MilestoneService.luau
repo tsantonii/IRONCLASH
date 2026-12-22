@@ -34,7 +34,7 @@ export type Deps = {
 	core: any,
 	milestones: { any }, -- Config.Milestones
 	ownsPass: (player: any, key: string) -> boolean,
-	setTitle: (player: any, text: string?) -> (),
+	setTitle: (player: any, text: string?, rarity: string?) -> (),
 	notify: (player: any, payload: any) -> (),
 }
 
@@ -164,7 +164,8 @@ function Class.RefreshTitle(self: any, player: any)
 		return
 	end
 	local id = p.Title
-	self._deps.setTitle(player, if id and self:_owns(player, p, id) then Titles[id].DisplayName else nil)
+	local def = if id and self:_owns(player, p, id) then Titles[id] else nil
+	self._deps.setTitle(player, def and def.DisplayName, def and def.Rarity)
 end
 
 function Class.GetState(self: any, player: any): any?
@@ -199,7 +200,7 @@ function Class.GetState(self: any, player: any): any?
 	end
 	local unlocks = {}
 	for id, def in Titles do
-		unlocks[id] = { Kind = def.Kind, DisplayName = def.DisplayName, Owned = self:_owns(player, p, id), Pass = def.Pass }
+		unlocks[id] = { Kind = def.Kind, DisplayName = def.DisplayName, Owned = self:_owns(player, p, id), Pass = def.Pass, Rarity = def.Rarity }
 	end
 	return {
 		Milestones = milestones,
