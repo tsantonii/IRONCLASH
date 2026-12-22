@@ -4,8 +4,6 @@
 	Owner: Person 4 (Economy and Progression)
 
 	Boards and weekly prizes. Scores are written by the server only (Progression.LeaderboardService).
-	The GLOBAL competitive board (PvP rating and divisions) is Person 2's Combat.Leaderboard; it is served here
-	under the id "Global" and never stored twice.
 
 	  Period   "Week"     points that start again every Monday 00:00 UTC (lifetime stats are kept elsewhere)
 	           "Season"   points for the running season only

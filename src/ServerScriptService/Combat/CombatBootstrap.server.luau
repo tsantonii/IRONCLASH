@@ -33,7 +33,6 @@ local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
 local RobotService = require(Combat.RobotService)
 local BattleService = require(Combat.BattleService)
 local SavedRobots = require(Combat.SavedRobots)
-local Leaderboard = require(Combat.Leaderboard)
 local CombatRemotes = require(Combat.CombatRemotes)
 local StyleService = require(Combat.StyleService)
 
@@ -67,7 +66,6 @@ local worldModule = ServerScriptService:FindFirstChild("Services") and ServerScr
 local WorldEventService = if worldModule then require(worldModule) :: any else nil
 
 local robots = RobotService.new({ PlayerData = PlayerDataService, Loadouts = LoadoutService })
-local leaderboard = Leaderboard.new()
 local battles = BattleService.new({
 	Robots = robots,
 	Send = send,
@@ -98,10 +96,6 @@ local battles = BattleService.new({
 	end,
 	-- Copies of players' robots, shared by every server: fought when nobody else is queued.
 	SavedRobots = SavedRobots.new(),
-	-- Ranked ratings go to the cross-server leaderboard.
-	OnRatingChanged = function(player, rating)
-		leaderboard:Submit(player.UserId, rating, player.DisplayName)
-	end,
 	OnBattleFinished = nil, -- Person 4: set with CombatServices.Battles:SetOnFinished(fn)
 })
 
@@ -114,11 +108,10 @@ local shared = require(Combat.CombatServices) :: any
 shared.Styles = styles
 shared.Robots = robots
 shared.Battles = battles
-shared.Leaderboard = leaderboard
 
 CombatRemotes.BindAll(function(name, handler)
 	RemoteGuard.Bind(name, handler)
-end, { Robots = robots, Battles = battles, Players = Players, Send = send, Leaderboard = leaderboard, Styles = styles })
+end, { Robots = robots, Battles = battles, Players = Players, Send = send, Styles = styles })
 
 -- Deleting a robot preset moves the presets above it down; robot names and styles follow them.
 if type(LoadoutService.OnLoadoutDeleted) == "function" then
@@ -129,11 +122,6 @@ end
 
 PlayerDataService.OnLoaded(function(player)
 	robots:RefilterNames(player)
-	-- Players who played ranked before the leaderboard existed appear once they join.
-	local area = robots:GetArea(player)
-	if area and area.Pvp.Games > 0 then
-		leaderboard:Submit(player.UserId, area.Pvp.Rating, player.DisplayName)
-	end
 end)
 
 -- Runs before Core's final save, so a player who quits mid-fight still has the forfeit saved.
@@ -157,19 +145,4 @@ task.spawn(function()
 			warn("[Combat] update failed: " .. tostring(err))
 		end
 	end
-end)
-
--- The leaderboard writes ratings and reads the top list once a minute (DataStore calls stay well under
--- the limits). New boards (parts tagged "RankedLeaderboard") are filled as soon as they appear.
-task.spawn(function()
-	while true do
-		local ok, err = pcall(leaderboard.Refresh, leaderboard)
-		if not ok then
-			warn("[Combat] leaderboard refresh failed: " .. tostring(err))
-		end
-		task.wait(CombatConfig.Leaderboard.RefreshSeconds)
-	end
-end)
-CollectionService:GetInstanceAddedSignal(Leaderboard.Tag):Connect(function(part)
-	pcall(Leaderboard.RenderBoard, part, leaderboard:Get().Entries)
 end)

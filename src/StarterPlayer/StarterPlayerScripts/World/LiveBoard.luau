@@ -249,6 +249,10 @@ function LiveBoard:Step(dt: number)
 		if b.Forfeit then
 			self._stage:Stop(b.Winner)
 		end
+		local newest, _, from = BattleFeed.GetPacket(b.BattleId)
+		if newest and from and newest ~= self._stage.Packet then
+			self._stage:Patch(newest, from)
+		end
 		self._stage:Step(step)
 	else
 		if self._boxer == nil then

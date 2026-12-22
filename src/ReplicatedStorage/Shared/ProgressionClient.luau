@@ -13,8 +13,11 @@
 	  SetProduction(poolId?)
 	  GetSeason() / BuySeasonItem(id)
 	  GetMissions() / ClaimMission("Daily" | "Weekly" | "Event", id)
+	  GetAchievements() / ClaimAchievement(id)                the Achievement Book
+	  GetCosmetics() / EquipCosmetic(id) / SetEmoteSlot(slot, id?) / OpenCosmeticCrate(crateId)
+	  Emote(id) / StopEmote()              everybody sees the dance (player attribute "Emote")
 	  GetLeaderboard(boardId)              "Weekly", "Season", "Wins", "Championships", "Collection", "RareFinds", "WinStreak",
-	                                       "NetWorth", "Power", "Victories", "PlayTime", "Global". No UpdatedAt = not read yet, ask again
+	                                       "NetWorth", "Power", "Victories", "PlayTime". No UpdatedAt = not read yet, ask again
 	  GetPlayerStats(userId) / FindPlayer(username)      a public stats card, online or not (PlayerStatsService)
 	  GetTournaments() / JoinTournament() / LeaveTournament()
 	  GetStore() / BuyStoreItem("Pass" | "Product", key)      Robux prices: GetPrice(kind, id)
@@ -26,6 +29,7 @@
 	  OnNotice(fn(notice))        notice.Type = "Milestone" | "Quest" | "BattleReward" | "Produced" | "ProductionStopped" |
 	                              "WeeklyPrize" | "TournamentPrize" | "TournamentDropped" | "Purchase" | "PassesChanged" |
 	                              "TradeInvite" | "TradeClosed" | "Missions" ({ Ready } = rewards waiting) |
+	                              "Achievement" ({ Id, DisplayName, Difficulty }) | "Achievements" ({ Ready }) |
 	                              "MarketSold" ({ Part, Price, Got, Buyer }) | "MarketReturned" ({ Part })
 	                              A "BattleReward" from a boss can carry Drop (the part) or DropFull
 	  OnTournament(fn({ View, Event? }))
@@ -58,6 +62,30 @@ function ProgressionClient.GetOverview()
 end
 function ProgressionClient.EquipTitle(id: string?)
 	return invoke("Progression_EquipTitle", id)
+end
+function ProgressionClient.GetAchievements()
+	return invoke("Progression_GetAchievements")
+end
+function ProgressionClient.ClaimAchievement(id: string)
+	return invoke("Progression_ClaimAchievement", id)
+end
+function ProgressionClient.GetCosmetics()
+	return invoke("Progression_GetCosmetics")
+end
+function ProgressionClient.EquipCosmetic(id: string)
+	return invoke("Progression_EquipCosmetic", id)
+end
+function ProgressionClient.SetEmoteSlot(slot: number, id: string?)
+	return invoke("Progression_SetEmoteSlot", slot, id)
+end
+function ProgressionClient.OpenCosmeticCrate(crateId: string)
+	return invoke("Progression_OpenCosmeticCrate", crateId)
+end
+function ProgressionClient.Emote(id: string)
+	return invoke("Progression_Emote", id)
+end
+function ProgressionClient.StopEmote()
+	return invoke("Progression_StopEmote")
 end
 function ProgressionClient.GetUpgrades()
 	return invoke("Progression_GetUpgrades")

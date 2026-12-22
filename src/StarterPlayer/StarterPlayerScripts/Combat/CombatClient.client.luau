@@ -12,9 +12,13 @@ local CombatPresenter = require(Combat:WaitForChild("CombatPresenter")) :: any
 local MatchPlayback = require(Combat:WaitForChild("MatchPlayback")) :: any
 local CoreClient = require(ReplicatedStorage.Shared:WaitForChild("CoreClient")) :: any
 
+local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
+local ProgressionClient = require(ReplicatedStorage.Shared:WaitForChild("ProgressionClient")) :: any
+
 local player = Players.LocalPlayer
 local current: any = nil
 local pendingSummary: { [string]: any } = {}
+local rewards: { [string]: any } = {} -- BattleReward notices, for the result card
 local prompts: { [ScreenGui]: true } = {} -- open challenge invitations
 
 local function closePrompts()
@@ -57,7 +61,7 @@ local function play(packet: any)
 	local summary = pendingSummary[packet.BattleId]
 	if summary then
 		pendingSummary[packet.BattleId] = nil
-		presenter:ShowSummary(summary)
+		presenter:ShowSummary(summary, rewards[packet.BattleId])
 	end
 end
 
@@ -77,7 +81,7 @@ local function finished(summary: any)
 			current = nil
 		end
 	elseif current and current.Packet.BattleId == summary.BattleId then
-		current:ShowSummary(summary)
+		current:ShowSummary(summary, rewards[summary.BattleId])
 	else
 		pendingSummary[summary.BattleId] = summary
 	end
@@ -95,23 +99,37 @@ local function challengePrompt(challenge: any)
 	local card = Instance.new("Frame")
 	card.AnchorPoint = Vector2.new(0.5, 0)
 	card.Position = UDim2.new(0.5, 0, 0, 120)
-	card.Size = UDim2.fromOffset(340, 104)
+	card.Size = UDim2.fromOffset(340, 134)
 	card.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
 	card.Parent = gui
 	Instance.new("UICorner").Parent = card
 	local text = Instance.new("TextLabel")
 	text.BackgroundTransparency = 1
 	text.Position = UDim2.fromOffset(12, 8)
-	text.Size = UDim2.new(1, -24, 0, 40)
+	text.Size = UDim2.new(1, -24, 0, 28)
 	text.Font = Enum.Font.GothamBold
 	text.TextColor3 = Color3.new(1, 1, 1)
 	text.TextScaled = true
 	local from = challenge.FromName or "Someone"
-	text.Text = string.format("%s challenges you%s!", from, if (challenge.BestOf or 1) > 1 then " (best of 3)" else "")
+	text.Text = string.format("%s challenges you!", from)
+	local rules = CombatConfig.ChallengeRules[challenge.Rule or "Classic"] or CombatConfig.ChallengeRules.Classic
+	local detail = text:Clone()
+	detail.Position = UDim2.fromOffset(12, 40)
+	detail.Size = UDim2.new(1, -24, 0, 18)
+	detail.TextColor3 = rules.Color
+	detail.Text = string.format("%s %s  ·  %s", rules.Icon, rules.DisplayName, if (challenge.BestOf or 1) > 1 then "best of " .. challenge.BestOf else "single fight")
+	detail.Parent = card
+	local what = detail:Clone()
+	what.Position = UDim2.fromOffset(12, 60)
+	what.Size = UDim2.new(1, -24, 0, 15)
+	what.Font = Enum.Font.GothamMedium
+	what.TextColor3 = Color3.fromRGB(190, 195, 210)
+	what.Text = rules.Description
+	what.Parent = card
 	text.Parent = card
 	local function button(label: string, x: number, color: Color3, accept: boolean)
 		local b = Instance.new("TextButton")
-		b.Position = UDim2.fromOffset(x, 54)
+		b.Position = UDim2.fromOffset(x, 84)
 		b.Size = UDim2.fromOffset(150, 40)
 		b.BackgroundColor3 = color
 		b.TextColor3 = Color3.new(1, 1, 1)
@@ -136,10 +154,25 @@ local function challengePrompt(challenge: any)
 	end)
 end
 
+-- What the fight paid (Person 4's notice). It may come before or after the summary.
+task.spawn(ProgressionClient.OnNotice, function(notice)
+	if notice.Type == "BattleReward" and type(notice.BattleId) == "string" then
+		rewards = { [notice.BattleId] = notice } -- only the last fight's matters
+		if current and current.Packet.BattleId == notice.BattleId then
+			current:ShowRewards(notice)
+		end
+	end
+end)
+
 -- Each waits (in its own thread) until the server has created that remote.
 task.spawn(CombatNet.On, "Combat_BattleStarted", play)
 task.spawn(CombatNet.On, "Combat_BattleFinished", finished)
 task.spawn(CombatNet.On, "Combat_ChallengeReceived", challengePrompt)
+task.spawn(CombatNet.On, "Combat_BattleUpdate", function(update)
+	if type(update) == "table" and current and current.Packet.BattleId == update.BattleId then
+		current:Update(update)
+	end
+end)
 task.spawn(CombatNet.On, "Combat_BattleSpeed", function(info)
 	if type(info) == "table" and current and current.Packet.BattleId == info.BattleId then
 		current:SetBattleSpeed(info)
@@ -154,7 +187,6 @@ BattleFeed.Start()
 -- Walking up to one of Person 3's rings (CombatConfig.Rings) while a fight is on there spectates it;
 -- walking away gives the normal camera back. Never while the player is in a fight of their own.
 local CollectionService = game:GetService("CollectionService")
-local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
 local R = CombatConfig.Rings
 local watching: string? = nil -- battle id this script started spectating
 

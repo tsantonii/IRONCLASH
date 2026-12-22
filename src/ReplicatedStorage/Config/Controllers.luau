@@ -7,7 +7,7 @@
 	The gamepad a player drives their robot with. Each is a one-time unlock from the parts shop's own section, one
 	is equipped at a time, and its buff raises every stat of the robot except its weight. Small steps on purpose:
 	the best one is only 10 points above the first, about what three part upgrades give, so parts, styles and
-	abilities still decide fights. Ranked fights pull robots together afterwards like any other power.
+	abilities still decide fights. Tournaments and Fair Fight challenges pull robots together afterwards like any other power.
 
 	  Controllers.List[id] = { Name, Rarity, Buff, Price (Credits), Weight (chance in the shop), Look }
 	    Look = { Body, Dark, Accent, Accent2 }     colours of its picture (UI/Components/ControllerIcon)

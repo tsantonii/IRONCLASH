@@ -18,6 +18,7 @@ local Ui = require(script.Parent.Parent.Lib.Ui)
 local Announcer = require(script.Parent.Parent.Announcer)
 local ProgressionClient = require(ReplicatedStorage.Shared.ProgressionClient)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
+local StoreConfig = require(ReplicatedStorage.Config.Store) :: any
 local Theme = Ui.Theme
 local P = Ui.P
 
@@ -30,7 +31,7 @@ Store.Changed = changed.Event
 
 local ICONS = {
 	DoubleLuck = "🍀", DoubleScrap = "⚙", VipWorkshop = "👑", AutoScavenge = "🧲", AutoOpen = "📦", FasterProduction = "⏩",
-	CoresSmall = "◆", CoresMedium = "◆◆", CoresLarge = "💎", LuckBoost = "🍀", ScrapBoost = "⚡",
+	CoresSmall = "◆", CoresMedium = "◆◆", CoresLarge = "💎", DanceFloorPack = "🕺", FinisherPack = "☄️", ShowstopperPack = "👑", LuckBoost = "🍀", ScrapBoost = "⚡",
 }
 
 local store: any = nil
@@ -97,10 +98,12 @@ local function render()
 	end
 	note.Text = "Purchases go through Roblox. Passes are yours forever; Cores and boosts are used up."
 	local order = 0
-	local function section(title: string, kind: string)
+	local function section(title: string, kind: string, looks: boolean)
 		local grid: Frame? = nil
 		for i, item in items do
-			if item.Kind == kind then
+			-- Packs that are only for show have their own place.
+			local pass = if kind == "Pass" then StoreConfig.Passes[item.Key] else nil
+			if item.Kind == kind and (pass ~= nil and pass.Cosmetics ~= nil) == looks then
 				if grid == nil then
 					order += 2
 					grid = sectionFrame(title, order)
@@ -109,8 +112,9 @@ local function render()
 			end
 		end
 	end
-	section("Game passes · yours forever", "Pass")
-	section("Cores and boosts", "Product")
+	section("Game passes · yours forever", "Pass", false)
+	section("Exclusive cosmetics · only for show, yours forever", "Pass", true)
+	section("Cores and boosts", "Product", false)
 end
 
 -- Live prices from Roblox, one request each, then the cards are redrawn.

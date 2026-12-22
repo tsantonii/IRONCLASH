@@ -158,7 +158,7 @@ local function draw()
 			local function fit()
 				local uiScale = screen:FindFirstChildOfClass("UIScale")
 				local scale = if uiScale then uiScale.Scale else 1
-				local room = (screen.AbsoluteSize.Y - column.AbsolutePosition.Y) / scale - 3 * 40 - 30
+				local room = (screen.AbsoluteSize.Y - column.AbsolutePosition.Y) / scale - 3 * 40 - 30 - (if Ui.isTouch() then 0 else 206) -- the Hud's three left bars sit below on desktop
 				box.Size = UDim2.fromOffset(WIDTH, math.clamp(layout.AbsoluteContentSize.Y / scale + 16, 60, math.max(120, room)))
 			end
 			layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)

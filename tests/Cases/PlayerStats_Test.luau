@@ -23,9 +23,6 @@ return function(t)
 			fighter = function(p)
 				return (kit.combat:Fighter(p))
 			end,
-			division = function()
-				return "Gold"
-			end,
 			getPlayer = function(id)
 				return kit.players[id]
 			end,
@@ -69,7 +66,7 @@ return function(t)
 		expect.equal(card.Pvp.Wins, 8); expect.equal(card.Pvp.Losses, 4)
 		expect.equal(card.Pve.Losses, 1) -- a draw is no loss
 		expect.equal(card.NetWorth, 1000 + 50 + 50)
-		expect.equal(card.Rating, 1350); expect.equal(card.Division, "Gold")
+		expect.equal(card.Rating, nil); expect.equal(card.Division, nil)
 		expect.equal(card.Power, 100)
 		local component = kit.base:grant(p, "Shell_Mk1", "Rare")
 		expect.truthy(service(kit):View(p).NetWorth > card.NetWorth)

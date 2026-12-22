@@ -8,8 +8,7 @@
 	BattleService:StartTournamentMatch(a, b, { BestOf }) (SHARED_CONTRACTS 15.4); once it exists it is used
 	automatically and the fallback below can go. If neither exists, tournaments stay closed.
 
-	Fights use Mode "Tournament" with the ranked stat normalisation, so money can't buy a win. They never change
-	rating. Combat simulates, streams and decides them; spectating works like any other public battle.
+	Fights use Mode "Tournament" with evened-out stats, so money can't buy a win. Combat simulates, streams and decides them; spectating works like any other public battle.
 
 	  TournamentCombat.new(getCombat)     getCombat() -> Combat.CombatServices (filled in once combat started)
 	  adapter:Available() -> boolean
@@ -53,8 +52,7 @@ function Adapter.Start(self: any, a: any, b: any, bestOf: number): (string?, str
 	if type(battles.StartTournamentMatch) == "function" then
 		battle, reason = battles:StartTournamentMatch(a, b, { BestOf = bestOf })
 	else
-		-- Ranked = true only asks for normalised stats here; rating depends on the mode being "Ranked".
-		battle, reason = battles:_startPvp("Tournament", a, b, { BestOf = bestOf, Ranked = true })
+		battle, reason = battles:_startPvp("Tournament", a, b, { BestOf = bestOf, Normalize = true })
 	end
 	return battle and battle.Id, reason
 end

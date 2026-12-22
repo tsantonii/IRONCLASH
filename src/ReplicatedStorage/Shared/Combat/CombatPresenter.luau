@@ -3,8 +3,8 @@
 -- Owner: Person 2 (Combat). Client-only.
 --
 -- Plays a battle packet (Combat_BattleStarted) in the world: two animated robots in the arena, effects,
--- the fight camera and the HUD. Pure presentation: the result is already decided by the server, and
--- nothing here can change it.
+-- the fight camera and the HUD. The server decides everything; the only thing that goes back to it is which timing
+-- circles were hit (CircleGame), and it answers with how the rest of the fight changed (Update).
 --
 -- Arena: uses Person 3's markers (parts with attribute ArenaMarker = RedCorner / BlueCorner /
 -- RedEntrance / BlueEntrance). Side A fights from the red corner, B from the blue one. Without markers it
@@ -16,7 +16,8 @@
 --     Dodge, Block, Ability, Mechanic, KO, GameEnd, Victory, Finished
 --
 --   local presenter = CombatPresenter.new(packet)
---   presenter:ShowSummary(summary)    when Combat_BattleFinished arrives
+--   presenter:Update(update)          when Combat_BattleUpdate arrives (BattlePatch)
+--   presenter:ShowSummary(summary, reward?)   when Combat_BattleFinished arrives; ShowRewards(reward) if it comes later
 --   presenter.Finished:Connect(fn)    after the player closes the result (or it times out)
 --   presenter:Destroy()
 
@@ -30,9 +31,13 @@ local MatchPlayback = require(script.Parent.MatchPlayback) :: any
 local RobotRig = require(script.Parent.RobotRig) :: any
 local CombatEffects = require(script.Parent.CombatEffects) :: any
 local CombatHUD = require(script.Parent.CombatHUD) :: any
+local CutsceneFx = require(script.Parent.CutsceneFx)
 local DroneCam = require(script.Parent.DroneCam) :: any
 local FightMotion = require(script.Parent.FightMotion)
 local CombatNet = require(script.Parent.CombatNet) :: any
+local BattlePatch = require(script.Parent.BattlePatch) :: any
+local CircleGame = require(script.Parent.CircleGame) :: any
+local SpiralWipe = require(script.Parent.SpiralWipe) :: any
 
 local P = CombatConfig.Presentation
 local COLORS = P.Colors
@@ -269,6 +274,7 @@ function CombatPresenter.new(packet: any, options: any?)
 	self._windups = CombatPresenter.Windups(packet)
 	self._swing = {} -- the swing each attack was thrown with, for its sound
 	self._windupIndex = 1
+	self._scenes = {} -- cosmetic knock-outs and the victory cutscene (CutsceneFx)
 	while self._windups[self._windupIndex] and self._windups[self._windupIndex].At < self.Playback:GetTime() do
 		self._windupIndex += 1
 	end
@@ -288,6 +294,19 @@ function CombatPresenter.new(packet: any, options: any?)
 			task.spawn(CombatNet.SetSpeed, true)
 		end
 	end
+	-- The timing circles, only for the two who fight.
+	self._circlesHit = 0
+	if self.YourSide then
+		self.Circles = CircleGame.new(self.HUD.Gui, {
+			Calm = self.ReducedMotion,
+			Sound = function(name: string)
+				self.Effects:Sound(name)
+			end,
+			OnHit = function(kind: string, beat: number)
+				self:_circleHit(kind, beat)
+			end,
+		})
+	end
 	self:_syncBars()
 	-- The crowd is heard as well as seen; one reaction at a time, a bigger one may cut in.
 	local crowdUntil, crowdLevel = 0, 0
@@ -299,10 +318,19 @@ function CombatPresenter.new(packet: any, options: any?)
 		end
 	end))
 	self._camera = workspace.CurrentCamera
+	-- Entering your own fight: a spiral covers the screen, and the ring is there when it opens.
+	self._shownAt = 0
+	if self.YourSide and self.Playback:GetTime() <= 0 then
+		SpiralWipe.Play(self.ReducedMotion)
+		self._shownAt = os.clock() + SpiralWipe.CoverSeconds
+		self.HUD.Gui.Enabled = false
+	end
 	if P.TakeCamera and self._camera then
 		self._previousCamera = { Type = self._camera.CameraType, Subject = self._camera.CameraSubject, FieldOfView = self._camera.FieldOfView }
-		self._camera.CameraType = Enum.CameraType.Scriptable
-		self._camera.FieldOfView = P.FieldOfView
+		if self._shownAt == 0 then
+			self._camera.CameraType = Enum.CameraType.Scriptable
+			self._camera.FieldOfView = P.FieldOfView
+		end
 	end
 	self._focus = nil -- side the camera leans toward (KO)
 	self._hero = nil -- side it looks at from the front (the winner)
@@ -350,54 +378,12 @@ function CombatPresenter:_placeAt(side: string, position: Vector3)
 	if look.Magnitude < 0.1 then
 		look = if side == "A" then self.Axis else -self.Axis
 	end
-	self.Rigs[side]:SetBase(CFrame.lookAt(position, position + look))
-end
-
--- What a campaign character says on its way to the ring, over its head until the bell.
-function CombatPresenter:_say(side: string)
-	local rig = self.Rigs[side]
-	local character = rig.Character
-	local head = rig:GetPart("Head")
-	if not character or not head then
-		return
+	local base = CFrame.lookAt(position, position + look)
+	local turned = self._turned
+	if turned and turned.Side == side then
+		base = base:Lerp(CFrame.lookAt(position, position + turned.Look), math.clamp((self.Playback:GetTime() - turned.At) / 0.35, 0, 1))
 	end
-	local gui = Instance.new("BillboardGui")
-	gui.Name = "Line"
-	gui.Size = UDim2.fromOffset(300, 64)
-	gui.StudsOffset = Vector3.new(0, 4.6 * character.Scale, 0)
-	gui.AlwaysOnTop = true
-	gui.Adornee = head
-	local label = Instance.new("TextLabel")
-	label.AnchorPoint = Vector2.new(0.5, 1)
-	label.Position = UDim2.fromScale(0.5, 1)
-	label.AutomaticSize = Enum.AutomaticSize.XY
-	label.BackgroundColor3 = Color3.fromRGB(16, 18, 26)
-	label.BackgroundTransparency = 0.15
-	label.Font = Enum.Font.GothamBold
-	label.Text = character.Line
-	label.TextColor3 = character.Glow:Lerp(Color3.new(1, 1, 1), 0.45)
-	label.TextSize = 16
-	label.TextWrapped = true
-	local limit = Instance.new("UISizeConstraint")
-	limit.MaxSize = Vector2.new(290, 64)
-	limit.Parent = label
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
-	pad.PaddingTop, pad.PaddingBottom = UDim.new(0, 6), UDim.new(0, 6)
-	pad.Parent = label
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
-	corner.Parent = label
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = character.Accent
-	stroke.Thickness = 2
-	stroke.Parent = label
-	label.Parent = gui
-	gui.Parent = self.Effects.Folder
-	self:_later(math.max(self.Packet.Intro - 0.1, 0.5), function()
-		gui:Destroy()
-	end)
+	self.Rigs[side]:SetBase(base)
 end
 
 -- Entrances: both robots walk from their corner to the centre; bosses get a heavier entrance.
@@ -423,7 +409,6 @@ function CombatPresenter:_intro()
 		end)
 	end
 	local b = packet.Fighters.B
-	self:_say("B")
 	if b.Boss then
 		self.HUD:Banner("BOSS: " .. string.upper(b.Name or "?"), Color3.fromRGB(255, 80, 60), packet.Intro - 0.6)
 		self.Effects:Shake(0.6)
@@ -445,7 +430,7 @@ function CombatPresenter:_walk()
 	self._fightPos.A, self._fightPos.B = world(a), world(b)
 	for side, speed in { A = speedA, B = speedB } do
 		self:_placeAt(side, self._fightPos[side])
-		self.Rigs[side]:SetStride(if self.Rigs[side]:Playing() == "KO" then 0 else speed / P.StrideSpeed)
+		self.Rigs[side]:SetStride(if self.Rigs[side]:IsDown() then 0 else speed / P.StrideSpeed)
 	end
 end
 
@@ -455,7 +440,8 @@ function CombatPresenter:_jumpIn()
 	local state = self.Playback:GetState()
 	for _, side in { "A", "B" } do
 		if state.Health[side] <= 0 then
-			self.Rigs[side]:Play("KO", { Fade = 0 })
+			self.Rigs[side]:Play(self:_koAnim(other(side)), { Fade = 0 })
+			self.Rigs[side]:Step(10)
 		end
 	end
 end
@@ -548,6 +534,9 @@ function CombatPresenter:_update(dt: number)
 		rig.Offset = Vector3.new(0, 0, self._knock[side])
 		rig:Step(dt * speed)
 	end
+	for _, scene in self._scenes do
+		scene:Step(dt * speed)
+	end
 	self:_syncBars()
 	self.HUD:Step(dt * speed)
 	self:_updateCamera(dt)
@@ -566,15 +555,30 @@ function CombatPresenter:_syncBars()
 	end
 	if state.Phase == "Fighting" then
 		self.HUD:SetTimer(self.Playback:GetTime() - start)
+		if self.Circles then
+			self.Circles:Step(state.Game, self.Playback:GetTime() - start, game.Duration, self._clock.Speed)
+		end
+	elseif self.Circles then
+		self.Circles:Clear()
 	end
 end
 
 function CombatPresenter:_updateCamera(dt: number)
 	local camera = self._camera
+	if self._shownAt > 0 then
+		if os.clock() < self._shownAt then
+			return -- the spiral is still closing over the map
+		end
+		self._shownAt = 0
+		self.HUD.Gui.Enabled = true
+		if P.TakeCamera and camera then
+			camera.CameraType = Enum.CameraType.Scriptable
+		end
+	end
 	if not (P.TakeCamera and camera) then
 		return
 	end
-	if self._drone then
+	if self._drone and not self._victory then
 		local down = self._focus
 		local look = (self._fightPos.A + self._fightPos.B) / 2
 		if down then
@@ -603,10 +607,11 @@ function CombatPresenter:_updateCamera(dt: number)
 	self._cameraTime = (self._cameraTime or 0) + dt
 	local entrance = if calm then 0 else 1 - math.clamp(time / math.max(self.Packet.Intro, 0.1), 0, 1)
 	entrance *= entrance
-	local orbit = self._orbit + entrance * 0.9 + (if calm then 0 else 0.2 * math.sin(self._cameraTime * 0.33))
+	-- The entrance: the camera spirals down onto the ring.
+	local orbit = self._orbit + entrance * 5.2 + (if calm then 0 else 0.2 * math.sin(self._cameraTime * 0.33))
 	local out = self.Axis * -math.sin(orbit) + self._side * math.cos(orbit)
-	local distance = P.CameraDistance + math.max(0, between.Magnitude - 9) * 0.45 + entrance * 9
-	local height = P.CameraHeight + entrance * 7 + (if calm then 0 else 1.6 * math.sin(self._cameraTime * 0.21))
+	local distance = P.CameraDistance + math.max(0, between.Magnitude - 9) * 0.45 + entrance * 20
+	local height = P.CameraHeight + entrance * 20 + (if calm then 0 else 1.6 * math.sin(self._cameraTime * 0.21))
 	local target = mid + Vector3.new(0, 2.7 * P.RigScale, 0)
 	if self._hero and not calm then
 		local rig = self.Rigs[self._hero]
@@ -614,6 +619,17 @@ function CombatPresenter:_updateCamera(dt: number)
 		out = (facing * 0.8 + out * 0.6).Unit
 		target = rig:GetChest() + Vector3.new(0, 0.6, 0)
 		distance, height = 13 * rig.Scale / P.RigScale, 1.5
+		local angle, away, up = nil, nil, nil
+		if self._victory then
+			angle, away, up = self._victory:Camera()
+		end
+		if angle then -- the cutscene's own camera
+			local torso = rig:GetPart("Torso")
+			out = CFrame.Angles(0, math.rad(angle), 0):VectorToWorldSpace(rig.Base:VectorToObjectSpace(facing))
+			out = rig.Base:VectorToWorldSpace(out)
+			target = (if torso then torso.Position else target) + Vector3.new(0, 0.4 * rig.Scale, 0)
+			distance, height = away * rig.Scale / P.RigScale, up * rig.Scale / P.RigScale
+		end
 	elseif self._focus then
 		target = target:Lerp(self.Rigs[self._focus]:GetChest(), 0.65)
 		distance *= 0.66
@@ -711,6 +727,47 @@ function CombatPresenter:SetBattleSpeed(info: any)
 	self.HUD:SetSpeed(info.Speed, info.Votes or 0, if self.YourSide then self.Packet.SpeedVoters or 1 else 0)
 end
 
+---------------------------------------------------------------- Timing circles
+
+-- You clicked in time. The robot shows it at once; the server's answer makes it real (Update).
+function CombatPresenter:_circleHit(kind: string, beat: number)
+	self._circlesHit += 1
+	local rig = self.Rigs[self.YourSide]
+	self.Effects:Sparks(rig:GetChest(), CombatConfig.Circles.Kinds[kind].Color, 14)
+	task.spawn(CombatNet.HitCircle, kind, beat)
+end
+
+-- The rest of the fight changed. Everything already on screen stays as it was.
+function CombatPresenter:Update(update: any)
+	if self._done or self._summaryShown then
+		return
+	end
+	local packet = BattlePatch.Apply(self.Packet, update)
+	if packet == nil or not self.Playback:Patch(packet, BattlePatch.From(packet, update)) then
+		return
+	end
+	self.Packet = packet
+	self._motion = FightMotion.new(packet, P.FightGap * P.RigScale)
+	self._windups = CombatPresenter.Windups(packet)
+	self._windupIndex = 1
+	local time = self.Playback:GetTime()
+	while self._windups[self._windupIndex] and self._windups[self._windupIndex].At <= time do
+		self._windupIndex += 1
+	end
+end
+
+-- A circle somebody hit starts to work.
+function CombatPresenter:_boost(e: any)
+	local cfg = CombatConfig.Circles.Kinds[e.Kind]
+	if cfg == nil then
+		return
+	end
+	local rig = self.Rigs[e.Actor]
+	self.Effects:Number(rig:GetHead() + Vector3.new(0, 1, 0), if cfg.Energy then cfg.Text .. " STAMINA" else cfg.Text .. " SPEED", cfg.Color)
+	table.insert(self._auras[e.Actor], self.Effects:Aura(rig, cfg.Color, cfg.Seconds or 0.5))
+	self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), cfg.Color, 9 * rig.Scale)
+end
+
 ---------------------------------------------------------------- Steps
 
 function CombatPresenter:_step(step: any)
@@ -731,6 +788,8 @@ function CombatPresenter:_step(step: any)
 			self:_burn(e)
 		elseif e.Type == "Mechanic" then
 			self:_mechanic(e)
+		elseif e.Type == "Boost" then
+			self:_boost(e)
 		elseif e.Type == "KO" then
 			-- shown with the finishing blow (in _attack / _burn), which comes just before
 		end
@@ -745,6 +804,7 @@ end
 
 function CombatPresenter:_gameStart(g: number)
 	self:_walk()
+	self:_clearScenes()
 	for _, side in { "A", "B" } do
 		self._knock[side] = 0
 		self:_clearAuras(side)
@@ -754,6 +814,10 @@ function CombatPresenter:_gameStart(g: number)
 	self.HUD:ResetCooldowns()
 	self.HUD:SetSeries(self._winners, g)
 	local text = if self.Packet.BestOf > 1 then string.format("GAME %d  ·  FIGHT!", g) else "FIGHT!"
+	local rules = CombatConfig.ChallengeRules[self.Packet.Rule or "Classic"]
+	if rules and rules ~= CombatConfig.ChallengeRules.Classic then
+		text = string.upper(rules.DisplayName) .. "  ·  " .. text
+	end
 	self.HUD:Banner(text, Color3.fromRGB(255, 220, 80), 0.9)
 	self.Effects:Sound(P.Sounds.Bell)
 	CombatPresenter.Crowd:Fire("Cheer", 0.6)
@@ -830,10 +894,41 @@ function CombatPresenter:_attack(e: any)
 	end
 end
 
+-- How the winner's knock-outs look (Config.Cosmetics; their choice, only for show).
+function CombatPresenter:_koAnim(winner: string): string
+	local look = self.Packet.Fighters[winner].Look
+	return CutsceneFx.KoAnim(type(look) == "table" and look.KO)
+end
+
+function CombatPresenter:_scene(id: any, rig: any): any?
+	local scene = CutsceneFx.new(id, {
+		Parent = self.Effects.Folder, Rig = rig, Calm = self.ReducedMotion,
+		Shake = function(amount: number)
+			self.Effects:Shake(amount)
+		end,
+	})
+	if scene then
+		table.insert(self._scenes, scene)
+	end
+	return scene
+end
+
+function CombatPresenter:_clearScenes()
+	for _, scene in self._scenes do
+		scene:Destroy()
+	end
+	table.clear(self._scenes)
+	self._victory = nil
+end
+
 function CombatPresenter:_ko(loser: string, winner: string)
 	local rig = self.Rigs[loser]
-	rig:Play("KO", { Fade = 0.03 })
-	self._knock[loser] += 2 * rig.Scale
+	local look = self.Packet.Fighters[winner].Look
+	local id = type(look) == "table" and look.KO or nil
+	rig:Play(self:_koAnim(winner), { Fade = 0.03 })
+	-- The finisher has its own way of moving the loser; only the classic one is knocked back.
+	self._knock[loser] += (if self:_koAnim(winner) == "KO" then 2 else 0.4) * rig.Scale
+	self:_scene(id, rig)
 	self._focus = loser
 	self.Effects:Sparks(rig:GetChest(), COLORS.Crit, 40)
 	self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), Color3.new(1, 1, 1), 22 * rig.Scale)
@@ -987,15 +1082,41 @@ function CombatPresenter:_gameEnd(g: number, result: any)
 	CombatPresenter.Moment:Fire("GameEnd", { Game = g, Winner = result.Winner, Reason = result.EndReason })
 end
 
+-- The fight is over. After a knock-out the picture stays on the one who went down for a moment.
 function CombatPresenter:_outro(winner: string)
+	local last = self.Packet.Games[#self.Packet.Games]
+	if winner ~= "Draw" and last.EndReason == "KO" and self.Rigs[other(winner)]:IsDown() and not self._skipped then
+		self:_later(CombatConfig.Battle.KoSeconds, function()
+			self:_celebrate(winner)
+		end)
+	else
+		self:_celebrate(winner)
+	end
+end
+
+function CombatPresenter:_celebrate(winner: string)
 	self._focus = nil
 	self._hero = if winner == "Draw" then nil else winner
 	for _, side in { "A", "B" } do
 		self:_clearAuras(side)
 		local rig = self.Rigs[side]
 		if side == winner then
-			rig:Play("Victory", { Fade = 0.2 })
-		elseif winner ~= "Draw" and rig:Playing() ~= "KO" then
+			local look = self.Packet.Fighters[side].Look
+			local id = if type(look) == "table" then look.Victory else nil
+			-- Turns to the camera, a little away from the one on the floor, who would be in the picture otherwise.
+			local at = self._fightPos[side]
+			local away = at - self._fightPos[other(side)]
+			away = if away.Magnitude > 0.1 then away.Unit else Vector3.zero
+			local out = self.Axis * -math.sin(self._orbit) + self._side * math.cos(self._orbit)
+			local facing = (out + away * 0.35) * Vector3.new(1, 0, 1)
+			self._turned = { Side = side, Look = facing.Unit, At = self.Playback:GetTime() }
+			rig:SetBase(CFrame.lookAt(at, at + facing)) -- the cutscene's props are placed by this
+			rig:Play(CutsceneFx.VictoryAnim(id), { Fade = 0.2 })
+			self._victory = self:_scene(id, rig)
+			if self._victory then
+				self.HUD:ShowTimer(false)
+			end
+		elseif winner ~= "Draw" and not rig:IsDown() then
 			rig:Play("Defeat", { Fade = 0.2 })
 		elseif winner == "Draw" then
 			rig:Play("Idle", { Fade = 0.2 })
@@ -1011,7 +1132,7 @@ function CombatPresenter:_outro(winner: string)
 	else
 		text, color = string.upper(self.Packet.Fighters[winner].OwnerName or self.Packet.Fighters[winner].Name or "?") .. " WINS", COLORS[winner]
 	end
-	self.HUD:Banner(text, color, self.Packet.Outro)
+	self.HUD:Banner(text, color, 1.7) -- then out of the cutscene's way
 	CombatPresenter.Crowd:Fire("Cheer", 1)
 	CombatPresenter.Moment:Fire("Victory", { Winner = winner })
 end
@@ -1026,6 +1147,9 @@ function CombatPresenter:Skip()
 	self._windupIndex = #self._windups + 1
 	self._delayed = {}
 	self._slowUntil = 0
+	self._skipped = true
+	self._tweens = nil
+	self:_clearScenes()
 	self.Playback:Skip()
 	self._winners = {}
 	for _, game in self.Packet.Games do
@@ -1036,7 +1160,8 @@ function CombatPresenter:Skip()
 	for _, side in { "A", "B" } do
 		self._knock[side] = 0
 		if last.FinalHealth[side] <= 0 then
-			self.Rigs[side]:Play("KO", { Fade = 0 })
+			self.Rigs[side]:Play(self:_koAnim(other(side)), { Fade = 0 })
+			self.Rigs[side]:Step(10)
 		end
 	end
 	self.HUD:SetSeries(self._winners, #self.Packet.Games)
@@ -1051,19 +1176,35 @@ function CombatPresenter:_forfeit(winner: string)
 	self.Playback:Stop(winner)
 end
 
+-- What the fight paid (Person 4's BattleReward notice), on the result card.
+function CombatPresenter:ShowRewards(reward: any)
+	self._reward = reward
+	self.HUD:ShowRewards(reward.Rewards, reward.Limited == true)
+end
+
 -- The server's final summary (Combat_BattleFinished). Shows the result card.
-function CombatPresenter:ShowSummary(summary: any)
+function CombatPresenter:ShowSummary(summary: any, reward: any?)
 	if self._summaryShown then
 		return
 	end
 	self._summaryShown = true
+	-- The server's clock is a little ahead of the picture: let the last moments of the cutscene play.
+	if summary.Reason ~= "Forfeit" and self.Playback:GetState().Phase == "Outro" then
+		local until_ = os.clock() + 2.5
+		while not self.Playback:IsDone() and not self._done and os.clock() < until_ do
+			task.wait()
+		end
+		if self._done then
+			return
+		end
+	end
 	local winner = summary.Winner
-	local lines = {}
-	local color
+	local info: any = { Lines = {}, Stats = {} }
+	local lines = info.Lines
 	if self.YourSide then
 		local won = winner == self.YourSide
-		color = if winner == "Draw" then Color3.fromRGB(220, 220, 220) elseif won then Color3.fromRGB(255, 215, 70) else Color3.fromRGB(220, 80, 80)
-		table.insert(lines, if winner == "Draw" then "DRAW" elseif won then "VICTORY" else "DEFEAT")
+		info.Kind = if winner == "Draw" then "Draw" elseif won then "Win" else "Loss"
+		info.Title = if winner == "Draw" then "DRAW!" elseif won then "VICTORY!" else "SO CLOSE!"
 		if summary.Reason == "Forfeit" then
 			table.insert(lines, if won then "Your opponent left the battle." else "You left the battle.")
 		end
@@ -1071,30 +1212,52 @@ function CombatPresenter:ShowSummary(summary: any)
 			table.insert(lines, "Tutorial fight complete!")
 		end
 		if summary.Saved then
-			local other = self.Packet.Fighters[if self.YourSide == "A" then "B" else "A"]
-			local owner = other and type(other.OwnerName) == "string" and other.OwnerName or "another player"
-			table.insert(lines, "vs " .. owner .. "'s saved robot")
+			local owner = self.Packet.Fighters[other(self.YourSide)].OwnerName
+			table.insert(lines, "vs " .. (if type(owner) == "string" then owner else "another player") .. "'s saved robot")
 		end
 		if summary.Level then
-			table.insert(lines, string.format("Level %d%s", summary.Level, if summary.FirstClear then "  ·  First clear!" elseif won then "  ·  Cleared" else ""))
+			local name = tostring(self.Packet.Fighters.B.Name)
+			table.insert(lines, if summary.FirstClear then string.format("Level %d: you beat %s for the first time!", summary.Level, name)
+				elseif won then string.format("Level %d: %s is beaten", summary.Level, name)
+				else string.format("%s won this one. Upgrade your parts and try again.", name))
+		elseif not won and winner ~= "Draw" and summary.Reason ~= "Forfeit" then
+			table.insert(lines, "Upgrade your parts and get them next time.")
 		end
-		local change = summary.RatingChange and summary.RatingChange[self.YourSide]
-		if change then
-			local division = summary.Division and summary.Division[self.YourSide]
-			table.insert(lines, string.format("Rating %s%d%s", if change >= 0 then "+" else "", change, if type(division) == "string" then "  ·  " .. division else ""))
+		-- How your robot did.
+		local damage, crits, seconds = 0, 0, 0
+		for _, game in self.Packet.Games do
+			local totals = game.Totals and game.Totals[self.YourSide]
+			damage += totals and totals.Damage or 0
+			crits += totals and totals.Crits or 0
+			seconds += game.Duration
+		end
+		if summary.Reason ~= "Forfeit" then
+			table.insert(info.Stats, { Name = "Damage", Value = tostring(math.floor(damage + 0.5)) })
+			table.insert(info.Stats, { Name = "Critical hits", Value = tostring(crits) })
+			if self.Circles then
+				table.insert(info.Stats, { Name = "Circles hit", Value = tostring(self._circlesHit) })
+			end
+			table.insert(info.Stats, { Name = "Fight time", Value = string.format("%d:%02d", seconds // 60, math.floor(seconds % 60)) })
 		end
 	else
-		color = if winner == "A" or winner == "B" then COLORS[winner] else Color3.fromRGB(220, 220, 220)
-		table.insert(lines, if winner == "Draw" then "DRAW" else string.upper(self.Packet.Fighters[winner].OwnerName or self.Packet.Fighters[winner].Name or "?") .. " WINS")
+		info.Kind = if winner == "Draw" then "Draw" else "Watch"
+		info.Title = if winner == "Draw" then "DRAW!" else string.upper(self.Packet.Fighters[winner].OwnerName or self.Packet.Fighters[winner].Name or "?") .. " WINS!"
 	end
 	if summary.Reason == "Forfeit" and winner ~= "Draw" then
 		self:_forfeit(winner)
 	elseif not self.Playback:IsDone() then
 		self:Skip()
 	end
-	self.HUD:ShowResult(lines, color, function()
+	if self.Circles then
+		self.Circles:Clear()
+	end
+	self.HUD:ShowResult(info, function()
 		self:Destroy()
 	end)
+	local paid = reward or self._reward
+	if paid then
+		self:ShowRewards(paid)
+	end
 	task.delay(12, function()
 		self:Destroy()
 	end)
@@ -1121,7 +1284,11 @@ function CombatPresenter:Destroy()
 			screen.Label.Text = screen.Old
 		end
 	end
+	self:_clearScenes()
 	self.Effects:Destroy()
+	if self.Circles then
+		self.Circles:Destroy()
+	end
 	self.HUD:Destroy()
 	if self._previousCamera and self._camera then
 		self._camera.CameraType = self._previousCamera.Type

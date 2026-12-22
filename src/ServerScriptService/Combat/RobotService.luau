@@ -229,7 +229,7 @@ end
 
 --[[
 	The fighter for the player's active loadout, ready for BattleEngine.Simulate, or nil and a reason.
-	options.Normalize: apply the competitive ruleset (ranked).
+	options.Normalize: evened-out stats (tournaments, the Fair Fight challenge).
 	Its abilities and passive are the ones its parts bring.
 ]]
 function RobotService:GetFighter(player: any, options: any?): (any?, string?)
@@ -282,16 +282,11 @@ function RobotService:RecordPveWin(player: any, level: number): boolean
 	return firstClear
 end
 
--- Called by BattleService only. ratingAfter is nil for unranked games.
-function RobotService:RecordPvp(player: any, score: number, ratingAfter: number?)
+-- Called by BattleService only. (Rating, Peak and Games are what the old ranked mode saved; nothing uses them now.)
+function RobotService:RecordPvp(player: any, score: number)
 	self:_update(player, function(area)
 		local p = area.Pvp
 		if score == 1 then p.Wins += 1 elseif score == 0 then p.Losses += 1 else p.Draws += 1 end
-		if ratingAfter then
-			p.Games += 1
-			p.Rating = ratingAfter
-			p.Peak = math.max(p.Peak, ratingAfter)
-		end
 		return nil
 	end)
 end

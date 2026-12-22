@@ -4,14 +4,15 @@
 -- Every call goes to a validated server remote; the server decides everything.
 -- Function calls return (value, nil) on success or (nil, errorCode).
 --
---   CombatNet.GetProfile()                      robots, PvE progress, PvP rating/division
+--   CombatNet.GetProfile()                      robots, PvE progress, PvP record
 --   CombatNet.RenameRobot(index, name)          CombatNet.SetStyle(index, style)
 --   CombatNet.StartPve(level)
---   CombatNet.JoinQueue("Casual" | "Ranked")    CombatNet.LeaveQueue()
---   CombatNet.Challenge(userId, bestOf, private)  CombatNet.RespondChallenge(challengeId, accept)
+--   CombatNet.JoinQueue("Casual")               CombatNet.LeaveQueue()
+--   CombatNet.Challenge(userId, bestOf, private, rule)  CombatNet.RespondChallenge(challengeId, accept)
+--   CombatNet.HitCircle(kind, beat)             a timing circle in your own fight (CombatConfig.Circles)
 --   CombatNet.ListBattles()                     CombatNet.Spectate(battleId) / StopSpectating()
 --   CombatNet.SetSpeed(fast)                    CombatNet.GetStyles() / RollStyle()
---   CombatNet.On(eventName, callback)           server events: Combat_BattleSpeed, Combat_BattleStarted, Combat_BattleFinished,
+--   CombatNet.On(eventName, callback)           server events: Combat_BattleSpeed, Combat_BattleUpdate, Combat_BattleStarted, Combat_BattleFinished,
 --                                               Combat_ChallengeReceived, Combat_ChallengeAnswered, Combat_ProfileChanged
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -53,12 +54,12 @@ function CombatNet.SetStyle(index: number, style: string) return invoke("Combat_
 function CombatNet.StartPve(level: number) return invoke("Combat_StartPve", level) end
 function CombatNet.JoinQueue(mode: string) return invoke("Combat_JoinQueue", mode) end
 function CombatNet.LeaveQueue() return invoke("Combat_LeaveQueue") end
-function CombatNet.Challenge(userId: number, bestOf: number, private: boolean) return invoke("Combat_Challenge", userId, bestOf, private) end
+function CombatNet.Challenge(userId: number, bestOf: number, private: boolean, rule: string?) return invoke("Combat_Challenge", userId, bestOf, private, rule or "Classic") end
+function CombatNet.HitCircle(kind: string, beat: number) return invoke("Combat_HitCircle", kind, beat) end
 function CombatNet.RespondChallenge(id: string, accept: boolean) return invoke("Combat_RespondChallenge", id, accept) end
 function CombatNet.ListBattles() return invoke("Combat_ListBattles") end
 function CombatNet.Spectate(battleId: string) return invoke("Combat_Spectate", battleId) end
 function CombatNet.StopSpectating() return invoke("Combat_StopSpectating") end
-function CombatNet.GetLeaderboard() return invoke("Combat_GetLeaderboard") end
 function CombatNet.StartTutorial() return invoke("Combat_StartTutorial") end
 function CombatNet.GetFeed() return invoke("Combat_GetFeed") end
 function CombatNet.SetSpeed(fast: boolean) return invoke("Combat_SetSpeed", fast) end

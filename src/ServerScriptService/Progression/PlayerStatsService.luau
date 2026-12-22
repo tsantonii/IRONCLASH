@@ -30,7 +30,6 @@ export type Deps = {
 	core: any,
 	config: any, -- Config.PlayerStats
 	fighter: (player: any) -> any?, -- the active robot as combat builds it, or nil
-	division: (rating: number) -> any?,
 	getPlayer: (userId: number) -> any?,
 	players: () -> { any },
 	userIdOf: (name: string) -> number?, -- may yield and error
@@ -74,7 +73,6 @@ function Class.View(self: any, player: any): any?
 	end
 	local ok, fighter = pcall(deps.fighter, player)
 	fighter = if ok then fighter else nil
-	local rating = if num(pvp.Games) > 0 then num(pvp.Rating) else nil
 	return {
 		UserId = player.UserId,
 		Name = player.Name,
@@ -92,9 +90,6 @@ function Class.View(self: any, player: any): any?
 
 		Pvp = { Wins = num(pvp.Wins), Losses = num(pvp.Losses), Draws = num(pvp.Draws) },
 		Pve = { Wins = num(counters.PveWins), Losses = num(counters.PveLosses) },
-		Rating = rating,
-		PeakRating = if rating then num(pvp.Peak) else nil,
-		Division = if rating then deps.division(rating) else nil,
 		BestStreak = read("BestStreak"),
 		BossWins = read("BossWins"),
 		PveCleared = read("PveCleared"),

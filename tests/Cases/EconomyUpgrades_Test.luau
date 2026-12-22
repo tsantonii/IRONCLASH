@@ -150,7 +150,7 @@ return function(t)
 		kit:set(p, "Collection", function(c)
 			c.Discovered = { Shell_Mk1 = { Rarities = { Common = true, Rare = true } } }
 		end)
-		expect.near(kit.eco.Upgrades:ClickBonus(p), 0.02)
+		expect.near(kit.eco.Upgrades:ClickBonus(p), 0.01)
 	end)
 
 	-- Machines
@@ -322,7 +322,7 @@ return function(t)
 		return { BattleId = id, Mode = "Pve", Won = true, Level = level, FirstClear = firstClear, DeclaredRewards = { Scrap = 100, Credits = 10 } }
 	end
 	local function pvp(id, opponent, won, extra)
-		local o = { BattleId = id, Mode = "Ranked", Won = won, OpponentUserId = opponent }
+		local o = { BattleId = id, Mode = "Casual", Won = won, OpponentUserId = opponent }
 		for k, v in extra or {} do
 			o[k] = v
 		end
@@ -354,10 +354,10 @@ return function(t)
 		for i = 1, 8 do
 			kit.eco:BattleFinished(p, pvp("x" .. i, 77, true))
 		end
-		expect.equal(kit:balance(p, "Credits"), 5 * 15)
+		expect.equal(kit:balance(p, "Credits"), 5 * 8)
 		kit.base.time += 86400
 		kit.eco:BattleFinished(p, pvp("next", 77, true))
-		expect.equal(kit:balance(p, "Credits"), 6 * 15)
+		expect.equal(kit:balance(p, "Credits"), 6 * 8)
 	end)
 
 	t.test("walking out pays nothing and ends the win streak", function()
@@ -365,7 +365,7 @@ return function(t)
 		local p = kit:join()
 		kit.eco:BattleFinished(p, pvp("a", 1, true))
 		kit.eco:BattleFinished(p, pvp("b", 2, false, { Forfeit = true }))
-		expect.equal(kit:balance(p, "Credits"), 15)
+		expect.equal(kit:balance(p, "Credits"), 8)
 		expect.equal(kit.core.area(p, "Progression").Counters.Streak, 0)
 		expect.equal(kit.core.area(p, "Progression").Counters.BestStreak, 1)
 	end)

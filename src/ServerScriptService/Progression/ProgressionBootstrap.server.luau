@@ -37,6 +37,7 @@ local DailyRewardService = require(script.Parent.DailyRewardService)
 local DailyRewardsConfig = require(ReplicatedStorage.Config.DailyRewards)
 local FriendLuckConfig = require(ReplicatedStorage.Config.FriendLuck)
 local EconomyLog = require(script.Parent.EconomyLog)
+local Hub = require(script.Parent.HubActivity)
 local EconomyValidator = require(script.Parent.EconomyValidator)
 local ProgressionRoot = require(script.Parent.ProgressionRoot)
 local SeasonClock = require(script.Parent.SeasonClock)
@@ -277,8 +278,17 @@ local economy = ProgressionRoot.build({
 	broadcast = function(name, payload)
 		RemoteGuard.FireAll(name, payload)
 	end,
-	setTitle = function(player, text)
+	setTitle = function(player, text, rarity)
+		player:SetAttribute("TitleRarity", rarity)
 		player:SetAttribute("Title", text)
+	end,
+	canEmote = Hub.CanEmote,
+	showEmote = Hub.ShowEmote,
+	dancersNear = Hub.DancersNear,
+	weather = function()
+		local world = ReplicatedStorage:FindFirstChild("WorldState")
+		local id = world and world:GetAttribute("WeatherId")
+		return if type(id) == "string" and id ~= "" then id else nil
 	end,
 	getPlayer = function(userId)
 		return Players:GetPlayerByUserId(userId)
@@ -287,9 +297,6 @@ local economy = ProgressionRoot.build({
 		return if boardsAvailable then boardStore(name) else nil
 	end,
 	getNames = getNames,
-	rankedBoard = function()
-		return combatServices.Leaderboard and combatServices.Leaderboard:Get()
-	end,
 	combat = TournamentCombat.new(function()
 		return combatServices
 	end),
@@ -316,10 +323,6 @@ local economy = ProgressionRoot.build({
 	end,
 	players = function()
 		return Players:GetPlayers()
-	end,
-	division = function(rating)
-		local module = combatFolder and combatFolder:FindFirstChild("Rating")
-		return if module then (require(module) :: any).Division(rating) else nil
 	end,
 	-- FriendsHere is set by Services/FriendLuck on the server, so a client can't change what counts here.
 	friendBonus = function(player)
@@ -362,6 +365,12 @@ task.spawn(function()
 		if combatServices.Battles then
 			combatServices.Battles:SetOnFinished(function(player, outcome)
 				economy:BattleFinished(player, outcome)
+			end)
+			combatServices.Battles:SetGetLook(function(player)
+				return economy.Cosmetics:Look(player)
+			end)
+			combatServices.Battles:SetOnWatched(function(player)
+				economy.Achievements:Watched(player)
 			end)
 			return
 		end
@@ -436,6 +445,11 @@ end
 every(1, "tick", function()
 	economy:Tick()
 end)
+every(1, "hub activity", function()
+	Hub.Step(function(player, what)
+		economy.Achievements:Activity(player, what)
+	end)
+end)
 every(configs.Leaderboards.FlushSeconds, "leaderboard save", function()
 	economy.Boards:Flush()
 end)
@@ -494,6 +508,33 @@ bind("Progression_GetMissions", function(player)
 end)
 bind("Progression_ClaimMission", function(player, groupId, missionId)
 	return reply(economy.Missions:Claim(player, groupId, missionId))
+end)
+bind("Progression_GetAchievements", function(player)
+	return reply(economy.Achievements:GetState(player), "not_loaded")
+end)
+bind("Progression_ClaimAchievement", function(player, id)
+	return reply(economy.Achievements:Claim(player, id))
+end)
+bind("Progression_GetCosmetics", function(player)
+	return reply(economy.Cosmetics:GetState(player), "not_loaded")
+end)
+bind("Progression_EquipCosmetic", function(player, id)
+	local ok, err = economy.Cosmetics:Equip(player, id)
+	return reply(ok and economy.Cosmetics:GetState(player), err)
+end)
+bind("Progression_SetEmoteSlot", function(player, slot, id)
+	local ok, err = economy.Cosmetics:SetWheel(player, slot, id)
+	return reply(ok and economy.Cosmetics:GetState(player), err)
+end)
+bind("Progression_OpenCosmeticCrate", function(player, crateId)
+	return reply(economy.Cosmetics:OpenCrate(player, crateId))
+end)
+bind("Progression_Emote", function(player, id)
+	return reply(economy.Cosmetics:Emote(player, id))
+end)
+bind("Progression_StopEmote", function(player)
+	Hub.StopEmote(player)
+	return reply(true)
 end)
 bind("Progression_GetLeaderboard", function(_player, boardId)
 	return reply(economy.Boards:Get(boardId), "bad_board")

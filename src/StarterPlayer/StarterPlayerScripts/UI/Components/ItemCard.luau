@@ -80,7 +80,7 @@ function ItemCard.new(opts: Options): TextButton
 			BackgroundTransparency = 0.2,
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.fromOffset(0, 14),
-			Position = UDim2.fromOffset(10, 12 + iconHeight - 16),
+			Position = UDim2.fromOffset(7, 29), -- under "EQUIPPED"; the foot of the picture is for level and condition
 			ZIndex = 3,
 			Parent = card,
 		})

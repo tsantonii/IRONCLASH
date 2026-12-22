@@ -39,7 +39,7 @@ Price of level *L* + 1 = floor(Base × Growth^L). Levels can't be skipped or for
 | Credit Bonus | Credits | 60 | 199 | 893 | 20 | +20% battle Credits | 3 wins |
 | Inventory Space | Scrap | 500 | 2,531 | 19,221 | 20 | +2,000 | |
 | Loadout Slots | Credits | 100 | | | 4 | +4 | |
-| Collection Bonus | Cores | 2 | 6 | 29 | 10 | +1% click Scrap per entry | 10 finds |
+| Collection Bonus | Cores | 2 | 6 | 29 | 10 | +0.05% click Scrap per entry | 10 finds |
 
 ## 4. Machines and luck
 
@@ -54,7 +54,7 @@ Price of level *L* + 1 = floor(Base × Growth^L). Levels can't be skipped or for
 
 A new machine (Cyber Forge, Nuclear Reactor, Omega Machine) = an entry in `LootPools` and one in `MachineProgression`. Without the second it stays locked. The production line opens one chosen machine by itself at its normal price; it never uses a paid random machine.
 
-Core rolls everything. Person 4 only adds luck through one modifier source: milestones (+0.2 in all) and the 2x Luck pass. The upgrade, boosts, weather, events and collection luck are Core's. The overview shows each part. Core caps luck at 10. Luck for one machine only is now possible (contracts 15.5 and section 8): a boost or event modifier with a `Pool`, or a source that returns a bonus only for one pool. Nothing in the store uses it yet.
+Core rolls everything. Person 4 only adds luck through one modifier source: milestones (+0.08 in all) and the 2x Luck pass. The upgrade, boosts, weather, events and collection luck are Core's. The overview shows each part. Core caps luck at 10. Luck for one machine only is now possible (contracts 15.5 and section 8): a boost or event modifier with a `Pool`, or a source that returns a bonus only for one pool. Nothing in the store uses it yet.
 
 **Parts shop** (`Config.PartShop`): six parts for Credits, new ones every 5 minutes. About one restock in six has a Mythic or better, one in twenty a Divine or better, one in a hundred a Celestial or better. Base prices: Uncommon 100, Rare 190, Epic 500, Legendary 1,800, Exotic 4,500, Mythic 10,000, Divine 40,000, Celestial 130,000, Ascendant 350,000; condition, mutation, look and special parts change them. A test checks that no part sells for more than it costs, first-find reward included.
 
@@ -62,7 +62,7 @@ Core rolls everything. Person 4 only adds luck through one modifier source: mile
 
 ## 5. Tournaments
 
-Every server opens a registration at :00, :05, :10 and so on, for two minutes. 2 to 16 players, single elimination, fought by Person 2's combat with ranked (normalised) stats.
+Every server opens a registration at :00, :05, :10 and so on, for two minutes. 2 to 16 players, single elimination, fought by Person 2's combat with evened-out stats.
 
 - Types: Standard and Featherweight (power 700 or less) are free; Heavyweight and Mutation cost 20 Credits, Rare Parts 40; Season Cup in a season; Special when started with `Economy.Tournaments:SetNextType("Special")`.
 - Pool = 90% of fees + 15 Credits per entrant. 1st 60%, 2nd 25%, both semi-finalists 7.5%.
@@ -73,7 +73,7 @@ Every server opens a registration at :00, :05, :10 and so on, for two minutes. 2
 
 ## 6. Leaderboards
 
-Weekly (resets Monday 00:00 UTC, prizes 15 minutes later or on the next visit), Season, Global (Person 2's ranked rating) and five all-time boards: PvP wins, championships, collection, rarest finds, win streak. Scores come only from server code. The weekly reset never touches lifetime stats.
+Weekly (resets Monday 00:00 UTC, prizes 15 minutes later or on the next visit), Season and five all-time boards: PvP wins, championships, collection, rarest finds, win streak. Scores come only from server code. The weekly reset never touches lifetime stats.
 
 | Weekly rank | Prize |
 |---|---|
@@ -157,6 +157,13 @@ Selling Cores makes the Core Vault a paid random item. Core already treats it as
 
 Not built yet: Extra Loadouts and Premium Storage (Core's hooks now exist: `LoadoutService.SetBonusLoadouts` and `InventoryService.SetBonusCapacity`, contracts 15.5, so only the pass entries and StoreService wiring are left), and reroll or refinement tokens (still need Core). No pass raises robot stats.
 
+## 8b. Cosmetics and the Achievement Book
+
+- **Cosmetics are only for show.** Emotes, KO finishers and victory cutscenes: `Config.Cosmetics`.
+- **Crates** cost Credits: Dance 60, Knockout 90, Spotlight 120. One you already have pays 25, 40 or 50 back, and after three of those in a row the next is new for sure. Luck doesn't change them. Credits can't be bought with Robux, so they are not paid random items.
+- **Robux packs**: Dance Floor, Finisher and Showstopper, three named exclusives each, never random. **To put them on sale** create the three passes on the Creator Dashboard and paste their ids into `Config.Store`; until then the store hides them.
+- **Some are only in the Achievement Book** (`Config.Achievements`): 39 quests paying Scrap, Credits, Cores, parts and titles by difficulty.
+
 ## 9. Seasons
 
 Dates, names and looks are Person 3's (`Config.World.Seasons`). `Config.SeasonalEconomy` holds what each season sells and asks for, found by the season's `ShopId` and `QuestSetId`; no service mentions a season by name. Bought limits, quests and the season board restart each run. Leftover tokens are kept.
@@ -173,6 +180,8 @@ Use `Shared.ProgressionClient`; each call returns `{ ok, Value }` or `{ ok = fal
 | Upgrades | `GetUpgrades()`, `BuyUpgrade(id, level)` | list of `Id, DisplayName, Description, Unit, Level, MaxLevel, Value, NextValue?, Currency, Cost?, Unlocked, Requires, CanAfford` |
 | Machines | `GetOverview().Machines`, `SetProduction(poolId?)` | `PoolId, Cost, Unlocked, Requires`; production `Unlocked, Seconds, PoolId, NextIn` |
 | Milestones, titles | `GetOverview().Progress`, `EquipTitle(id?)` | `Milestones, Goals, Collection, Unlocks, Title`. Worn title: the player attribute `Title` |
+| Achievement Book | `GetAchievements()`, `ClaimAchievement(id)` | `Achievements, Ready` |
+| Cosmetics, emotes | `GetCosmetics()`, `EquipCosmetic(id)`, `SetEmoteSlot(slot, id?)`, `OpenCosmeticCrate(id)`, `Emote(id)`, `StopEmote()` | `Owned, Equipped, Wheel, Crates` |
 | Season | `GetSeason()`, `BuySeasonItem(id)` | `Active, DisplayName, CurrencyName, EndsAt, Balance, Shop, Quests` |
 | Leaderboards | `GetLeaderboard(id)` | `DisplayName, ValueName, Entries = { { Rank, UserId, Name, Value } }, EndsAt?` |
 | Tournaments | `GetTournaments()`, `JoinTournament()`, `LeaveTournament()`, `OnTournament(fn)` | `View = { Registration?, NextOpensAt, Running, History }`, `Me`. Spectate with `CombatNet.Spectate(match.BattleId)` |

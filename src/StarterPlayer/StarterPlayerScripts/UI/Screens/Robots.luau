@@ -542,9 +542,12 @@ renderDetail = function()
 			end
 		end)
 	end
+	-- What costs something gets a row of its own, so the picture, the words and the price all fit.
+	local costs = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 51, Parent = detail })
+	Ui.list(costs, Enum.FillDirection.Vertical, 8)
 	local cost = PartMath.upgradeCost(item.Rarity, item.Level)
 	if cost then
-		local up = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost), TextSize = 14, Sound = "", LayoutOrder = 2, Parent = buttons }, "Accent")
+		local up = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost), TextSize = 14, Sound = "", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 40), Parent = costs }, "Accent")
 		CurrencyIcon.onButton(up, "Credits")
 		up.Activated:Connect(function()
 			up.Text = "..."
@@ -562,7 +565,7 @@ renderDetail = function()
 	local repair = PartMath.repairCost(item.Rarity, item.Condition)
 	if repair then
 		local better = PartMath.repairedCondition(item.Condition)
-		local fix = Ui.button({ Text = "Repair to " .. math.floor(better + 0.5) .. "% · " .. Ui.formatNumber(repair), TextSize = 14, Sound = "", LayoutOrder = 3, Parent = buttons }, "Accent")
+		local fix = Ui.button({ Text = "Repair to " .. math.floor(better + 0.5) .. "% · " .. Ui.formatNumber(repair), TextSize = 14, Sound = "", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 40), Parent = costs }, "Accent")
 		CurrencyIcon.onButton(fix, "Scrap")
 		fix.Activated:Connect(function()
 			fix.Text = "..."

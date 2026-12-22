@@ -8,7 +8,9 @@
 --
 --   BattleEngine.Simulate(fighterA, fighterB, options) -> BattleResult   (errors on invalid input)
 --     fighter = { Name, Stats = CombatStats (RobotAssembler), Style, Abilities = { id }, Passive = id?, Mechanics = { id }? }
---     options = { Seed: integer, MaxDuration: number?, World: { CritChanceBonus?, CombatThemeBoost? }? }
+--     options = { Seed: integer, MaxDuration: number?, World: { CritChanceBonus?, CombatThemeBoost? }?,
+--                 Boosts: { { T, Side, Kind } }? }   timing circles a player hit (CombatConfig.Circles)
+-- The same fight with an extra boost is identical up to that boost's T, so a running fight can be worked out again.
 --
 -- It steps at CombatConfig.Battle.TickRate (20/s), so a 30 s fight is at most 600 cheap steps.
 -- Nothing here runs per frame and nothing yields.
@@ -290,6 +292,9 @@ end
 
 function Battle._step(self: any, f: any, enemy: any)
 	local dt = self.Dt
+	if self.Now < f.HasteUntil then -- a speed circle: the punch clock runs faster
+		f.NextAttack -= dt * (CombatConfig.Circles.Kinds.Speed.SpeedMult - 1)
+	end
 	-- energy and buffs
 	f.Energy = math.min(f.Stats.MaxEnergy, f.Energy + f.Stats.EnergyRegen * f:Mod("RegenMult") * dt)
 	for id, buff in f.Buffs do
@@ -349,6 +354,19 @@ function Battle._step(self: any, f: any, enemy: any)
 	end
 end
 
+-- A timing circle a player hit starts to work.
+function Battle._boost(self: any, boost: any)
+	local f = self.F[boost.Side]
+	local cfg = CombatConfig.Circles.Kinds[boost.Kind]
+	if cfg.Energy then
+		f.Energy = math.min(f.Stats.MaxEnergy, f.Energy + cfg.Energy)
+	end
+	if cfg.SpeedMult then
+		f.HasteUntil = math.max(f.HasteUntil, self.Now + cfg.Seconds)
+	end
+	self:Record({ Type = "Boost", Actor = boost.Side, Kind = boost.Kind })
+end
+
 function BattleEngine.Simulate(fighterA: any, fighterB: any, options: any): any
 	validateFighter(fighterA, "A")
 	validateFighter(fighterB, "B")
@@ -363,6 +381,19 @@ function BattleEngine.Simulate(fighterA: any, fighterB: any, options: any): any
 			themeBoost[theme] = math.clamp(value, 0.5, 5)
 		end
 	end
+
+	local boosts = {}
+	for _, boost in options.Boosts or {} do
+		assert(finite(boost.T) and (boost.Side == "A" or boost.Side == "B") and CombatConfig.Circles.Kinds[boost.Kind], "invalid boost")
+		table.insert(boosts, boost)
+	end
+	table.sort(boosts, function(a, b)
+		if a.T ~= b.T then
+			return a.T < b.T
+		end
+		return a.Side .. a.Kind < b.Side .. b.Kind
+	end)
+	local nextBoost = 1
 
 	local rng = Random.new(options.Seed)
 	local self = setmetatable({
@@ -395,6 +426,7 @@ function BattleEngine.Simulate(fighterA: any, fighterB: any, options: any): any
 			Burns = {},
 			Used = {},
 			DisabledUntil = 0,
+			HasteUntil = 0,
 			Pending = nil,
 			Totals = { Damage = 0, Hits = 0, Misses = 0, Crits = 0, Dodges = 0, Blocks = 0, Abilities = 0 },
 		}, Fighter)
@@ -416,6 +448,10 @@ function BattleEngine.Simulate(fighterA: any, fighterB: any, options: any): any
 	local steps = math.ceil(maxDuration * BATTLE.TickRate)
 	for step = 1, steps do
 		self.Now = step * self.Dt
+		while boosts[nextBoost] and boosts[nextBoost].T <= self.Now + 1e-6 do
+			self:_boost(boosts[nextBoost])
+			nextBoost += 1
+		end
 		-- Random order each step so neither side always acts first.
 		local first, second = A, B
 		if rng:NextNumber() < 0.5 then

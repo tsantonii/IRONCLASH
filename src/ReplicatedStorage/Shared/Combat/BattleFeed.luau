@@ -4,7 +4,7 @@
 -- billboards.
 --
 -- The server sends each public battle once when it starts (Combat_FeedStarted, the whole fight log) and
--- once when it ends (Combat_FeedFinished). Health at any moment comes from replaying that log locally,
+-- once when it ends (Combat_FeedFinished); while its fighters hit timing circles, what changed (Combat_FeedUpdate). Health at any moment comes from replaying that log locally,
 -- so screens cost no extra network traffic however often they redraw. Battles already running when the
 -- player joined are fetched once (Combat_GetFeed).
 --
@@ -21,12 +21,13 @@
 
 local MatchPlayback = require(script.Parent.MatchPlayback)
 local CombatNet = require(script.Parent.CombatNet)
+local BattlePatch = require(script.Parent.BattlePatch) :: any
 
 local BattleFeed = {}
 BattleFeed.Changed = Instance.new("BindableEvent")
 BattleFeed.KeepFinishedSeconds = 8
 
-type Entry = { Packet: any, Playback: any, Clock: number, Winner: string?, FinishedAt: number?, Forfeit: boolean? }
+type Entry = { Packet: any, Playback: any, Clock: number, Winner: string?, FinishedAt: number?, Forfeit: boolean?, From: number? }
 local battles: { [string]: Entry } = {}
 local started = false
 
@@ -65,6 +66,22 @@ function BattleFeed._finish(summary: any, now: number?)
 			entry.Playback:Stop(entry.Winner)
 		end
 		BattleFeed.Changed:Fire()
+	end
+end
+
+-- The rest of a fight changed (BattlePatch).
+function BattleFeed._update(update: any, now: number?)
+	local entry = type(update) == "table" and battles[update.BattleId]
+	local packet = entry and BattlePatch.Apply(entry.Packet, update)
+	if not packet then
+		return
+	end
+	local t = now or os.clock()
+	entry.Playback:Advance(math.max(0, t - entry.Clock))
+	entry.Clock = t
+	local from = BattlePatch.From(packet, update)
+	if entry.Playback:Patch(packet, from) then
+		entry.Packet, entry.From = packet, from
 	end
 end
 
@@ -119,6 +136,7 @@ function BattleFeed.GetLive(now: number?): { any }
 		table.insert(list, {
 			BattleId = id,
 			Mode = entry.Packet.Mode,
+			Rule = entry.Packet.Rule,
 			RingId = entry.Packet.RingId,
 			BestOf = entry.Packet.BestOf,
 			Game = state.Game,
@@ -136,13 +154,14 @@ function BattleFeed.GetLive(now: number?): { any }
 	return list
 end
 
--- The fight log itself and how many seconds in it is, for showing the fight. Nil if it isn't live. Read only.
-function BattleFeed.GetPacket(id: string): (any, number)
+-- The fight log itself, how many seconds in it is, and from which second the last update changed it, for showing the
+-- fight. Nil if it isn't live. Read only. A new table means the rest of the fight changed (FightStage:Patch).
+function BattleFeed.GetPacket(id: string): (any, number, number?)
 	local entry = battles[id]
 	if entry == nil then
 		return nil, 0
 	end
-	return entry.Packet, entry.Playback:GetTime() + math.max(0, os.clock() - entry.Clock) * entry.Playback:GetSpeed()
+	return entry.Packet, entry.Playback:GetTime() + math.max(0, os.clock() - entry.Clock) * entry.Playback:GetSpeed(), entry.From
 end
 
 -- Connects to the server's feed and fetches battles already running. Yields until the remotes exist,
@@ -157,6 +176,9 @@ function BattleFeed.Start()
 	end)
 	task.spawn(CombatNet.On, "Combat_BattleSpeed", function(info)
 		BattleFeed._speed(info)
+	end)
+	task.spawn(CombatNet.On, "Combat_FeedUpdate", function(update)
+		BattleFeed._update(update)
 	end)
 	task.spawn(CombatNet.On, "Combat_FeedFinished", function(summary)
 		BattleFeed._finish(summary)

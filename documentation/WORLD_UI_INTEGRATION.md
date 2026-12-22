@@ -120,12 +120,12 @@ Notes:
 
 ### Fight screen
 
-`UI/Screens/Fight.luau` (nav button **Fight**, key **G**, and the Fights station) is the menu for Person 2's combat. It only calls `Shared.Combat.CombatNet` (contract §12) and draws what the server sends back; the server decides every fight, unlock and rating.
+`UI/Screens/Fight.luau` (nav button **Fight**, key **G**, and the Fights station) is the menu for Person 2's combat. It only calls `Shared.Combat.CombatNet` (contract §12) and draws what the server sends back; the server decides every fight and unlock.
 
 | Tab | What it does | CombatNet calls |
 |---|---|---|
 | Campaign | The 60 opponents from `Config.CombatOpponents`, one tier at a time. Cleared levels show Rematch, the next one is highlighted, later ones are locked | `StartPve(level)` |
-| PvP | Division and rating, casual and ranked queues with a search timer, and challenges to other players in the server (single or best of three) | `JoinQueue`, `LeaveQueue`, `Challenge` |
+| PvP | The Casual queue with a search timer, and challenges to other players in the server: how long (single, best of 3, best of 5), then one of eight game modes, then who | `JoinQueue`, `LeaveQueue`, `Challenge` |
 | Watch | Public fights on the server | `ListBattles`, `Spectate`, `StopSpectating` |
 | Setup | Robot name and fighting style for the active robot (abilities come from its parts) | `RenameRobot`, `SetStyle` |
 
@@ -158,7 +158,7 @@ The Craft screen (once called Machines) shows the odds `GetMachines()` returns. 
 ## The world
 
 `tools/WorldBuilder.luau` builds `Workspace.IRONCLASH_World`: one round, connected floor (radius 176) with a fence, and no bridge.
-- **Hub** in the middle: the champion robot under a lit canopy, a lamp-post ring, and 9 stations facing the centre (Fights, Upgrades, Collection, Events, Trading, Showcase, Robots, Storage, Craft). The gap at the back of the hub is for the giant Christmas tree.
+- **Hub** in the middle: the champion robot under a lit canopy, a lamp-post ring, and 8 stations facing the centre (Fights, Upgrades, Collection, Events, Trading, Robots, Storage, Craft) plus the parts shop. The gap at the back of the hub is for the giant Christmas tree.
 - **Ten fight rings** around the edge, one per player in a 10-player server. Each has a canvas, ropes, two floodlight towers, a hanging four-sided scoreboard, a name sign and a bleacher with 7 robot spectators.
 - **Rings are for watching only:** four invisible solid walls (26 studs tall) just outside the ropes. Walking up to a ring spectates its fight.
 - **Detail:** crate stacks and barrels, steaming floor vents, cables between the floodlights and on the floor, oil stains, a factory skyline outside the fence.
@@ -182,7 +182,7 @@ Hooks for other owners:
 
 - `WorldBuilder` makes ten `WeldSlots` around the spawn and the station models in `ServerStorage.IRONCLASH_WeldStations` (four basic stations; `Services/StationLooks` dresses them so all twelve levels look different). `Services/WeldStations` gives each player a slot, the hood and the torch; `World/WeldFx` draws the arc, sparks and sign on each client.
 - `World/RingFights` replays nearby fights in their rings and flies two drones per ring (`Shared/Combat/DroneCam`, springs only, stays above the ropes). `World/LiveBoard` shows the active drone's picture on both billboards; with no fight on, the champion warms up.
-- `Services/ShopStall` builds the parts shop between Trading and Showcase; `World/ShopStall` shows the stock, the dealer and the countdown. `World/CrowdSound` plays the crowd.
+- `Services/ShopStall` builds the parts shop where the Showcase used to be, between Trading and Robots, with a stock yard and a repair yard on its sides; `World/ShopStall` shows the stock, the dealer and the countdown. `World/CrowdSound` plays the crowd.
 - `World/ChampionStatue`: any part tagged `ChampionStatue` (attribute `Scale`) gets the shadow-boxing champion.
 - Everything calms down with "Reduce effects".
 

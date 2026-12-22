@@ -18,6 +18,7 @@
 	  { Kind = "RobotKit", Rarity }   one Mk1 part for every category the player has no part for
 	  { Kind = "Boost", Id, Modifier, Value, Seconds }            Core BoostService
 	  { Kind = "Unlock", Id }                                     Config.Titles
+	  { Kind = "Cosmetic", Id }                                   Config.Cosmetics with Source = "Achievement"
 ]]
 
 local function scrap(amount: number)
@@ -41,16 +42,16 @@ return {
 	{ Id = "WarmedUp", Group = "Starter", DisplayName = "Warmed Up", Metric = "BattleWins", Goal = 3, Rewards = { credits(50) } },
 
 	-- Collection entries = a part line at a rarity (Core's Collection.Discovered).
-	{ Id = "Finds5", Group = "Collection", DisplayName = "Parts Drawer", Metric = "Finds", Goal = 5, Rewards = { scrap(500) } },
-	{ Id = "Finds10", Group = "Collection", DisplayName = "Scavenger", Metric = "Finds", Goal = 10, Luck = 0.02, Rewards = { unlock("Scavenger") } },
-	{ Id = "Finds20", Group = "Collection", DisplayName = "Full Shelves", Metric = "Finds", Goal = 20, Luck = 0.03, Rewards = { credits(150), unlock("ShowcasePlinth") } },
-	{ Id = "Finds30", Group = "Collection", DisplayName = "Curator", Metric = "Finds", Goal = 30, Rewards = { cores(5), unlock("Curator") } },
-	{ Id = "Finds45", Group = "Collection", DisplayName = "Archivist", Metric = "Finds", Goal = 45, Luck = 0.05, Rewards = { cores(10) } },
-	{ Id = "Finds60", Group = "Collection", DisplayName = "Master Collector", Metric = "Finds", Goal = 60, Luck = 0.1, Rewards = { unlock("MasterCollector"), unlock("GoldenWorkbench") } },
-	{ Id = "Mutations5", Group = "Collection", DisplayName = "Odd Finishes", Metric = "MutationFinds", Goal = 5, Rewards = { credits(100) } },
-	{ Id = "Mutations20", Group = "Collection", DisplayName = "Mutation Hunter", Metric = "MutationFinds", Goal = 20, Rewards = { cores(5), unlock("MutationHunter") } },
+	{ Id = "Finds5", Group = "Collection", DisplayName = "Parts Drawer", Metric = "Finds", Goal = 5, Rewards = { scrap(250) } },
+	{ Id = "Finds10", Group = "Collection", DisplayName = "Scavenger", Metric = "Finds", Goal = 10, Luck = 0.01, Rewards = { unlock("Scavenger") } },
+	{ Id = "Finds20", Group = "Collection", DisplayName = "Full Shelves", Metric = "Finds", Goal = 20, Luck = 0.01, Rewards = { credits(50), unlock("ShowcasePlinth") } },
+	{ Id = "Finds30", Group = "Collection", DisplayName = "Curator", Metric = "Finds", Goal = 30, Rewards = { cores(2), unlock("Curator") } },
+	{ Id = "Finds45", Group = "Collection", DisplayName = "Archivist", Metric = "Finds", Goal = 45, Luck = 0.02, Rewards = { cores(4) } },
+	{ Id = "Finds60", Group = "Collection", DisplayName = "Master Collector", Metric = "Finds", Goal = 60, Luck = 0.04, Rewards = { unlock("MasterCollector"), unlock("GoldenWorkbench") } },
+	{ Id = "Mutations5", Group = "Collection", DisplayName = "Odd Finishes", Metric = "MutationFinds", Goal = 5, Rewards = { credits(40) } },
+	{ Id = "Mutations20", Group = "Collection", DisplayName = "Mutation Hunter", Metric = "MutationFinds", Goal = 20, Rewards = { cores(2), unlock("MutationHunter") } },
 	{ Id = "Rare1", Group = "Collection", DisplayName = "Myth Seeker", Metric = "RareFinds", Goal = 1, Rewards = { unlock("MythSeeker") } },
-	{ Id = "Rare10", Group = "Collection", DisplayName = "Beyond Legend", Metric = "RareFinds", Goal = 10, Rewards = { cores(15) } },
+	{ Id = "Rare10", Group = "Collection", DisplayName = "Beyond Legend", Metric = "RareFinds", Goal = 10, Rewards = { cores(5) } },
 
 	{ Id = "Pve10", Group = "Battle", DisplayName = "Street Cleared", Metric = "PveCleared", Goal = 10, Rewards = { credits(100) } },
 	{ Id = "Pve20", Group = "Battle", DisplayName = "Elite Cleared", Metric = "PveCleared", Goal = 20, Rewards = { credits(250) } },

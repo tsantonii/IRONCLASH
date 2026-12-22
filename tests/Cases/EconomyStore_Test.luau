@@ -214,7 +214,8 @@ return function(t)
 		expect.equal(Store.Passes.DoubleLuck.Id, 0)
 		for kind, items in { Passes = Store.Passes, Products = Store.Products } do
 			for key, item in items do
-				if key ~= "DoubleLuck" then
+				-- The show-only packs are hidden until their pass is created and its id pasted.
+				if key ~= "DoubleLuck" and item.Cosmetics == nil then
 					if not (type(item.Id) == "number" and item.Id > 0) then
 						error(`{kind}.{key} has no Roblox id`)
 					end

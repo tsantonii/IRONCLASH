@@ -64,7 +64,7 @@ end
 local function show(item: any)
 	close(false)
 	local price = Store.GetPrice(item.Kind, item.Key)
-	local card = Ui.panel({ Name = "Offer", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, -100), Size = UDim2.fromOffset(320, 116), Parent = gui })
+	local card = Ui.panel({ Name = "Offer", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, if Ui.isTouch() then -190 else -16), Size = UDim2.fromOffset(320, 116), Parent = gui })
 	Ui.stroke(card, P.Gold, 2)
 	Ui.label({ Text = "🛒 " .. item.DisplayName .. (if price then "  ·  " .. ROBUX .. " " .. Ui.formatNumber(price) else ""), Font = Theme.Fonts.Heading, Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -44, 0, 0), Parent = card })
 	Ui.label({ Text = item.Description or "", TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small, Position = UDim2.fromOffset(12, 36), Size = UDim2.new(1, -24, 0, 0), Parent = card })

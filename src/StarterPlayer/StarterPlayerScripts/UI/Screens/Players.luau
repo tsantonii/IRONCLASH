@@ -216,7 +216,7 @@ local function render(s: any)
 	highlight(tiles, 1, "Win rate", pvpRate, percentText, P.SuccessGreen, if fights > 0 then string.format("%s W  ·  %s L vs players", n(s.Pvp.Wins), n(s.Pvp.Losses)) else "No player fights yet", if pvpRate then pvpRate / 100 else nil)
 	highlight(tiles, 2, "Net worth", s.NetWorth, n, CurrencyIcon.Colors.Credits, "All they own, in Credits", nil, "Credits")
 	highlight(tiles, 3, "Robot power", s.Power, n, P.NeonOrange, "Best ever " .. n(s.BestPower or 0))
-	highlight(tiles, 4, "Rating", s.Rating, n, P.Gold, if s.Rating then tostring(s.Division) .. "  ·  best " .. n(s.PeakRating) else "Not ranked yet")
+	highlight(tiles, 4, "Best streak", s.BestStreak, n, P.Gold, "Player fights won in a row")
 
 	section(3, "FIGHTS", P.WarningRed, {
 		{ "Total wins", n(s.Pvp.Wins + s.Pve.Wins) },
@@ -226,7 +226,6 @@ local function render(s: any)
 		{ "Challenge win rate", percentText(pveRate) },
 		{ "Challenge level reached", n(s.PveCleared) },
 		{ "Bosses beaten", n(s.BossWins) },
-		{ "Best win streak", n(s.BestStreak) },
 		{ "Championships won", n(s.Cups), if s.Cups > 0 then P.Gold else nil },
 		{ "Tournaments played", n(s.CupsPlayed) },
 	})
@@ -317,7 +316,7 @@ end
 ----------------------------------------------------------------------
 
 local MEDALS = { P.Gold, Color3.fromRGB(206, 216, 228), Color3.fromRGB(214, 138, 82) }
-local ORDER: { { Id: string, Name: string } } = { { Id = "Global", Name = "Ranked Rating" } }
+local ORDER: { { Id: string, Name: string } } = {}
 do
 	local ids = {}
 	for id in Boards do
@@ -337,8 +336,6 @@ local boardButtons: { [string]: TextButton } = {}
 local function boardValue(id: string, entry: any): string
 	if id == "PlayTime" then
 		return playTime(entry.Value)
-	elseif id == "Global" and entry.Division then
-		return Ui.formatNumber(entry.Value) .. "  ·  " .. tostring(entry.Division)
 	end
 	return Ui.formatNumber(entry.Value)
 end
@@ -350,7 +347,7 @@ local function renderBoard(value: any)
 	if value.EndsAt then
 		note ..= "  ·  starts again in " .. Ui.formatDuration(value.EndsAt - Ui.serverNow())
 	end
-	local waiting = value.Id ~= "Global" and value.UpdatedAt == nil and #value.Entries == 0
+	local waiting = value.UpdatedAt == nil and #value.Entries == 0
 	local own = nil
 	for i, entry in value.Entries do
 		local mine = entry.UserId == me.UserId

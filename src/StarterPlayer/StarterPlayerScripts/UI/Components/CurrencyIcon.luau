@@ -170,9 +170,19 @@ function CurrencyIcon.new(props: { [string]: any }, id: string): Frame
 	return root
 end
 
--- Puts the icon at the left end of a price button.
-function CurrencyIcon.onButton(button: GuiObject, id: string, size: number?): Frame
-	return CurrencyIcon.new({ Size = size or 22, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = button }, id)
+-- Puts the icon at the left end of a price button. The words get the room that is left and shrink to fit it,
+-- so they never run under the icon, however narrow the button is.
+function CurrencyIcon.onButton(button: TextButton, id: string, size: number?): Frame
+	local s = size or 22
+	local room = 10 + s + 6
+	local pad = Ui.make("UIPadding", { PaddingLeft = UDim.new(0, room), PaddingRight = UDim.new(0, 10), Parent = button })
+	Ui.make("UITextSizeConstraint", { MaxTextSize = button.TextSize, MinTextSize = 8, Parent = button })
+	button.TextScaled = true
+	local icon = CurrencyIcon.new({ Size = s, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10 - room, 0.5, 0), Parent = button }, id)
+	icon:GetPropertyChangedSignal("Visible"):Connect(function()
+		pad.PaddingLeft = UDim.new(0, if icon.Visible then room else 10)
+	end)
+	return icon
 end
 
 function CurrencyIcon.bump(icon: Frame)
