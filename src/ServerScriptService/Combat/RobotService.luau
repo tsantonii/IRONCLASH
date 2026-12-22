@@ -246,6 +246,8 @@ local function visualOf(parts: any): any
 			Mutation = component.Mutation,
 			Variant = component.Variant,
 			Seed = type(component.Visual) == "table" and component.Visual.Seed or nil,
+			Condition = component.Condition,
+			Tag = component.Tag,
 		}
 	end
 	return visual

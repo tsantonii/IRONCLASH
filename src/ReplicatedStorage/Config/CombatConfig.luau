@@ -310,6 +310,7 @@ CombatConfig.Presentation = table.freeze({
 		Common = Color3.fromRGB(190, 190, 190), Uncommon = Color3.fromRGB(90, 200, 90), Rare = Color3.fromRGB(70, 140, 255),
 		Epic = Color3.fromRGB(170, 80, 255), Legendary = Color3.fromRGB(255, 170, 40), Mythic = Color3.fromRGB(255, 60, 90),
 		Divine = Color3.fromRGB(255, 240, 150), Celestial = Color3.fromRGB(120, 230, 255), Secret = Color3.fromRGB(30, 30, 30),
+		Relic = Color3.fromRGB(255, 120, 50), Seasonal = Color3.fromRGB(90, 255, 225),
 		Exclusive = Color3.fromRGB(255, 90, 200),
 	}),
 	-- Mechanic banners.
