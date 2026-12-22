@@ -183,11 +183,44 @@ return function(t)
 	-- Shop
 
 	t.test("items without a Roblox id are hidden and can't be bought", function()
-		local kit = ProgressionTestKit.new()
+		local config = storeConfig()
+		config.Passes.DoubleLuck.Id = 0
+		config.Products.LuckBoost.Id = 0
+		local kit = ProgressionTestKit.new({ configs = { Store = config }, saveNow = function()
+			return true
+		end })
 		local p = kit:join()
 		local shop = kit.eco.Store:GetStore(p)
-		expect.equal(#shop.Passes + #shop.Products, 0)
+		for _, item in shop.Passes do
+			expect.truthy(item.Key ~= "DoubleLuck")
+		end
+		for _, item in shop.Products do
+			expect.truthy(item.Key ~= "LuckBoost")
+		end
+		local passes, products = 0, 0
+		for _ in Store.Passes do
+			passes += 1
+		end
+		for _ in Store.Products do
+			products += 1
+		end
+		expect.equal(#shop.Passes, passes - 1)
+		expect.equal(#shop.Products, products - 1)
 		expect.equal(select(2, kit.eco.Store:Buy(p, "Pass", "DoubleLuck")), "not_for_sale")
+		expect.equal(select(2, kit.eco.Store:Buy(p, "Product", "LuckBoost")), "not_for_sale")
+	end)
+
+	t.test("the shipped store: 2x Luck stays off sale, every other item has a Roblox id", function()
+		expect.equal(Store.Passes.DoubleLuck.Id, 0)
+		for kind, items in { Passes = Store.Passes, Products = Store.Products } do
+			for key, item in items do
+				if key ~= "DoubleLuck" then
+					if not (type(item.Id) == "number" and item.Id > 0) then
+						error(`{kind}.{key} has no Roblox id`)
+					end
+				end
+			end
+		end
 	end)
 
 	t.test("luck items are never offered where paid random items are restricted", function()
