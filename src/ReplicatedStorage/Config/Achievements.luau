@@ -26,10 +26,10 @@ Achievements.Colors = {
 	Legendary = Color3.fromRGB(214, 150, 20),
 } :: { [string]: Color3 }
 
--- The shops of `Professional Tourist`: models in the map (tools/WorldBuilder), and how near counts as a visit.
+-- The shops of `Professional Tourist`: models in the map (tools/WorldBuilder; PartsShop: Services/ShopStall), and how near counts as a visit.
 Achievements.Shops = {
 	"FightClub", "UpgradeStation", "CollectionHall", "EventBoard", "TradingPlaza",
-	"InspectionBay", "AssemblyStation", "ComponentStorage", "CraftStation",
+	"PartsShop", "AssemblyStation", "ComponentStorage", "CraftStation",
 }
 Achievements.ShopRange = 16 -- studs
 Achievements.MaxWalkSpeed = 45 -- studs a second: anything faster was a teleport or a cheat
@@ -75,7 +75,7 @@ add("Ring", "Dodge250", "Medium", "Can't Touch This Chassis", "Dodge 250 punches
 add("Ring", "Perfect10", "Hard", "Not a Scratch", "Win 10 fights with more than 90% health left.", "PerfectWins", 10, { cores(6), credits(200), title("FactoryFresh") })
 add("Ring", "Crit500", "Hard", "Calculated Violence", "Land 500 critical hits.", "Crits", 500, { cores(6), credits(200), title("Calculator") })
 add("Ring", "Boss25", "Hard", "Middle Management", "Beat 25 bosses.", "BossWins", 25, { cores(8), part("Epic"), title("BossOfBosses") })
-add("Ring", "Streak10", "Extreme", "Somebody Stop Them", "Win 10 casual or ranked fights in a row.", "BestStreak", 10, { cores(15), part("Legendary"), title("Unstoppable") })
+add("Ring", "Streak10", "Extreme", "Somebody Stop Them", "Win 10 casual fights in a row.", "BestStreak", 10, { cores(15), part("Legendary"), title("Unstoppable") })
 add("Ring", "KO1000", "Legendary", "The Thousand Bells", "Win 1,000 fights by knockout.", "KoWins", 1000, { cores(50), part("Divine"), title("ThousandBells"), cosmetic("KO_Confetti") })
 
 ---------------------------------------------------------------- Nuts and Bolts

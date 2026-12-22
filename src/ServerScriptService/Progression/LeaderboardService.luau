@@ -7,7 +7,7 @@
 	score here can only go up within its period, so a late write from an old server never lowers one.
 
 	  service:Get(boardId) -> { Id, DisplayName, ValueName, Entries, UpdatedAt?, EndsAt? }?   cached, no yields
-	      Entries = { { Rank, UserId, Name, Value } }    "Global" = Person 2's ranked board, with Division
+	      Entries = { { Rank, UserId, Name, Value } }
 	  service:AddPoints(player, points)          weekly points
 	  service:SubmitSeason(player, key, total)   Event Tokens earned this season
 	  service:SubmitAllTime(player, slow?)       call when data changed; writes only what improved.
@@ -41,7 +41,6 @@ export type Deps = {
 	-- { Raise(userId, value), Top(count) -> { { UserId, Value } } }, or nil if DataStores can't be used. May yield and error.
 	store: (name: string) -> any?,
 	getNames: (userIds: { number }) -> { [number]: string }, -- may yield
-	global: () -> any?, -- Combat's Leaderboard:Get()
 	notify: (player: any, payload: any) -> (),
 }
 
@@ -202,14 +201,6 @@ function Class._period(self: any, id: string): (string?, number?)
 end
 
 function Class.Get(self: any, boardId: string): any?
-	if boardId == "Global" then
-		local ranked = self._deps.global()
-		local entries = {}
-		for _, e in ranked and ranked.Entries or {} do
-			table.insert(entries, { Rank = e.Rank, UserId = e.UserId, Name = e.Name, Value = e.Rating, Division = e.Division })
-		end
-		return { Id = "Global", DisplayName = "Ranked", ValueName = "Rating", Entries = entries }
-	end
 	local board = self._deps.config.Boards[boardId]
 	if board == nil then
 		return nil

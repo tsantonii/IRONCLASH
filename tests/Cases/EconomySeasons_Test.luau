@@ -231,14 +231,8 @@ return function(t)
 		expect.equal(kit.boards[Leaderboards.Boards.Season.Store .. "_WinterTest1"][p.UserId], 110)
 	end)
 
-	t.test("the global board is Combat's ranked board", function()
-		local kit = ProgressionTestKit.new()
-		expect.equal(#kit.eco.Boards:Get("Global").Entries, 0)
-		kit.ranked = { Entries = { { Rank = 1, UserId = 9, Name = "Ace", Rating = 1500, Division = "Gold" } } }
-		expect.deepEqual(kit.eco.Boards:Get("Global").Entries[1], { Rank = 1, UserId = 9, Name = "Ace", Value = 1500, Division = "Gold" })
-	end)
-
 	t.test("an unknown board is refused", function()
 		expect.equal(ProgressionTestKit.new().eco.Boards:Get("Nope"), nil)
+		expect.equal(ProgressionTestKit.new().eco.Boards:Get("Global"), nil) -- the ranked board is gone
 	end)
 end

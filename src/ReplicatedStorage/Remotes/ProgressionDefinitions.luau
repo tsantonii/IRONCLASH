@@ -69,7 +69,7 @@ return {
 	-- () -> true   stop dancing
 	Progression_StopEmote = act({}, 2),
 
-	-- (boardId: a Config.Leaderboards board or "Global") -> entries
+	-- (boardId: a Config.Leaderboards board) -> entries
 	Progression_GetLeaderboard = get({ ID }),
 
 	-- (userId) -> the player's public stats card (PlayerStatsService), wherever they are

@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ui = require(script.Parent.Lib.Ui)
 local PartIcon = require(script.Parent.Components.PartIcon)
+local PartAbility = require(script.Parent.Components.PartAbility)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local Components = require(ReplicatedStorage.Config.Components) :: any
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
@@ -92,7 +93,8 @@ function RobotInspect.Open(player: Player, show: any)
 			table.insert(words, part.Tag)
 		end
 		Ui.label({ Text = table.concat(words, "  ·  "), Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, TextColor3 = if part.Rarity == "Secret" then P.White else rarity.Color, Position = UDim2.fromOffset(72, 28), Size = UDim2.new(1, -80, 0, 0), Parent = row })
-		Ui.label({ Text = string.format("%s  ·  Level %d  ·  Condition %d", category, part.Level or 0, part.Condition or 100), TextSize = Theme.TextSize.Small - 1, TextColor3 = P.Steel400, Position = UDim2.fromOffset(72, 47), Size = UDim2.new(1, -80, 0, 0), Parent = row })
+		local ability = PartAbility.of(part.DefinitionId)
+		Ui.label({ Text = string.format("%s  ·  Level %d  ·  Condition %d%s", category, part.Level or 0, part.Condition or 100, if ability then "  ·  " .. ability.Name else ""), TextSize = Theme.TextSize.Small - 1, TextColor3 = P.Steel400, Position = UDim2.fromOffset(72, 47), Size = UDim2.new(1, -80, 0, 0), Parent = row })
 	end
 end
 

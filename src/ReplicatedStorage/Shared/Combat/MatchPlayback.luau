@@ -28,7 +28,7 @@ end
 
 -- Checks the parts of a packet the playback relies on. Nil if fine, else a reason.
 function MatchPlayback.Validate(packet: any): string?
-	if type(packet) ~= "table" or type(packet.Games) ~= "table" or #packet.Games == 0 or #packet.Games > 3 then
+	if type(packet) ~= "table" or type(packet.Games) ~= "table" or #packet.Games == 0 or #packet.Games > 5 then
 		return "InvalidPacket"
 	end
 	for _, key in { "Intro", "Outro", "Gap" } do
@@ -118,6 +118,32 @@ end
 
 function MatchPlayback:IsDone(): boolean
 	return self._done
+end
+
+--[[
+	The rest of the fight changed (BattlePatch): carry on with the new packet from the same moment.
+	`from` is the battle time from which it is different. Anything new that should already have happened comes with
+	the next Advance if it is under half a second old, and is skipped silently if it is older. False if the fight was over here already.
+]]
+function MatchPlayback:Patch(packet: any, from: number): boolean
+	local phase = self._state.Phase
+	if self._done or phase == "Outro" or phase == "Done" then
+		return false
+	end
+	local time = self._time
+	local cut = math.max(from, time - 0.5) - 1e-6
+	self._packet = packet
+	self._timeline = MatchPlayback._buildTimeline(packet)
+	self._cursor = 0
+	self._state = { Game = 1, Health = table.clone(packet.Games[1].StartHealth), Energy = { A = 0, B = 0 }, Phase = "Intro" }
+	for _, entry in self._timeline do
+		if entry.At > time or entry.At >= cut then
+			break
+		end
+		self._cursor += 1
+		self:_apply(entry.Step)
+	end
+	return true
 end
 
 -- Current game, health, energy and phase ("Intro", "Fighting", "Gap", "Outro", "Done").

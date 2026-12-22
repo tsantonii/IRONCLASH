@@ -8,7 +8,7 @@
 	board picks a different one and moves on now and then. With none, a drone films the champion warming up.
 
 	The picture is a ViewportFrame with its own small copy of the ring and robots playing the same server log.
-	It only runs while the player can actually see that side of the board, about 30 times a second.
+	It only runs while the player can actually see that side of the board, about 30 times a second up close.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,6 +25,9 @@ local RED, BLUE, GOLD = Color3.fromRGB(235, 60, 70), Color3.fromRGB(50, 160, 255
 local DARK, DIM, WHITE = Color3.fromRGB(16, 18, 22), Color3.fromRGB(150, 158, 172), Color3.fromRGB(240, 244, 250)
 local SEE_DISTANCE = 330
 local FRAME = 1 / 30
+local FAR_FRAME = 1 / 12 -- a board further away than FAR moves less often: there are six
+local FAR = 150
+local LINGER = 1.5 -- seconds a board keeps its robots after the player looks away
 local STAY = 27 -- seconds on one fight while others are on
 
 local function make(className: string, props: { [string]: any }): any
@@ -200,23 +203,39 @@ end
 
 function LiveBoard:Step(dt: number)
 	self._since += dt
-	if self._since < FRAME then
+	if self._since < (self._frame or FRAME) then
 		return
 	end
 	local step = self._since
 	self._since = 0
 	local camera = workspace.CurrentCamera
 	local toEye = if camera then camera.CFrame.Position - self._part.Position else Vector3.zero
-	local seen = camera ~= nil
-		and toEye.Magnitude < SEE_DISTANCE
-		and toEye:Dot(self._part.CFrame:VectorToWorldSpace(self._normal)) > 0
-		and (self._part.Position - camera.CFrame.Position):Dot(camera.CFrame.LookVector) > -20
+	local seen = false
+	if camera and toEye.Magnitude < SEE_DISTANCE and toEye:Dot(self._part.CFrame:VectorToWorldSpace(self._normal)) > 0 then
+		-- In the picture, give or take the board's own size.
+		local at = camera.CFrame:PointToObjectSpace(self._part.Position)
+		local half = math.tan(math.rad(camera.FieldOfView / 2)) * math.max(-at.Z, 0)
+		local view = camera.ViewportSize
+		local across = half * view.X / math.max(view.Y, 1)
+		local size = self._part.Size.X * 0.7
+		seen = at.Z < size and math.abs(at.X) < across + size and math.abs(at.Y) < half + size
+	end
+	self._frame = if toEye.Magnitude > FAR then FAR_FRAME else FRAME
 	if self.View.Visible ~= seen then
 		self.View.Visible = seen
 	end
 	if not seen then
-		self:_clear() -- it picks the fight up at the right moment when the player looks again
+		self._away = (self._away or 0) + step
+		if self._away > LINGER then
+			self:_clear() -- it picks the fight up at the right moment when the player looks again
+		end
 		return
+	end
+	if (self._away or 0) > 0 then
+		if self._stage and self._away > 0.4 then
+			self:_clear()
+		end
+		self._away = 0
 	end
 	local b = self._battle
 	if b then
@@ -229,6 +248,10 @@ function LiveBoard:Step(dt: number)
 		end
 		if b.Forfeit then
 			self._stage:Stop(b.Winner)
+		end
+		local newest, _, from = BattleFeed.GetPacket(b.BattleId)
+		if newest and from and newest ~= self._stage.Packet then
+			self._stage:Patch(newest, from)
 		end
 		self._stage:Step(step)
 	else

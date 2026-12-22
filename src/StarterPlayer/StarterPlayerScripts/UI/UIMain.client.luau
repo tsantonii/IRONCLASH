@@ -73,6 +73,7 @@ end
 -- These look after the world, so one failing never stops the rest of the interface.
 for name, mod in {
 	FightScreens = FightScreens,
+	FlyingScreens = require(WorldFolder:WaitForChild("FlyingScreens")),
 	Crowd = Crowd,
 	Sprint = Sprint,
 	WeldFx = WeldFx,
@@ -215,6 +216,18 @@ require(ReplicatedStorage.Shared.ProgressionClient).OnNotice(function(notice)
 		Hud.SetBookReady(notice.Ready)
 	elseif notice.Type == "PassesChanged" or notice.Type == "Purchase" then
 		CosmeticData.Load()
+	end
+end)
+
+-- The result card after a fight draws what it paid with our currency pictures.
+local victoryCard = ReplicatedStorage.Shared:WaitForChild("Combat"):WaitForChild("VictoryCard");
+(require(victoryCard) :: any).Icon = require(UI.Components.CurrencyIcon).new
+
+-- A fight starts (a match was found, a challenge accepted): whatever menu is open makes way.
+local me = game:GetService("Players").LocalPlayer :: Player
+me:WaitForChild("PlayerGui").ChildAdded:Connect(function(child)
+	if child.Name == "CombatHUD" then
+		ScreenManager.Close()
 	end
 end)
 

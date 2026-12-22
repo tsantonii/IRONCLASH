@@ -164,7 +164,9 @@ function FightStage:_place()
 	if walking ~= self._walking then
 		self._walking = walking
 		for _, rig in self.Rigs do
-			rig:Play(if walking then "Walk" else "Idle", { Fade = 0.2 })
+			if walking or not rig:Taunt() then
+				rig:Play(if walking then "Walk" else "Idle", { Fade = 0.2 })
+			end
 		end
 	end
 end
@@ -224,6 +226,32 @@ function FightStage:_event(e: any)
 			local power = if e.Kind == "Titan" or e.Kind == "Inferno" then 1 elseif e.Crit then 0.75 elseif e.Heavy then 0.5 else 0.25
 			local off = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 0.9 * rig.Scale
 			self._sparks:Hit(chest + off, chest - from:GetChest(), if e.Result == "Block" then power * 0.5 else power, if e.Result == "Block" or e.Crit then self._flash.Color else nil)
+		end
+	end
+end
+
+-- The rest of the fight changed (BattleFeed.GetPacket gave a new packet).
+function FightStage:Patch(packet: any, from: number)
+	if self._stopped or not self.Playback:Patch(packet, from) then
+		return
+	end
+	self.Packet = packet
+	self._motion = FightMotion.new(packet, P.FightGap * P.RigScale)
+	self._windups = CombatPresenter.Windups(packet)
+	self._next = 1
+	local time = self.Playback:GetTime()
+	while self._windups[self._next] and self._windups[self._next].At < time do
+		self._next += 1
+	end
+	-- What this screen showed may not have happened after all.
+	local state = self.Playback:GetState()
+	for side, rig in self.Rigs do
+		if state.Health[side] > 0 and rig:IsDown() and state.Phase == "Fighting" then
+			rig:Play("Idle", { Fade = 0.3 })
+			self.Down = nil
+		elseif state.Health[side] <= 0 and not rig:IsDown() then
+			rig:Play(self:_koAnim(side), { Fade = 0.1 })
+			self.Down = side
 		end
 	end
 end

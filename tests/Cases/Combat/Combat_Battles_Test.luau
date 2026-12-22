@@ -1,4 +1,4 @@
--- BattleService: PvE flow, queues, ranked, challenges, best of three, spectating, disconnects, load.
+-- BattleService: PvE flow, queue, challenges, best of three, spectating, disconnects, load.
 return function(t)
 	local expect = t.expect
 	local function kit()
@@ -49,7 +49,7 @@ return function(t)
 	end)
 	t.test("invalid battle requests are refused", function()
 		local k = K.new(); local p = strong(k)
-		for _, bad in { 0, 31, 2.5, "1", nil } do expect.equal(select(2, k.battles:StartPve(p, bad)), "InvalidLevel") end
+		for _, bad in { 0, 61, 2.5, "1", nil } do expect.equal(select(2, k.battles:StartPve(p, bad)), "InvalidLevel") end
 		k.battles:StartPve(p, 1)
 		expect.equal(select(2, k.battles:StartPve(p, 1)), "Busy")
 		expect.equal(select(2, k.battles:JoinQueue(p, "Casual")), "Busy")
@@ -77,32 +77,18 @@ return function(t)
 		for _ = 1, 10 do k.clock += 60; k.battles:Update() end
 		expect.falsy(k.battles:IsBusy(newbie))
 	end)
-	t.test("ranked changes ratings, uses normalised stats and reports the division", function()
+	t.test("there is no ranked queue any more, and both owners' names are on the fight", function()
 		local k = K.new()
-		local a, b = k:player({ quality = 0.6 }), k:player({ quality = 0.6 })
-		k.battles:JoinQueue(a, "Ranked"); k.battles:JoinQueue(b, "Ranked"); k.battles:Update()
-		local battle = k.battles:GetBattleOf(a)
-		expect.equal(battle.Mode, "Ranked")
-		local raw = k.robots:GetFighter(a)
-		expect.truthy(battle.Fighters.A.Stats.MaxHealth ~= raw.Stats.MaxHealth)
-		k:finishAll()
-		local ra, rb = k.robots:GetArea(a).Pvp, k.robots:GetArea(b).Pvp
-		if battle.Winner ~= "Draw" then
-			expect.truthy(ra.Rating ~= 1000); expect.equal(ra.Rating - 1000, 1000 - rb.Rating)
-		end
-		expect.equal(ra.Games, 1)
-		expect.truthy(k.finished[1].outcome.Division ~= nil)
-		-- Each player's packet names both owners (two robots can share a name), and the result card
-		-- gets each side's rating change and division.
+		local a, b = k:player(), k:player()
+		expect.equal(select(2, k.battles:JoinQueue(a, "Ranked")), "InvalidMode")
+		k.battles:JoinQueue(a, "Casual"); k.battles:JoinQueue(b, "Casual"); k.battles:Update(); k:finishAll()
 		local packet = k:sentTo(a, "Combat_BattleStarted")[1]
 		expect.equal(packet.Fighters.A.OwnerName, a.Name)
 		expect.equal(packet.Fighters.B.OwnerName, b.Name)
 		local summary = k:sentTo(a, "Combat_BattleFinished")[1]
-		expect.equal(type(summary.Division.A), "string")
-		expect.equal(type(summary.Division.B), "string")
-		expect.equal(type(summary.RatingChange.A), "number")
+		expect.equal(summary.Division, nil); expect.equal(summary.RatingChange, nil)
 	end)
-	t.test("casual games don't change rating", function()
+	t.test("casual games count in the record, and the old rating stays as it was", function()
 		local k = K.new()
 		local a, b = k:player(), k:player()
 		k.battles:JoinQueue(a, "Casual"); k.battles:JoinQueue(b, "Casual"); k.battles:Update(); k:finishAll()

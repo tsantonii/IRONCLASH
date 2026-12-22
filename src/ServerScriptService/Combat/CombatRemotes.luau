@@ -19,7 +19,7 @@ local function reply(value: any, err: string?): any
 	return { ok = true, Value = value }
 end
 
--- Binds every client -> server handler. bind = RemoteGuard.Bind; services = { Robots, Battles, Players, Send?, Leaderboard? }.
+-- Binds every client -> server handler. bind = RemoteGuard.Bind; services = { Robots, Battles, Players, Send?, Styles? }.
 function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 	local robots, battles, Players = services.Robots, services.Battles, services.Players
 	local function pushProfile(player: Player)
@@ -42,14 +42,6 @@ function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 		if ok then pushProfile(player) end
 		return reply(ok, err)
 	end)
-	bind("Combat_SetAbilities", function(player, index, a1, a2)
-		local list = {}
-		if a1 then table.insert(list, a1) end
-		if a2 then table.insert(list, a2) end
-		local ok, err = robots:SetAbilities(player, index, list)
-		if ok then pushProfile(player) end
-		return reply(ok, err)
-	end)
 	bind("Combat_StartPve", function(player, level)
 		local battle, err = battles:StartPve(player, level)
 		return reply(battle and battle.Id, err)
@@ -60,9 +52,9 @@ function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 	bind("Combat_LeaveQueue", function(player)
 		return reply(battles:LeaveQueue(player))
 	end)
-	bind("Combat_Challenge", function(player, targetUserId, bestOf, private)
+	bind("Combat_Challenge", function(player, targetUserId, bestOf, private, rule)
 		local target = Players:GetPlayerByUserId(targetUserId)
-		return reply(battles:Challenge(player, target, bestOf, private))
+		return reply(battles:Challenge(player, target, bestOf, private, rule))
 	end)
 	bind("Combat_RespondChallenge", function(player, challengeId, accept)
 		return reply(battles:RespondChallenge(player, challengeId, accept))
@@ -101,11 +93,8 @@ function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 	bind("Combat_GetFeed", function(_player)
 		return reply(battles:GetFeed())
 	end)
-	bind("Combat_GetLeaderboard", function(_player)
-		if services.Leaderboard == nil then
-			return reply(nil, "Unavailable")
-		end
-		return reply(services.Leaderboard:Get())
+	bind("Combat_HitCircle", function(player, kind, beat)
+		return reply(battles:HitCircle(player, kind, beat))
 	end)
 end
 

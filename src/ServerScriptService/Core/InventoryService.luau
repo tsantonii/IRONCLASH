@@ -77,6 +77,7 @@ export type Deps = {
 	modifiers: any?, -- ModifierService: luck and boosts for Lucky grants
 	season: any?, -- SeasonState
 	isEquipped: (player: any, uid: string) -> boolean,
+	unequip: ((player: any, uid: string) -> ())?, -- takes a part off every robot (TakeOut with Unequip)
 	now: () -> number,
 	log: (string) -> (),
 }
@@ -391,14 +392,19 @@ end
 
 -- Removes a part to be held outside the inventory (a market listing) and returns a full plain copy.
 -- Never yields. The caller stores the copy in the same player's data before anything can save.
+-- opts.Unequip: a part on a robot comes off it instead of being refused. A locked part is always refused.
 function Class.TakeOut(self: any, player: any, uid: string, reason: string, opts: any?): (boolean, any)
 	local err = self:_checkRemovable(player, uid)
-	if err then
+	local unequip = if err == "equipped" and opts and opts.Unequip == true then self._deps.unequip else nil
+	if err and not unequip then
 		return false, err
 	end
 	local original = self:_components(player)[uid]
 	if original.PaidRandom and not (opts and opts.AllowPaidRandom == true) then
 		return false, "paid_item"
+	end
+	if unequip then
+		unequip(player, uid)
 	end
 	local copy = copyComponent(original)
 	self._deps.data:Update(player, "Inventory", function(inventory)

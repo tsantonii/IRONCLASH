@@ -9,7 +9,7 @@
 --   AbilityUsed(side, abilityId, cooldownSeconds)
 --   SetTimer(seconds) / SetSeries(winners, current)
 --   Banner(text, color, seconds?)   big centre text (KO!, ability names, VICTORY ...)
---   ShowResult(lines, color)        result card with a Close button
+--   ShowResult(info, onClose)       the result card (VictoryCard); ShowRewards(rewards, limited?) adds what it paid
 --   OnSpeed(callback)               the 2x button was pressed
 --   SetSpeed(speed, votes, voters)  how the button looks; voters = players who must want it (0 hides it)
 --   Step(dt) / Destroy()
@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
+local VictoryCard = require(script.Parent.VictoryCard) :: any
 local P = CombatConfig.Presentation
 
 local CombatHUD = {}
@@ -105,7 +106,7 @@ function CombatHUD.new(parent: Instance?)
 		local energy = bar(panel, UDim2.fromOffset(0, 72), UDim2.new(1, 0, 0, 7), Color3.fromRGB(255, 210, 60), mirrored)
 		local slots = {}
 		-- The slots share the panel's width (a phone panel is ~240 px), up to 126 px each.
-		local count = CombatConfig.MaxEquippedAbilities
+		local count = CombatConfig.MaxEquippedAbilities + 1 -- the last one is the passive
 		local row = frame(panel, { Position = UDim2.fromOffset(0, 84), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 })
 		local rowLayout = Instance.new("UIListLayout")
 		rowLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -142,7 +143,7 @@ function CombatHUD.new(parent: Instance?)
 	timerStroke.Thickness = 2
 	timerStroke.Parent = self._timer
 	self._pips = {}
-	for i = 1, 3 do
+	for i = 1, 5 do
 		local pip = frame(centre, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, (i - 2) * 22, 0, 46), Size = UDim2.fromOffset(14, 10), BackgroundColor3 = Color3.fromRGB(70, 70, 80), Visible = false })
 		corner(pip, 3)
 		self._pips[i] = pip
@@ -207,9 +208,12 @@ function CombatHUD:SetFighters(packet: any)
 			then string.format("Level %d%s  ·  %s", f.Level, if f.Boss then "  ·  BOSS" else "", styleName)
 			else string.format("%s%s  ·  Power %d", if type(f.OwnerName) == "string" then f.OwnerName .. (if f.Saved then " (saved)" else "") .. "  ·  " else "", styleName, f.PowerRating or 0)
 		for i, slot in panel.Slots do
-			local id = f.Abilities and f.Abilities[i]
-			local cfg = id and CombatConfig.Abilities[id]
+			local passive = i == #panel.Slots
+			local id = if passive then f.Passive else f.Abilities and f.Abilities[i]
+			local cfg = id and (if passive then CombatConfig.Passives[id] else CombatConfig.Abilities[id])
 			slot.Id = id
+			slot.Frame.BackgroundTransparency = if passive then 0.55 else 0
+			slot.Stroke.Transparency = if passive then 0.45 else 0
 			slot.Frame.Visible = cfg ~= nil
 			if cfg then
 				slot.Text.Text = cfg.DisplayName or id
@@ -221,6 +225,7 @@ function CombatHUD:SetFighters(packet: any)
 	end
 	for i, pip in self._pips do
 		pip.Visible = packet.BestOf > 1 and i <= packet.BestOf
+		pip.Position = UDim2.new(0.5, (i - (packet.BestOf + 1) / 2) * 22, 0, 46)
 	end
 end
 
@@ -303,42 +308,18 @@ function CombatHUD:Banner(text: string, color: Color3?, seconds: number?)
 	end)
 end
 
-function CombatHUD:ShowResult(lines: { string }, color: Color3, onClose: (() -> ())?)
+-- info: see VictoryCard.new.
+function CombatHUD:ShowResult(info: any, onClose: () -> ())
 	self._fast.Visible = false
-	local card = frame(self.Gui, {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.58), Size = UDim2.fromOffset(360, 80 + #lines * 26),
-		BackgroundColor3 = Color3.fromRGB(18, 18, 24), BackgroundTransparency = 0.1, ZIndex = 10,
-	})
-	corner(card, 10)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = 2
-	stroke.Parent = card
-	for i, line in lines do
-		label(card, {
-			Position = UDim2.fromOffset(16, 12 + (i - 1) * 26), Size = UDim2.new(1, -32, 0, if i == 1 then 26 else 20),
-			Font = if i == 1 then Enum.Font.GothamBlack else Enum.Font.GothamMedium, TextColor3 = if i == 1 then color else Color3.fromRGB(220, 220, 230),
-			Text = line, ZIndex = 11,
-		})
+	info.Calm = self.ReducedMotion
+	self._result = VictoryCard.new(self.Gui, info, onClose)
+end
+
+-- What the fight paid, once the card is up.
+function CombatHUD:ShowRewards(rewards: any, limited: boolean?)
+	if self._result then
+		self._result:ShowRewards(rewards, limited)
 	end
-	local close = Instance.new("TextButton")
-	close.AnchorPoint = Vector2.new(0.5, 1)
-	close.Position = UDim2.new(0.5, 0, 1, -10)
-	close.Size = UDim2.fromOffset(140, 40)
-	close.BackgroundColor3 = color
-	close.TextColor3 = Color3.new(1, 1, 1)
-	close.Font = Enum.Font.GothamBold
-	close.TextSize = 16
-	close.Text = "Continue"
-	close.ZIndex = 11
-	close.Parent = card
-	corner(close, 6)
-	close.Activated:Connect(function()
-		if onClose then
-			onClose()
-		end
-	end)
-	self._result = card
 end
 
 function CombatHUD:Step(dt: number)
@@ -364,6 +345,9 @@ function CombatHUD:Step(dt: number)
 end
 
 function CombatHUD:Destroy()
+	if self._result then
+		self._result:Destroy()
+	end
 	self.Gui:Destroy()
 end
 

@@ -4,6 +4,20 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `core-systems` · The owner's fight and map list, built by Person 1 across the areas (each owner please review your part):
+  - **Fights:** timing circles (2x speed every 2 s, +20 stamina every 4 s), a spiral into every fight, a new victory card, no more dialogue.
+  - **PvP:** ranked removed; challenges have single, best of 3 and best of 5, and eight game modes.
+  - **Collection** rewards, luck and milestones scaled down.
+  - **World:** the Showcase is gone; the parts shop stands there with a stock yard and a repair yard.
+  - **UI:** price icons no longer cover the words on buttons and cards.
+  - SHARED_CONTRACTS v1.10. 661 tests passing.
+- 2026-12-21 · `combat-campaign` · The owner's campaign, abilities and market list, built by Person 2 across the areas:
+  - **Campaign:** 30 more fights (60 in all) with unique character designs, moves and lines; 33 new Blender animations.
+  - **Abilities** belong to parts now: 23 abilities on Systems and Neuroptics, 9 passives on Wiring. No more picking in Setup.
+  - **Market:** filters and sorting on Browse, Sell and My listings; locked and in-use marks; parts on a robot can be listed, locked ones can't.
+  - **Parts:** sell or salvage many at once.
+  - **World:** six flying fight screens, robot names in their rarest part's colours, softer footsteps.
+  - SHARED_CONTRACTS v1.9. 629 tests passing.
 - 2026-12-21 · `core-systems` · The owner's achievements and cosmetics list, built by Person 1 across the areas (each owner please review your part):
   - **Achievement Book** (J, or the book in the Collection shop): 39 one-time quests in four chapters, from Easy to Legendary, paying Scrap, Credits, Cores, parts, cosmetics and 30 new titles ("Mr. Fist of Fury"). Titles show over your head.
   - **Emotes** (V, D-pad down or the dancer button): 19 dances your character and your robot do together, the dab and the whip and nae nae included. **KO finishers** (12) and **victory cutscenes** (11, about five seconds). Only for show: nothing here changes a fight.

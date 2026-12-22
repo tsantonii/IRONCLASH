@@ -333,6 +333,23 @@ return function(t)
 		expect.equal(copies(kit, uid, { s, b }), 1)
 	end)
 
+	t.test("a part on a robot can be listed and comes off every robot; a locked one stays put", function()
+		local kit = setup()
+		local s, uid = seller(kit)
+		local loadouts = kit.base.s.loadouts
+		expect.truthy(loadouts:Equip(s, 1, uid))
+		kit.base.s.inventory:SetLocked(s, uid, true)
+		expect.equal(select(2, kit.eco.Market:List(s, uid, 100)), "locked")
+		expect.truthy(loadouts:IsEquipped(s, uid)) -- refused: nothing changed
+		kit.base.s.inventory:SetLocked(s, uid, false)
+		local listing, err = kit.eco.Market:List(s, uid, 100)
+		expect.truthy(listing, err)
+		expect.equal(loadouts:IsEquipped(s, uid), false)
+		expect.equal(kit.core.component(s, uid), nil)
+		expect.truthy(kit.eco.Market:Cancel(s, listing.Id))
+		expect.truthy(kit.core.component(s, uid)); expect.equal(loadouts:IsEquipped(s, uid), false)
+	end)
+
 	t.test("rules: price, limits, locked parts, stale price, not enough Cores, own listing", function()
 		local kit = setup({ market = { Requires = {}, MaxListings = 1 } })
 		local s, uid = seller(kit)

@@ -17,7 +17,7 @@
 	  GetCosmetics() / EquipCosmetic(id) / SetEmoteSlot(slot, id?) / OpenCosmeticCrate(crateId)
 	  Emote(id) / StopEmote()              everybody sees the dance (player attribute "Emote")
 	  GetLeaderboard(boardId)              "Weekly", "Season", "Wins", "Championships", "Collection", "RareFinds", "WinStreak",
-	                                       "NetWorth", "Power", "Victories", "PlayTime", "Global". No UpdatedAt = not read yet, ask again
+	                                       "NetWorth", "Power", "Victories", "PlayTime". No UpdatedAt = not read yet, ask again
 	  GetPlayerStats(userId) / FindPlayer(username)      a public stats card, online or not (PlayerStatsService)
 	  GetTournaments() / JoinTournament() / LeaveTournament()
 	  GetStore() / BuyStoreItem("Pass" | "Product", key)      Robux prices: GetPrice(kind, id)

@@ -57,7 +57,6 @@ export type Env = {
 	getPlayer: (userId: number) -> any?,
 	boardStore: (name: string) -> any?,
 	getNames: (userIds: { number }) -> { [number]: string },
-	rankedBoard: () -> any?,
 	combat: any, -- TournamentCombat
 	market: any,
 	saveNow: ((player: any) -> boolean)?,
@@ -74,7 +73,6 @@ export type Env = {
 	statsStore: any?,
 	userIdOf: ((name: string) -> number?)?,
 	players: (() -> { any })?,
-	division: ((rating: number) -> any?)?,
 }
 
 local Root = {}
@@ -140,7 +138,6 @@ function Root.build(env: Env)
 		season = env.season,
 		store = env.boardStore,
 		getNames = env.getNames,
-		global = env.rankedBoard,
 		notify = notify,
 	})
 	self.Seasons = SeasonService.new({
@@ -210,9 +207,6 @@ function Root.build(env: Env)
 		config = configs.PlayerStats,
 		fighter = function(player)
 			return if env.combat:Available() then (env.combat:Fighter(player)) else nil
-		end,
-		division = env.division or function()
-			return nil
 		end,
 		getPlayer = env.getPlayer,
 		players = env.players or function()

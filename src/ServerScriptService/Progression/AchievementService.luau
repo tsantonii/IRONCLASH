@@ -37,7 +37,7 @@ export type Deps = {
 }
 
 -- Fights that count. Challenges and private fights don't: two friends could trade wins.
-local MODES = { Pve = true, Ranked = true, Casual = true, Tournament = true }
+local MODES = { Pve = true, Casual = true, Tournament = true }
 local NOT_FOUND = { Trade = true, Admin = true, Test = true }
 local RUSTY, PRISTINE = 10, 95 -- part condition
 local FAST_SECONDS = 15

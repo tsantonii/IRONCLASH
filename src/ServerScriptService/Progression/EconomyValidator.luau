@@ -98,7 +98,7 @@ function EconomyValidator.check(c: any): { string }
 			fail("BattleRewards.Pve.FirstClearCores: bad entry " .. tostring(level))
 		end
 	end
-	for _, mode in { "Ranked", "Casual" } do
+	for _, mode in { "Casual" } do
 		for _, key in { "Win", "Draw", "Loss", "WinPoints", "DrawPoints", "LossPoints" } do
 			if not whole(battle.Pvp[mode] and battle.Pvp[mode][key], 0, 10000) then
 				fail(`BattleRewards.Pvp.{mode}.{key} must be a whole number`)
