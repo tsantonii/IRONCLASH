@@ -171,3 +171,23 @@ Also checked: the whole test suite (726 tests), campaign cards, the versus intro
 Known and accepted:
 - Long coats and capes dip into the floor while their robot lies knocked down.
 - A robot can show its original look for a moment the first time it appears, until its body has arrived.
+
+## Menus: smooth, and no blocky flash (2026-12-22)
+
+- Robots in pictures stand in a `WorldModel` inside the `ViewportFrame` and are moved with `BulkMoveTo`. Moving meshes
+  straight in a `ViewportFrame` cost about 5 ms every frame; this way it costs next to nothing.
+- `RobotRig.new(..., { Wait = true })` keeps a robot unseen until its body has arrived (`rig.Ready`), and `PartIcon`
+  then fades it in. If no body can be had, the block-built look appears after all.
+- `CombatClient` makes the page the campaign opens on ready a few seconds after joining (`MeshRobots.Preload`), and six
+  unused bodies stay in memory (`MeshRobots.Keep`).
+- Bodies that are loaded already are put on one per frame, not a whole page at once.
+
+Measured in a Studio playtest of the shared game on a desktop: 60 fps while opening and changing pages, worst frame
+29 ms on opening and 32 ms on changing page. Not measured on a phone.
+
+## Every character moves in its own way
+
+`Shared/Combat/CharacterAnimations.luau` holds each campaign character's own stance, taunt, big punch and victory
+(Tumbler juggles and trips, Chronos ticks like a clock, Moonwalker drop-kicks). They go over the shared moves in
+`Characters`; walks, quick punches and knock-outs are still the shared ones. The big punch must land at 0.4 s and end at
+0.8 s, and a taunt must end by 1.5 s: `Combat_CharacterAnimations_Test` checks that, and that no two are alike.
