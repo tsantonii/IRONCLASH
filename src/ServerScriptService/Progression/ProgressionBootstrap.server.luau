@@ -13,6 +13,7 @@ local AnalyticsService = game:GetService("AnalyticsService")
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
+local MemoryStoreService = game:GetService("MemoryStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -140,6 +141,9 @@ local core = {
 	isEquipped = LoadoutService.IsEquipped,
 	grantPart = InventoryService.GrantSpecific,
 	transfer = InventoryService.TransferComponent,
+	-- The market needs both (contracts 15.8); without them it stays closed.
+	takeOut = if type(InventoryService.TakeOut) == "function" then InventoryService.TakeOut else nil,
+	putBack = if type(InventoryService.PutBack) == "function" then InventoryService.PutBack else nil,
 	boosts = BoostService.GetActive,
 	addBoost = BoostService.AddTimed,
 	luck = ModifierService.GetLuck,
@@ -184,6 +188,47 @@ if RunService:IsStudio() then
 	if not boardsAvailable then
 		warn("[Progression] DataStores unavailable in Studio: leaderboards stay empty and weekly prizes wait.")
 	end
+end
+
+-- The player market's shared records (one per listing) and the browse list every server reads.
+-- Studio uses its own stores, so tests never touch the live market.
+local function marketStore(): any?
+	local prefix = if RunService:IsStudio() then "Studio_" else ""
+	local ok, records, index = pcall(function()
+		return DataStoreService:GetDataStore(prefix .. "Market_v1"), MemoryStoreService:GetSortedMap(prefix .. "MarketIndex_v1")
+	end)
+	if not ok then
+		return nil
+	end
+	local fresh = Instance.new("DataStoreGetOptions")
+	fresh.UseCache = false
+	return {
+		get = function(id: string): any?
+			return (records:GetAsync(id, fresh))
+		end,
+		update = function(id: string, fn: (any) -> any): any?
+			local stored
+			records:UpdateAsync(id, function(old: any)
+				local new = fn(old)
+				stored = if new == nil then old else new
+				return new
+			end)
+			return stored
+		end,
+		indexSet = function(id: string, entry: any, price: number, seconds: number)
+			index:SetAsync(id, entry, math.clamp(seconds, 60, 3888000), price)
+		end,
+		indexRemove = function(id: string)
+			index:RemoveAsync(id)
+		end,
+		indexRange = function(count: number): { any }
+			local list = {}
+			for _, item in index:GetRangeAsync(Enum.SortDirection.Ascending, math.clamp(count, 1, 200)) do
+				table.insert(list, item.value)
+			end
+			return list
+		end,
+	}
 end
 
 local function getNames(userIds: { number }): { [number]: string }
@@ -261,6 +306,7 @@ local economy = ProgressionRoot.build({
 	},
 	saveNow = if type(saveNow) == "function" then saveNow else nil,
 	commitTogether = if type(saveTogether) == "function" then saveTogether else nil,
+	marketStore = if boardsAvailable then marketStore() else nil,
 	newId = function()
 		return HttpService:GenerateGUID(false)
 	end,
@@ -487,6 +533,21 @@ bind("Progression_TradeConfirm", function(player, revision)
 end)
 bind("Progression_TradeCancel", function(player)
 	return reply(economy.Trades:Cancel(player))
+end)
+bind("Progression_MarketBrowse", function(player, rarity, slot)
+	return reply(economy.Market:Browse(player, { Rarity = rarity, Slot = slot }))
+end)
+bind("Progression_MarketMine", function(player)
+	return reply(if economy._env.core.isLoaded(player) then economy.Market:GetMine(player) else nil, "not_loaded")
+end)
+bind("Progression_MarketList", function(player, uid, price)
+	return reply(economy.Market:List(player, uid, price))
+end)
+bind("Progression_MarketCancel", function(player, id)
+	return reply(economy.Market:Cancel(player, id))
+end)
+bind("Progression_MarketBuy", function(player, id, price)
+	return reply(economy.Market:Buy(player, id, price))
 end)
 
 -- Other server code (Person 3's world, live events) can reach the economy through this shared table.

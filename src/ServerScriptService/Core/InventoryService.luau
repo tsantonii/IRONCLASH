@@ -39,6 +39,13 @@
 	      For trading (Person 4). Refuses locked/equipped items and, unless
 	      opts.AllowPaidRandom is true, items from paid random sources (check
 	      PaidRandomPolicy.IsPaidTradingAllowed for BOTH players before passing it).
+	  InventoryService.TakeOut(player, uid, reason, opts?) -> (ok, ComponentInstance | err)
+	  InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
+	      For the player market (Person 4, contracts 15.8). TakeOut removes a part and returns a full plain
+	      copy for the caller to keep in the player's own data while it is listed; same checks as Transfer
+	      (locked, equipped, paid_item unless opts.AllowPaidRandom). PutBack adds that exact part again: to
+	      its seller (unchanged) or, with opts.FromUserId, to a buyer as a "Trade" part (no collection entry,
+	      no discovery Credits, the trade hold applies). Never yield. Errors also "duplicate_uid".
 	  InventoryService.OnChanged(fn(player, { Added = {ComponentInstance}, Removed = {Uid} }))
 
 	Errors: "not_loaded", "not_owned", "locked", "equipped", "full", "bad_definition",
@@ -372,6 +379,58 @@ function Class.TransferComponent(self: any, from: any, to: any, uid: string, rea
 	return true, nil
 end
 
+local function copyComponent(original: any): any
+	local copy = table.clone(original)
+	for _, key in { "Stats", "RolledStats", "Visual" } do
+		if type(original[key]) == "table" then
+			copy[key] = table.clone(original[key])
+		end
+	end
+	return copy
+end
+
+-- Removes a part to be held outside the inventory (a market listing) and returns a full plain copy.
+-- Never yields. The caller stores the copy in the same player's data before anything can save.
+function Class.TakeOut(self: any, player: any, uid: string, reason: string, opts: any?): (boolean, any)
+	local err = self:_checkRemovable(player, uid)
+	if err then
+		return false, err
+	end
+	local original = self:_components(player)[uid]
+	if original.PaidRandom and not (opts and opts.AllowPaidRandom == true) then
+		return false, "paid_item"
+	end
+	local copy = copyComponent(original)
+	self._deps.data:Update(player, "Inventory", function(inventory)
+		inventory.Components[uid] = nil
+		return inventory
+	end)
+	self.Changed:Fire(player, { Added = {}, Removed = { uid } })
+	self._deps.log(`[InventoryService] take out {uid} from {player.UserId} ({reason})`)
+	return true, copy
+end
+
+-- Adds back a part taken out with TakeOut. opts.FromUserId: it was bought from that player, so it arrives
+-- as a "Trade" part. Validated like any insert. Never yields.
+function Class.PutBack(self: any, player: any, component: any, reason: string, opts: any?): (boolean, string?)
+	if type(component) ~= "table" or type(component.Uid) ~= "string" then
+		return false, "bad_request"
+	end
+	local part = copyComponent(component)
+	part.Locked = false
+	if opts and type(opts.FromUserId) == "number" then
+		part.Source = "Trade"
+		part.SourceId = tostring(opts.FromUserId)
+		part.AcquiredAt = self._deps.now()
+	end
+	local ok, err = self:_insert(player, part)
+	if not ok then
+		return false, err
+	end
+	self._deps.log(`[InventoryService] put back {part.Uid} to {player.UserId} ({reason})`)
+	return true, nil
+end
+
 -- Raises a part's upgrade Level by one, paid in Credits. Never yields.
 function Class.UpgradeComponent(self: any, player: any, uid: string): (boolean, any)
 	if not self._deps.data:IsLoaded(player) then
@@ -592,6 +651,12 @@ function InventoryService.SalvageComponents(player: Player, uids: { string })
 end
 function InventoryService.SellComponents(player: Player, uids: { string })
 	return shared():SellComponents(player, uids)
+end
+function InventoryService.TakeOut(player: Player, uid: string, reason: string, opts: any?)
+	return shared():TakeOut(player, uid, reason, opts)
+end
+function InventoryService.PutBack(player: Player, component: any, reason: string, opts: any?)
+	return shared():PutBack(player, component, reason, opts)
 end
 function InventoryService.OnChanged(fn: (Player, any) -> ())
 	return shared().Changed:Connect(fn)

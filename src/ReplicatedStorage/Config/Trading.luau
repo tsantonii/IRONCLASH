@@ -5,15 +5,14 @@
 
 	Parts for parts (or a gift). Currency can't be traded.
 
-	Enabled stays FALSE until both are true:
-	  1. Core can save both traders together (PlayerDataService.SaveTogether, proposed in SHARED_CONTRACTS 15.5).
-	     Without it, a server crash between the two players' saves could duplicate or destroy a part.
-	  2. The security checklist in documentation/ECONOMY.md has passed on a published test place.
+	Switched on 2026-12-21 (Person 4, the user's call): Core saves both traders together (SaveTogether) and the
+	unit tests pass. Before the game is PUBLISHED with this on, do the two-account test in documentation/ECONOMY.md
+	section 7 on a published test place. If anything goes wrong there, set this back to false.
 	TradeService also refuses to run by itself while SaveTogether is missing, whatever this says.
 ]]
 
 return {
-	Enabled = false,
+	Enabled = true,
 	MaxItems = 8, -- per side
 	InviteSeconds = 30,
 	InviteCooldownSeconds = 10, -- between invitations from the same player

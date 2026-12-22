@@ -8,7 +8,7 @@
 
 	  ProgressionRoot.configs() -> the shipped configs (for build and EconomyValidator)
 	  ProgressionRoot.build(env) -> root
-	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Store, .Missions, .Stats
+	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Market, .Store, .Missions, .Stats
 	    root:PlayerLoaded(player)            data is ready
 	    root:PlayerReleasing(player)         leaving, before Core's final save; never yields
 	    root:Forget(player)                  gone
@@ -22,6 +22,7 @@
 	  get/add/spend/canAfford(p, currency, amount, reason)  purchase(p, currency, cost, reason, area, fn)
 	  components(p)  component(p, uid)  count(p)  capacity(p)  isEquipped(p, uid)
 	  grantPart(p, definitionId, rarity, source, opts)  transfer(from, to, uid, reason, opts)
+	  takeOut(p, uid, reason, opts)  putBack(p, component, reason, opts)      (the market; nil = market closed)
 	  boosts(p)  addBoost(p, id, kind, value, seconds, source)  luck(p) -> total, breakdown  clickState(p)
 	  openMachine(p, poolId)  isRestricted(p)  isPaidTradingAllowed(p)      (these three may yield)
 ]]
@@ -37,6 +38,7 @@ local SeasonService = require(script.Parent.SeasonService)
 local LeaderboardService = require(script.Parent.LeaderboardService)
 local TournamentService = require(script.Parent.TournamentService)
 local TradeService = require(script.Parent.TradeService)
+local MarketService = require(script.Parent.MarketService)
 local StoreService = require(script.Parent.StoreService)
 local MissionService = require(script.Parent.MissionService)
 local PlayerStatsService = require(script.Parent.PlayerStatsService)
@@ -57,6 +59,7 @@ export type Env = {
 	market: any,
 	saveNow: ((player: any) -> boolean)?,
 	commitTogether: ((a: any, b: any, apply: () -> (boolean, string?)) -> (boolean, string?))?,
+	marketStore: any?, -- MarketService deps.store; nil = the market is closed
 	newId: () -> string,
 	friendBonus: ((player: any) -> number)?,
 	-- For the public stats cards (PlayerStatsService); without them only players in this server can be looked up.
@@ -201,6 +204,14 @@ function Root.build(env: Env)
 			env.send(player, "Progression_TradeUpdate", view)
 		end,
 	})
+	self.Market = MarketService.new({
+		core = core,
+		config = configs.Market,
+		store = env.marketStore,
+		saveNow = env.saveNow,
+		notify = notify,
+		newId = env.newId,
+	})
 	return self
 end
 
@@ -218,6 +229,7 @@ function Root.configs(): any
 		PlayerStats = require(Config.PlayerStats),
 		Tournaments = require(Config.Tournaments),
 		Trading = require(Config.Trading),
+		Market = require(Config.Market),
 		Store = require(Config.Store),
 		SeasonalEconomy = require(Config.SeasonalEconomy),
 		LootPools = require(Config.LootPools),
@@ -233,6 +245,7 @@ function Root.PlayerLoaded(self: any, player: any)
 		return
 	end
 	self.Store:PlayerLoaded(player)
+	self.Market:Track(player)
 	self.Milestones:RefreshTitle(player)
 	-- Parts owned before mutations were tracked.
 	for _, component in core.components(player) or {} do
@@ -248,7 +261,7 @@ end
 
 function Root.Forget(self: any, player: any)
 	self._dirty[player] = nil
-	for _, service in { self.Upgrades, self.Machines, self.Milestones, self.Battles, self.Boards, self.Store, self.Missions } :: { any } do
+	for _, service in { self.Upgrades, self.Machines, self.Milestones, self.Battles, self.Boards, self.Store, self.Missions, self.Market } :: { any } do
 		service:Forget(player)
 	end
 end
@@ -304,6 +317,7 @@ function Root.Tick(self: any)
 	run("production", self.Machines.Update, self.Machines)
 	run("tournaments", self.Tournaments.Update, self.Tournaments)
 	run("trading", self.Trades.Update, self.Trades)
+	run("market", self.Market.Update, self.Market)
 	local dirty = self._dirty
 	self._dirty = {}
 	for player in dirty do

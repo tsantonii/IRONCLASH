@@ -252,6 +252,24 @@ function EconomyValidator.check(c: any): { string }
 	end
 	requires(trade.Requires, "Trading")
 
+	---------------------------------------------------------------- Market
+	local m = c.Market
+	if m then
+		if Currencies.Info[m.Currency] == nil then
+			fail("Market: Currency must be a currency in Config.Currencies")
+		end
+		if not between(m.FeePercent, 0, 50) or not whole(m.MinPrice, 1, m.MaxPrice) or not whole(m.MaxPrice, 1, 1000000) then
+			fail("Market: FeePercent 0-50 and 1 <= MinPrice <= MaxPrice <= 1000000")
+		end
+		if not whole(m.MaxListings, 1, 50) or not whole(m.MaxPending, 1, 10) or not between(m.ListingSeconds, 3600, 30 * 24 * 3600) then
+			fail("Market: MaxListings 1-50, MaxPending 1-10 and ListingSeconds 1 hour to 30 days")
+		end
+		if not between(m.SettleAfterSeconds, 30, 3600) or not between(m.SweepSeconds, 5, 600) or not whole(m.BrowseCount, 1, 200) then
+			fail("Market: SettleAfterSeconds 30-3600, SweepSeconds 5-600 and BrowseCount 1-200")
+		end
+		requires(m.Requires, "Market")
+	end
+
 	---------------------------------------------------------------- Store
 	local ids = {}
 	for kind, items in { Passes = c.Store.Passes, Products = c.Store.Products } do

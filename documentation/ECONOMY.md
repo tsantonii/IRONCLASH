@@ -85,20 +85,40 @@ Weekly (resets Monday 00:00 UTC, prizes 15 minutes later or on the next visit), 
 
 **Deleting a player's data** (right to erasure): besides Core's player data, remove the key `<UserId>` from the OrderedDataStores `Weekly_v1_<week>`, `Season_v1_<season key>`, `AllTimePvpWins_v1`, `AllTimeCups_v1`, `AllTimeFinds_v1`, `AllTimeRare_v1` and `AllTimeStreak_v1`. Trade history of other players also holds their UserId and name.
 
-## 7. Trading: built, switched off
+## 7. Trading: switched on, live test still to do
 
-`Config.Trading.Enabled = false`. Core now offers `SaveTogether` (contracts 15.5), so the only thing keeping trading closed is this switch and the checks below.
-
-Before switching it on:
+`Config.Trading.Enabled = true` since 2026-12-21 (the user's call), with the trade screen (`UI/Screens/Trade`, from the Market's "Trade a player" tab). **Before the game is published with it on**, do the two-account test below on a published test place; if anything is off, set `Enabled = false` and publish.
 
 - [x] Core has `PlayerDataService.SaveTogether` with its own crash tests (`PlayerDataJoint_Test`: server killed after the first write, before the commit and after it).
-- [ ] All `EconomyTrading` tests pass.
+- [x] All `EconomyTrading` tests pass.
 - [ ] Two accounts on a published test place: trade, cancel, leave during the countdown, full inventory, server shutdown during the countdown. Count every part before and after.
 - [ ] Both accounts rejoin on another server and still have exactly the right parts.
 - [x] Person 1 decided: a traded part adds no collection entry and pays no discovery Credits.
-- [ ] The trade screen shows the one-sided warning, the full part details and the countdown.
+- [x] The trade screen shows the one-sided warning, the full part details and the countdown.
 
 No price estimates are shown, because there is no real trade data to base them on.
+
+## 7b. Player market: built, needs a live test
+
+List a part for Cores; every server sees it; anyone buys it, even while the seller is offline. `Config.Market`, `MarketService`, screen `UI/Screens/Market` (HUD "Market", the hub's Trading Plaza).
+
+- **Why Cores:** Roblox doesn't let one player pay another Robux. Cores are bought with Robux, so the market drives Robux sales. That makes it paid item trading: players whose region doesn't allow it (`IsPaidItemTradingAllowed`) don't get it.
+- **Fee:** 10% of the price is removed from the game (a Cores sink, and less reason to sell parts for real money outside the game).
+- **Gate:** same as trading (7-day-old account, 25 machines opened). Bought parts arrive as "Trade" parts: no collection entry, no discovery Credits, can't be listed again for a day.
+- **Limits:** 10 listings per player, 3 days each (then the part goes back), 1 to 1,000,000 Cores.
+
+How a part can't be copied or lost:
+
+1. Listing takes the part out of the inventory and puts it in the seller's own data in one change, saves (`SaveNow`), and only then writes the shared record (DataStore `Market_v1`, one key per listing). The browse list is a MemoryStore sorted map (`MarketIndex_v1`, cheapest first); buying always checks the record, never the list.
+2. Buying takes the Cores and records the purchase in the buyer's own data, saves, then claims the record (`UpdateAsync`, only while "Open"). Cancelling also changes the record only while "Open", so exactly one of buyer and seller wins.
+3. Anything that stops halfway is finished by `Settle` (on join and every 30 seconds): the buyer gets the part if the record says Sold to them, otherwise the Cores back; the seller is paid once for a Sold record, or gets the part back for a Cancelled or expired one. A listing that never reached the store gets a "Cancelled" marker first, so a late write can't list it after the part came back.
+4. Tested in `EconomyMarket_Test` with crashes at every step, lost answers, store outages, two buyers at once, and buy-versus-cancel.
+
+Before players get it:
+
+- [ ] Person 1 reviews `InventoryService.TakeOut` / `PutBack` (contracts 15.8).
+- [ ] Two accounts on a published test place: list, buy from the other account on **another server**, cancel, let one expire (set `ListingSeconds` low for the test), seller offline during the sale. Count parts and Cores before and after.
+- In Studio without published DataStores the market says "can't be reached" (expected).
 
 ## 8. Robux store: on sale
 
@@ -146,12 +166,15 @@ Use `Shared.ProgressionClient`; each call returns `{ ok, Value }` or `{ ok = fal
 | Tournaments | `GetTournaments()`, `JoinTournament()`, `LeaveTournament()`, `OnTournament(fn)` | `View = { Registration?, NextOpensAt, Running, History }`, `Me`. Spectate with `CombatNet.Spectate(match.BattleId)` |
 | Store | `GetStore()`, `BuyStoreItem(kind, key)`, `GetPrice(kind, id)` | `Passes`, `Products`. Show nothing when both are empty |
 | Trade | `TradeInvite` … `TradeCancel`, `OnTrade(fn)` | `Mine, Theirs, MyConfirmed, TheirConfirmed, Revision, ReviewEndsAt?, OneSided` |
+| Market | `MarketBrowse(rarity?, slot?)`, `MarketMine()`, `MarketList(uid, price)`, `MarketCancel(id)`, `MarketBuy(id, price)` | `Listings = { { Id, SellerName, Price, ExpiresAt, Part } }`, `Mine = { Listings, Pending, History, Max }`, `FeePercent` |
+
+Person 4 built the Robux Store (`Screens/Store`; the parts shop is Person 3's `Screens/Shop`), Market and Trade screens and the shop pop-ups (`UI/Offers`) in this style; Person 3 is welcome to restyle them.
 
 Show `OnNotice` as pop-ups (types are listed in `ProgressionClient`). "stale" means: reload the shop and let the player press again.
 
 ## 11. Data
 
-In Core's `Progression` area: `DailyReward` (existing), `Milestones, Mutations, Variants, Unlocks, Title, Counters, PvpDay, Weekly, Boards, Season, Trades`. In `Tournaments`: `Wins, Played, LastPaid, Day, Sponsored, History`. In `Entitlements`: `Receipts`. In `Upgrades`: five new ids. No schema change. Ids in configs are save data: never rename one.
+In Core's `Progression` area: `DailyReward` (existing), `Milestones, Mutations, Variants, Unlocks, Title, Counters, PvpDay, Weekly, Boards, Season, Trades, Market` (`Listings` = listed parts held for their seller, `Pending` = purchases being settled, `History`). In `Tournaments`: `Wins, Played, LastPaid, Day, Sponsored, History`. In `Entitlements`: `Receipts`. In `Upgrades`: five new ids. No schema change. Ids in configs are save data: never rename one.
 
 ## 12. Tests
 

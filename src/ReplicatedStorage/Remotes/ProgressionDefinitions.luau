@@ -76,6 +76,21 @@ return {
 	Progression_TradeConfirm = act({ { Type = "integer", Min = 1, Max = 2 ^ 31 } }), -- (the revision the player is looking at)
 	Progression_TradeCancel = act(),
 
+	-- Player market across servers (MarketService). Prices come from the server's own records.
+	-- (rarity?, slot?) -> { Listings, Mine, FeePercent, Currency }   filters; nil = everything
+	Progression_MarketBrowse = {
+		Kind = "Function", From = "Client", Rate = { Capacity = 4, PerSecond = 0.5 },
+		Args = { { Type = "string", MaxLength = 20, Optional = true }, { Type = "string", MaxLength = 20, Optional = true } },
+	},
+	-- () -> Mine: your own listings, purchases waiting and history (no shared read)
+	Progression_MarketMine = get(),
+	-- (uid, price) -> { Id, Price, ExpiresAt, Payout }
+	Progression_MarketList = act({ { Type = "string", MaxLength = 64 }, { Type = "integer", Min = 1, Max = 1000000 } }, 0.5),
+	-- (listingId) -> true   the part comes back
+	Progression_MarketCancel = act({ { Type = "string", MaxLength = 64 } }, 0.5),
+	-- (listingId, the price the player saw) -> the part
+	Progression_MarketBuy = act({ { Type = "string", MaxLength = 64 }, { Type = "integer", Min = 1, Max = 1000000 } }, 0.5),
+
 	-- Server -> client
 	-- ({ Type, ... }): something good happened or something stopped. Types are listed in Shared.ProgressionClient.
 	Progression_Notice = { Kind = "Event", From = "Server" },

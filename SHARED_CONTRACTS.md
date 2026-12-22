@@ -513,7 +513,7 @@ No remotes are needed: this is server-to-client display data only.
   - PvP divisions: `Bronze`, `Silver`, `Gold`, `Platinum`, `Diamond`, `Champion`.
 - **Remotes.** Declared in `Remotes.CombatDefinitions` and merged into `Remotes.Definitions`, all `Combat_*`. Client functions return `{ ok, Value?, err? }`. The server sends `Combat_BattleStarted` (the whole battle, once), `Combat_BattleFinished`, `Combat_ChallengeReceived`, `Combat_ChallengeAnswered` and `Combat_ProfileChanged`. Clients use `Shared.Combat.CombatNet`.
   - Battle packet fighters (`Fighters.A` / `.B`): `Name, Style, Abilities, Mechanics, PowerRating, Visual, CooldownMultiplier`. PvP adds `UserId, OwnerName` (the player's display name; robots often share a name). A saved robot also has `Saved = true` (the battle has `Players.A` only). PvE's opponent adds `Level, Tier, Boss, Color`.
-  - Battle summary (`Combat_BattleFinished`): `BattleId, Mode, Winner ("A"|"B"|"Draw"), Reason ("Normal"|"Forfeit")`. PvE adds `Level, FirstClear`; PvP adds `RatingChange = { A?, B? }` and `Division = { A?, B? }` (ranked only), and `Saved = true` against a saved robot.
+  - Battle summary (`Combat_BattleFinished`): `BattleId, Mode, Winner ("A"|"B"|"Draw"), Reason ("Normal"|"Forfeit"|"Cancelled")`. `Cancelled` (the player left a campaign fight; sent to spectators and the feed only) has no `Winner`. PvE adds `Level, FirstClear`; PvP adds `RatingChange = { A?, B? }` and `Division = { A?, B? }` (ranked only), and `Saved = true` against a saved robot.
   - `Combat_Challenge` takes the target's `UserId`. It may be negative in Studio tests; the server checks that the player is in the game.
 - **Hooks** (server, `Combat.CombatServices`):
   ```lua
@@ -531,7 +531,7 @@ No remotes are needed: this is server-to-client display data only.
   - Ranked leaderboard: `CombatNet.GetLeaderboard()` returns `{ Entries = { { Rank, UserId, Name, Rating, Division } }, UpdatedAt }` (top 50, cached server-side, `Combat_GetLeaderboard`). Or tag any part `RankedLeaderboard` and combat fills it with a top 10 board (attribute `LeaderboardFace` picks the face; Front by default).
   - Deleted presets: combat listens to `LoadoutService.OnLoadoutDeleted` and moves robot names and styles down with the presets (one non-yielding update).
   - Tutorial fight: `CombatNet.StartTutorial()` (`Combat_StartTutorial`, returns the battle id) starts a short (about 20 s), easy fight against a Training Dummy that the player always wins, even with an unfinished robot. It is private and gives no progress, rating or rewards. Its `Combat_BattleFinished` summary has `Tutorial = true`, and combat's client then calls `CoreClient.SetTutorialDone()`.
-  - Battle feed for TVs and billboards: `Shared.Combat.BattleFeed` (client). It is started by combat's client; screens call `BattleFeed.GetLive()` when they redraw: `{ { BattleId, Mode, BestOf, RingId?, Game, Phase, Winner?, Saved, A = { Name, Owner?, Health, MaxHealth }, B = {...} } }`, and can listen to `BattleFeed.Changed`. The server sends each public battle once to everyone when it starts (`Combat_FeedStarted`, a spectator packet) and when it ends (`Combat_FeedFinished`, the summary); health is replayed locally. `Combat_GetFeed` returns battles already running, for players who just joined.
+  - Battle feed for TVs and billboards: `Shared.Combat.BattleFeed` (client). It is started by combat's client; screens call `BattleFeed.GetLive()` when they redraw: `{ { BattleId, Mode, BestOf, RingId?, Game, Phase, Winner?, Forfeit, Saved, A = { Name, Owner?, Health, MaxHealth }, B = {...} } }`, and can listen to `BattleFeed.Changed`. The server sends each public battle once to everyone when it starts (`Combat_FeedStarted`, a spectator packet) and when it ends (`Combat_FeedFinished`, the summary); health is replayed locally. `Combat_GetFeed` returns battles already running, for players who just joined.
   - Rings (Person 3 places them): a `Model` tagged `CombatRing` with a number attribute `RingId`, containing that ring's `ArenaMarker` parts. Each battle gets the lowest free ring (`RingId` in its packet) and plays there. A player within `CombatConfig.Rings.WatchRadius` (35 studs, or the ring's `WatchRadius` attribute) of a ring with a live public fight spectates it; walking away gives the normal camera back. With no tagged rings, fights play at the nearest arena markers as before.
 
 ## 15. Economy and progression (Person 4) *(Built on `economy-and-progression`, needs review)*
@@ -652,6 +652,23 @@ InventoryService.RefineComponent(player, uid, stat): (ok, ComponentInstance | er
 When the answers are in, Core builds it with tests, raises the schema to v4 and marks this section **Implemented**.
 
 ---
+
+### 15.8 Player market: `TakeOut` / `PutBack` *(Built by Person 4 in Core's InventoryService, needs Person 1's review)*
+
+The market (ECONOMY.md 7b) sells a part while its seller is offline, on any server. That needs a part to leave the inventory without being destroyed and to come back exactly as it was, which no existing function did (`GrantSpecific` makes a new part; `TransferComponent` needs both players on one server). Person 4 added two small functions, written like `TransferComponent` and using its checks, so Person 1 please review them in the PR:
+
+```lua
+InventoryService.TakeOut(player, uid, reason, opts?) -> (ok, ComponentInstance | err)
+    -- Same refusals as TransferComponent: not_loaded, not_owned, locked, equipped, paid_item (unless
+    -- opts.AllowPaidRandom). Removes the part and returns a full plain copy. Never yields.
+InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
+    -- Adds that exact part through _insert (validated, space, duplicate_uid). opts.FromUserId = bought
+    -- from that player: arrives as Source "Trade" (no collection entry, no discovery Credits, trade hold).
+```
+
+- The caller stores the copy in the **same player's** data (`Progression.Market.Listings`) in the same change, with no yield in between, so a part is always in exactly one saved place.
+- The market only opens when both functions exist (`core.takeOut`/`putBack` in ProgressionBootstrap). If Person 1 would rather own a different shape, the market only calls these two.
+- Tests: `EconomyMarket_Test` (Core functions at the end, plus crash and race tests for the market).
 
 ## Change log
 

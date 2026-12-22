@@ -823,6 +823,14 @@ function BattleService:RemovePlayer(player: any)
 		battle.Finished = true
 		self._byPlayer[uid(player)] = nil
 		self._battles[battle.Id] = nil
+		-- Nobody won, but everyone watching must hear that it is over: spectators and the screens.
+		local summary = { BattleId = battle.Id, Mode = battle.Mode, Reason = "Cancelled" }
+		for _, spectator in battle.Spectators do
+			self:_send_(spectator, "Combat_BattleFinished", summary)
+		end
+		if not battle.Private then
+			self:_broadcast_("Combat_FeedFinished", summary)
+		end
 		return
 	end
 	local side = if battle.Players.A == player then "A" else "B"

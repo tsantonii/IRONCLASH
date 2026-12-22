@@ -19,11 +19,14 @@
 	  GetTournaments() / JoinTournament() / LeaveTournament()
 	  GetStore() / BuyStoreItem("Pass" | "Product", key)      Robux prices: GetPrice(kind, id)
 	  TradeInvite(userId) / TradeRespond(fromUserId, accept) / TradeSetItem(uid, offered) / TradeConfirm(revision) / TradeCancel()
+	  MarketBrowse(rarity?, slot?) / MarketMine() / MarketList(uid, price) / MarketCancel(id) / MarketBuy(id, price)
+	                                       prices in Cores; price for MarketBuy = the price shown ("stale" if it changed)
 
 	Events (each returns a connection):
 	  OnNotice(fn(notice))        notice.Type = "Milestone" | "Quest" | "BattleReward" | "Produced" | "ProductionStopped" |
 	                              "WeeklyPrize" | "TournamentPrize" | "TournamentDropped" | "Purchase" | "PassesChanged" |
-	                              "TradeInvite" | "TradeClosed" | "Missions" ({ Ready } = rewards waiting)
+	                              "TradeInvite" | "TradeClosed" | "Missions" ({ Ready } = rewards waiting) |
+	                              "MarketSold" ({ Part, Price, Got, Buyer }) | "MarketReturned" ({ Part })
 	                              A "BattleReward" from a boss can carry Drop (the part) or DropFull
 	  OnTournament(fn({ View, Event? }))
 	  OnTrade(fn(view?))
@@ -115,6 +118,22 @@ function ProgressionClient.TradeConfirm(revision: number)
 end
 function ProgressionClient.TradeCancel()
 	return invoke("Progression_TradeCancel")
+end
+
+function ProgressionClient.MarketBrowse(rarity: string?, slot: string?)
+	return invoke("Progression_MarketBrowse", rarity, slot)
+end
+function ProgressionClient.MarketMine()
+	return invoke("Progression_MarketMine")
+end
+function ProgressionClient.MarketList(uid: string, price: number)
+	return invoke("Progression_MarketList", uid, price)
+end
+function ProgressionClient.MarketCancel(id: string)
+	return invoke("Progression_MarketCancel", id)
+end
+function ProgressionClient.MarketBuy(id: string, price: number)
+	return invoke("Progression_MarketBuy", id, price)
 end
 
 -- The live Robux price of a store item, or nil if Roblox doesn't answer. Yields.

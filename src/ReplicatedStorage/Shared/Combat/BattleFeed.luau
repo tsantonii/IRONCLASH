@@ -13,9 +13,11 @@
 --   BattleFeed.Changed.Event:Connect(fn)     -- a battle started or finished
 --   for _, b in BattleFeed.GetLive() do      -- call when drawing (e.g. a few times a second)
 --     -- b = { BattleId, Mode, BestOf, RingId?, Game, Phase, Winner?, Saved,
+--     --       Forfeit (someone left; Winner is the one who stayed),
 --     --       A = { Name, Owner?, Health, MaxHealth }, B = { ... } }
 --   end
 -- Finished battles stay in the list for KeepFinishedSeconds with Winner set ("A" | "B" | "Draw").
+-- Cancelled ones (the player left a campaign fight) go at once: nobody won.
 
 local MatchPlayback = require(script.Parent.MatchPlayback)
 local CombatNet = require(script.Parent.CombatNet)
@@ -24,7 +26,7 @@ local BattleFeed = {}
 BattleFeed.Changed = Instance.new("BindableEvent")
 BattleFeed.KeepFinishedSeconds = 8
 
-type Entry = { Packet: any, Playback: any, Clock: number, Winner: string?, FinishedAt: number? }
+type Entry = { Packet: any, Playback: any, Clock: number, Winner: string?, FinishedAt: number?, Forfeit: boolean? }
 local battles: { [string]: Entry } = {}
 local started = false
 
@@ -51,8 +53,17 @@ function BattleFeed._finish(summary: any, now: number?)
 	end
 	local entry = battles[summary.BattleId]
 	if entry then
+		local t = now or os.clock()
 		entry.Winner = if summary.Winner == "A" or summary.Winner == "B" or summary.Winner == "Draw" then summary.Winner else nil
-		entry.FinishedAt = now or os.clock()
+		entry.FinishedAt = t
+		if entry.Winner == nil then
+			battles[summary.BattleId] = nil
+		elseif summary.Reason == "Forfeit" then
+			entry.Forfeit = true
+			entry.Playback:Advance(math.max(0, t - entry.Clock))
+			entry.Clock = t
+			entry.Playback:Stop(entry.Winner)
+		end
 		BattleFeed.Changed:Fire()
 	end
 end
@@ -113,6 +124,7 @@ function BattleFeed.GetLive(now: number?): { any }
 			Game = state.Game,
 			Phase = state.Phase,
 			Winner = entry.Winner,
+			Forfeit = entry.Forfeit == true,
 			Saved = entry.Packet.Fighters.B and entry.Packet.Fighters.B.Saved == true,
 			A = side(entry, "A", state),
 			B = side(entry, "B", state),
