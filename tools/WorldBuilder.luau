@@ -294,7 +294,7 @@ local STATIONS: { Station } = {
 	{ Name = "UpgradeStation", Angle = 330, Accent = C.Green, Title = "Upgrades", Sub = "Upgrade · salvage · sell", Screen = "Robots", Action = "Upgrade" },
 	{ Name = "CollectionHall", Angle = 10, Accent = C.Gold, Title = "Collection", Sub = "Every part ever found", Screen = "Collection", Action = "View" },
 	{ Name = "EventBoard", Angle = 50, Accent = C.Purple, Title = "Events", Sub = "Weather · events · seasons", Screen = "Events", Action = "View" },
-	{ Name = "TradingPlaza", Angle = 90, Accent = C.Cyan, Title = "Trading", Sub = "Coming soon", Screen = nil, Action = "Trade" },
+	{ Name = "TradingPlaza", Angle = 90, Accent = C.Cyan, Title = "Trading", Sub = "Buy · sell · trade", Screen = "Market", Action = "Open" },
 	{ Name = "InspectionBay", Angle = 130, Accent = C.Pink, Title = "Showcase", Sub = "Show off your robot", Screen = nil, Action = "Inspect" },
 	{ Name = "AssemblyStation", Angle = 170, Accent = C.Blue, Title = "Robots", Sub = "Build your robots", Screen = "Robots", Action = "Build" },
 	{ Name = "ComponentStorage", Angle = 210, Accent = C.Steel500, Title = "Storage", Sub = "Your parts", Screen = "Robots", Action = "Open" },

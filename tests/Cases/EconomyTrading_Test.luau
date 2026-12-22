@@ -44,9 +44,9 @@ return function(t)
 		return #list > 0 and list[#list].Reason or nil
 	end
 
-	t.test("trading ships closed", function()
-		expect.equal(Trading.Enabled, false)
-		local kit = ProgressionTestKit.new()
+	t.test("trading ships open, and the switch still closes it", function()
+		expect.equal(Trading.Enabled, true)
+		local kit = ProgressionTestKit.new({ configs = { Trading = ProgressionTestKit.with(Trading, { Enabled = false }) } })
 		expect.equal(select(2, kit.eco.Trades:Invite(kit:join(), kit:join())), "disabled")
 	end)
 

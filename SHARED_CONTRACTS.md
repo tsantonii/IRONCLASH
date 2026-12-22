@@ -653,6 +653,23 @@ When the answers are in, Core builds it with tests, raises the schema to v4 and 
 
 ---
 
+### 15.8 Player market: `TakeOut` / `PutBack` *(Built by Person 4 in Core's InventoryService, needs Person 1's review)*
+
+The market (ECONOMY.md 7b) sells a part while its seller is offline, on any server. That needs a part to leave the inventory without being destroyed and to come back exactly as it was, which no existing function did (`GrantSpecific` makes a new part; `TransferComponent` needs both players on one server). Person 4 added two small functions, written like `TransferComponent` and using its checks, so Person 1 please review them in the PR:
+
+```lua
+InventoryService.TakeOut(player, uid, reason, opts?) -> (ok, ComponentInstance | err)
+    -- Same refusals as TransferComponent: not_loaded, not_owned, locked, equipped, paid_item (unless
+    -- opts.AllowPaidRandom). Removes the part and returns a full plain copy. Never yields.
+InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
+    -- Adds that exact part through _insert (validated, space, duplicate_uid). opts.FromUserId = bought
+    -- from that player: arrives as Source "Trade" (no collection entry, no discovery Credits, trade hold).
+```
+
+- The caller stores the copy in the **same player's** data (`Progression.Market.Listings`) in the same change, with no yield in between, so a part is always in exactly one saved place.
+- The market only opens when both functions exist (`core.takeOut`/`putBack` in ProgressionBootstrap). If Person 1 would rather own a different shape, the market only calls these two.
+- Tests: `EconomyMarket_Test` (Core functions at the end, plus crash and race tests for the market).
+
 ## Change log
 
 | Version | Date | Change |
