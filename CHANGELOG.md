@@ -4,6 +4,8 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `core-systems` · Fixes from a test with four players in one server (Person 1, in Person 2's and 3's areas): leaving a campaign fight now ends it on everyone's billboards and rings (it stayed LIVE forever); a forfeit stops the fight where it is and the player who stayed celebrates (it jumped to the simulated result, so a winner could see their robot knocked out); billboards name the players instead of "ROBOT 1 vs ROBOT 1"; the status chips no longer cover the Scrap counter on narrow screens.
+
 - 2026-12-21 · `economy-and-progression` · Robux store on sale (Person 4): 5 passes and 5 developer products created on the dashboard (49–99 Robux, Cores packs 25–449), ids in `Config.Store`, table in ECONOMY section 8. 2x Luck exists but stays off sale (it would be listed publicly without the paid-random check).
 
 - 2026-12-21 · `core-systems` · The owner's welding, winter and presentation list, built by Person 1 across the areas:

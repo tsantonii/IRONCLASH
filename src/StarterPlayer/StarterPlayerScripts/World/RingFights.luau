@@ -151,6 +151,9 @@ function RingFights.Init()
 				end
 			end
 			if crew.Stage then
+				if b and b.Forfeit then
+					crew.Stage:Stop(b.Winner)
+				end
 				crew.Stage:Step(dt * (if crew.BattleId then BattleFeed.GetSpeed(crew.BattleId) else 1))
 			end
 			local frame = crew.Frame

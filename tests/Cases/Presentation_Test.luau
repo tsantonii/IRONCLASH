@@ -58,6 +58,10 @@ return function(t)
 			expect.equal(LiveBoard.Choose({ a }, "a", 999, 2), a)
 			expect.equal(LiveBoard.Choose({ a }, "gone", 1, 2), a)
 		end)
+		t.test("billboards name the player, or the robot when nobody owns it", function()
+			expect.equal(LiveBoard.Label({ Name = "Robot 1", Owner = "Ada" }), "ADA")
+			expect.equal(LiveBoard.Label({ Name = "Sparring Unit" }), "SPARRING UNIT")
+		end)
 	end
 
 	t.test("every sound has a place in its file and a known name", function()

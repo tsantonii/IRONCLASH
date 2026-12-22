@@ -138,7 +138,7 @@ local function drawPanel(panel: Panel, b: any?)
 		panel.Status.TextColor3 = GOLD
 	elseif b.Winner then
 		local w = b[b.Winner]
-		panel.Status.Text = string.upper(tostring(w.Name)) .. " WINS!"
+		panel.Status.Text = LiveBoard.Label(w) .. " WINS!"
 		panel.Status.TextColor3 = if b.Winner == "A" then RED else BLUE
 	else
 		panel.Status.Text = if (b.BestOf or 1) > 1 then string.format("LIVE · GAME %d OF %d", b.Game or 1, b.BestOf) else "LIVE"

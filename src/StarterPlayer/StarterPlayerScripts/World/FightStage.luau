@@ -11,6 +11,7 @@
 	      Frame   the middle of the canvas, X from the red corner to the blue one
 	      Direct  true inside a ViewportFrame (parts are moved one by one)
 	  stage:Step(dt)      stage:Focus() -> Vector3 (in the Frame's space)     stage.Down (someone is out)
+	  stage:Stop(winner)  someone left: the fight ends here and the one who stayed celebrates (safe to repeat)
 	  stage:Destroy()
 ]]
 
@@ -225,6 +226,18 @@ function FightStage:Focus(): Vector3
 		return mid:Lerp(self._at[self.Down] + Vector3.new(0, 2.4, 0), 0.4)
 	end
 	return mid
+end
+
+function FightStage:Stop(winner: string)
+	if self._stopped then
+		return
+	end
+	self._stopped = true
+	self._next = #self._windups + 1
+	self.Playback:Stop(winner)
+	if self.Down == winner then
+		self.Down = nil -- they get up for it
+	end
 end
 
 function FightStage:Destroy()

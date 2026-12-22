@@ -346,12 +346,13 @@ function Hud.Init()
 	statusRow = Ui.make("Frame", {
 		Name = "WorldStatus",
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 12),
-		Size = UDim2.new(0.6, 0, 0, 34),
+		-- Between the currencies and the gear; on a narrow screen the chips go on to a second line.
+		Position = UDim2.fromOffset(218, 12),
+		Size = UDim2.new(1, -290, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		Parent = gui,
 	})
-	Ui.list(statusRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center)
+	Ui.list(statusRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center).Wraps = true
 	buildForge()
 	buildNav()
 	MissionPanel.Init(gui, UDim2.fromOffset(16, 150))
