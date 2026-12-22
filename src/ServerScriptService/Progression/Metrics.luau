@@ -14,6 +14,9 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Rarities = require(ReplicatedStorage.Config.Rarities) :: any
+local PlayerStats = require(ReplicatedStorage.Config.PlayerStats)
+local Controllers = require(ReplicatedStorage.Config.Controllers) :: any
+local PartMath = require(ReplicatedStorage.Shared.PartMath) :: any
 
 local RARE_ORDER = Rarities.Tiers.Mythic.Order
 
@@ -86,6 +89,28 @@ local LIST: { [string]: (area: (string) -> any) -> number } = {
 	end,
 	TournamentsPlayed = function(area)
 		return num(area("Tournaments").Played)
+	end,
+	PlayMinutes = function(area)
+		return num(area("Progression").PlayMinutes)
+	end,
+	BestPower = function(area)
+		return num(area("Progression").BestPower)
+	end,
+	-- In Credits (Config.PlayerStats). Goes over every part, so read it about once a minute, not every second.
+	NetWorth = function(area)
+		local total = 0
+		local money = area("Currencies")
+		for currency, rate in PlayerStats.Worth do
+			total += num(money[currency]) * rate
+		end
+		for _, component in area("Inventory").Components or {} do
+			total += PartMath.sellValue(component)
+		end
+		for id in area("Controllers").Owned or {} do
+			local controller = Controllers.List[id]
+			total += if controller then controller.Price * PlayerStats.ControllerShare else 0
+		end
+		return math.floor(total)
 	end,
 }
 

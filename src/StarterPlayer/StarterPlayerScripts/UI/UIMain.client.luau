@@ -27,7 +27,14 @@ local WeldFx = require(WorldFolder:WaitForChild("WeldFx"))
 local Weld = require(ReplicatedStorage.Config.Weld)
 local Tutorial = require(UI.Tutorial)
 local Daily = require(UI.Screens.Daily)
+local PlayersScreen = require(UI.Screens.Players)
+local PlayerClick = require(WorldFolder:WaitForChild("PlayerClick"))
 
+Settings.Changed:Connect(function(key, value)
+	if key == "ReduceEffects" then
+		require(ReplicatedStorage.Shared.PartAura).SetReduced(value)
+	end
+end)
 Settings.Connect() -- sound volumes and the saved comfort settings
 ScreenManager.Init()
 ScreenManager.Register("Robots", require(UI.Screens.Robots))
@@ -36,6 +43,7 @@ ScreenManager.Register("Fight", require(UI.Screens.Fight))
 ScreenManager.Register("Daily", Daily)
 ScreenManager.Register("Station", require(UI.Screens.Station))
 ScreenManager.Register("Shop", require(UI.Screens.Shop))
+ScreenManager.Register("Players", PlayersScreen)
 ScreenManager.Register("Collection", require(UI.Screens.Collection))
 ScreenManager.Register("Events", require(UI.Screens.Events))
 ScreenManager.Register("Settings", require(UI.Screens.SettingsScreen))
@@ -56,6 +64,7 @@ for name, mod in {
 	Companions = require(WorldFolder:WaitForChild("Companions")),
 	CrowdSound = require(WorldFolder:WaitForChild("CrowdSound")),
 	ShopStall = require(WorldFolder:WaitForChild("ShopStall")),
+	PlayerClick = PlayerClick,
 } :: { [string]: { Init: () -> () } } do
 	local ok, err = pcall(mod.Init)
 	if not ok then
@@ -69,6 +78,14 @@ ScreenManager.Opened:Connect(function(name)
 	if name then
 		RobotInspect.Close()
 	end
+end)
+
+-- Clicking a player, or "Stats" on their robot's panel, opens their stats.
+PlayerClick.Clicked:Connect(function(player: Player)
+	PlayersScreen.Show(player.UserId)
+end)
+RobotInspect.StatsWanted:Connect(function(player: Player)
+	PlayersScreen.Show(player.UserId)
 end)
 
 -- Roblox's own player list opens in the top right corner, over the Settings button and the menu, and takes
@@ -96,6 +113,9 @@ GameData.Changed:Connect(function(what)
 		ScreenManager.RefreshIfOpen("Station")
 	end
 	if what == "Shop" or what == "Currencies" then
+		ScreenManager.RefreshIfOpen("Shop")
+	end
+	if what == "Controllers" then
 		ScreenManager.RefreshIfOpen("Shop")
 	end
 	if what == "ShopRestocked" then

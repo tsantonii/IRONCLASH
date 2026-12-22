@@ -4,7 +4,7 @@
 	Owner: Person 3 (World, UI and Events) with Person 2 (Combat)
 
 	Shows everybody which robot each player has equipped: the player attribute "Showcase" holds it as JSON,
-	{ Name, Style, Power?, Parts = { [category] = { DefinitionId, Rarity, Variant, Mutation, Seed, Condition,
+	{ Name, Style, Power?, Controller?, Parts = { [category] = { DefinitionId, Rarity, Variant, Mutation, Seed, Condition,
 	Level, Tag } } }. World/Companions draws the robot walking behind its player from this and opens its parts
 	when it is clicked. Only looks and public facts: nobody can change anything with it.
 ]]
@@ -18,7 +18,7 @@ local PlayerDataService = require(Core:WaitForChild("PlayerDataService")) :: any
 local LoadoutService = require(Core:WaitForChild("LoadoutService")) :: any
 local combat = require(ServerScriptService:WaitForChild("Combat"):WaitForChild("CombatServices")) :: any
 
-local AREAS = { Loadouts = true, Inventory = true, Robots = true }
+local AREAS = { Loadouts = true, Inventory = true, Robots = true, Controllers = true }
 local WAIT = 0.4 -- several changes at once are published once
 
 local pending: { [Player]: boolean } = {}
@@ -40,7 +40,7 @@ local function publish(player: Player)
 			Tag = component.Tag,
 		}
 	end
-	local show: any = { Parts = parts }
+	local show: any = { Parts = parts, Controller = PlayerDataService.GetArea(player, "Controllers").Equipped }
 	if combat.Robots then
 		local fighter = combat.Robots:GetFighter(player)
 		local loadouts = LoadoutService.GetLoadouts(player)

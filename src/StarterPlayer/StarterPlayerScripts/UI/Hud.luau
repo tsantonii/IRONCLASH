@@ -9,7 +9,7 @@
 	  - the WELD button (bottom centre): welds at your station, or shows the way to it
 	  - daily, weekly and event missions under the currencies (UI/MissionPanel)
 	  - how many friends are here and the luck and currency they give (Config.FriendLuck)
-	  - navigation: five big buttons (right column on desktop/gamepad, bottom row on touch), every
+	  - navigation: six big buttons (right column on desktop/gamepad, bottom row on touch), every
 	    screen one tap away; Settings is the small gear at the top right
 	  - the parts shop's chip: time until its next restock, opens the Shop screen
 	  - a gift chip when the daily gift is ready (opens the Daily screen)
@@ -25,6 +25,8 @@ local WorldState = require(script.Parent.Lib.WorldState)
 local Station = require(script.Parent.Lib.Station)
 local ScreenManager = require(script.Parent.Screens.ScreenManager)
 local MissionPanel = require(script.Parent.MissionPanel)
+local CurrencyIcon = require(script.Parent.Components.CurrencyIcon)
+local Settings = require(script.Parent.Lib.Settings)
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
 local PartShop = require(ReplicatedStorage.Config.PartShop)
 
@@ -45,17 +47,17 @@ local NAV = {
 	{ Screen = "Craft", Text = "Craft", Icon = "⚙", Key = Enum.KeyCode.M },
 	{ Screen = "Fight", Text = "Fight", Icon = "🥊", Key = Enum.KeyCode.G },
 	{ Screen = "Collection", Text = "Collection", Icon = "★", Key = Enum.KeyCode.C },
+	{ Screen = "Players", Text = "Players", Icon = "🏆", Key = Enum.KeyCode.P },
 	{ Screen = "Events", Text = "Events", Icon = "⚡", Key = Enum.KeyCode.E },
 }
 local navButtons: { [string]: TextButton } = {}
 local forgeButton: TextButton? = nil
 local dailyReady = false
 
-local CURRENCIES = {
-	{ Id = "Scrap", Icon = "⚙", Color = P.NeonOrange },
-	{ Id = "Credits", Icon = "◈", Color = P.ElectricBlue },
-	{ Id = "Cores", Icon = "◆", Color = P.EnergyPurple },
-}
+local CURRENCIES = { "Scrap", "Credits", "Cores" }
+local currencyIcons: { [string]: Frame } = {}
+local currencyShown: { [string]: number } = {} -- what the pill says now, on its way to the real amount
+local currencyRun = 0
 
 ----------------------------------------------------------------------
 -- Currencies
@@ -71,20 +73,12 @@ local function buildCurrencies()
 		Parent = gui,
 	})
 	Ui.list(column, Enum.FillDirection.Vertical, 6)
-	for i, c in CURRENCIES do
-		local pill = Ui.panel({ Size = UDim2.fromOffset(190, 36), LayoutOrder = i, BackgroundColor3 = P.Steel900, Parent = column })
-		local icon = Ui.make("TextLabel", {
-			BackgroundColor3 = c.Color,
-			Size = UDim2.fromOffset(28, 28),
-			Position = UDim2.fromOffset(4, 4),
-			Text = c.Icon,
-			Font = Theme.Fonts.Display,
-			TextSize = 16,
-			TextColor3 = P.Steel900,
-			Parent = pill,
-		})
-		Ui.corner(icon, 6)
-		currencyLabels[c.Id] = Ui.label({
+	for i, id in CURRENCIES do
+		local color = CurrencyIcon.Colors[id]
+		local pill = Ui.panel({ Size = UDim2.fromOffset(190, 36), LayoutOrder = i, BackgroundColor3 = Color3.new(1, 1, 1), Parent = column })
+		Ui.gradient(pill, { P.Steel900:Lerp(color, 0.28), P.Steel900, P.Steel900 })
+		currencyIcons[id] = CurrencyIcon.new({ Size = 28, Position = UDim2.fromOffset(6, 4), Parent = pill }, id)
+		currencyLabels[id] = Ui.label({
 			Text = "0",
 			Font = Theme.Fonts.Display,
 			TextSize = Theme.TextSize.Heading - 2,
@@ -97,9 +91,36 @@ end
 
 local function refreshCurrencies()
 	local values = GameData.GetCurrencies()
+	currencyRun += 1
+	local run = currencyRun
 	for id, label in currencyLabels do
-		local v = (values :: any)[id] or 0
-		label.Text = Ui.formatNumber(v)
+		local target = (values :: any)[id] or 0
+		local from = currencyShown[id]
+		if from == nil or from == target or Settings.Get("ReduceEffects") then
+			currencyShown[id] = target
+			label.Text = Ui.formatNumber(target)
+			continue
+		end
+		-- The number runs to its new value; gains make the icon jump and the number light up.
+		if target > from then
+			CurrencyIcon.bump(currencyIcons[id])
+			label.TextColor3 = CurrencyIcon.Colors[id]:Lerp(P.White, 0.2)
+		else
+			label.TextColor3 = P.Steel400
+		end
+		Ui.tween(label, 0.6, { TextColor3 = P.White })
+		task.spawn(function()
+			local start = os.clock()
+			while run == currencyRun do
+				local a = math.min(1, (os.clock() - start) / 0.35)
+				currencyShown[id] = if a >= 1 then target else math.floor(from + (target - from) * a)
+				label.Text = Ui.formatNumber(currencyShown[id])
+				if a >= 1 then
+					return
+				end
+				task.wait()
+			end
+		end)
 	end
 end
 

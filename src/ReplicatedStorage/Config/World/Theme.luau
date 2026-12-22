@@ -165,8 +165,8 @@ Theme.Reveal = {
 	[2] = { Suspense = 0.6, Flash = 0.15, Rays = 6, Particles = 14, Shake = 4, Hold = 0.6 },
 	[3] = { Suspense = 0.9, Flash = 0.3, Rays = 8, Particles = 22, Shake = 6, Hold = 0.8 },
 	[4] = { Suspense = 1.3, Flash = 0.55, Rays = 12, Particles = 34, Shake = 9, Hold = 1.2 },
-	[5] = { Suspense = 1.7, Flash = 0.75, Rays = 16, Particles = 46, Shake = 12, Hold = 1.6 },
-	[6] = { Suspense = 2.2, Flash = 0.95, Rays = 20, Particles = 60, Shake = 15, Hold = 2.0 },
+	[5] = { Suspense = 2, Flash = 0.75, Rays = 16, Particles = 46, Shake = 12, Hold = 1.6 },
+	[6] = { Suspense = 2.6, Flash = 0.95, Rays = 20, Particles = 60, Shake = 15, Hold = 2.0 },
 } :: { [number]: RevealTier }
 
 export type VariantStyle = {

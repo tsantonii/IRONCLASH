@@ -8,7 +8,7 @@
 
 	  ProgressionRoot.configs() -> the shipped configs (for build and EconomyValidator)
 	  ProgressionRoot.build(env) -> root
-	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Store, .Missions
+	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Store, .Missions, .Stats
 	    root:PlayerLoaded(player)            data is ready
 	    root:PlayerReleasing(player)         leaving, before Core's final save; never yields
 	    root:Forget(player)                  gone
@@ -39,6 +39,7 @@ local TournamentService = require(script.Parent.TournamentService)
 local TradeService = require(script.Parent.TradeService)
 local StoreService = require(script.Parent.StoreService)
 local MissionService = require(script.Parent.MissionService)
+local PlayerStatsService = require(script.Parent.PlayerStatsService)
 
 export type Env = {
 	core: any,
@@ -58,6 +59,11 @@ export type Env = {
 	commitTogether: ((a: any, b: any, apply: () -> (boolean, string?)) -> (boolean, string?))?,
 	newId: () -> string,
 	friendBonus: ((player: any) -> number)?,
+	-- For the public stats cards (PlayerStatsService); without them only players in this server can be looked up.
+	statsStore: any?,
+	userIdOf: ((name: string) -> number?)?,
+	players: (() -> { any })?,
+	division: ((rating: number) -> any?)?,
 }
 
 local Root = {}
@@ -165,6 +171,27 @@ function Root.build(env: Env)
 		end,
 		newId = env.newId,
 	})
+	self.Stats = PlayerStatsService.new({
+		core = core,
+		config = configs.PlayerStats,
+		fighter = function(player)
+			return if env.combat:Available() then (env.combat:Fighter(player)) else nil
+		end,
+		division = env.division or function()
+			return nil
+		end,
+		getPlayer = env.getPlayer,
+		players = env.players or function()
+			return {}
+		end,
+		userIdOf = env.userIdOf or function()
+			return nil
+		end,
+		store = env.statsStore,
+		submitSlow = function(player)
+			self.Boards:SubmitAllTime(player, true)
+		end,
+	})
 	self.Trades = TradeService.new({
 		core = core,
 		config = configs.Trading,
@@ -188,6 +215,7 @@ function Root.configs(): any
 		Missions = require(Config.Missions),
 		Milestones = require(Config.Milestones),
 		Leaderboards = require(Config.Leaderboards),
+		PlayerStats = require(Config.PlayerStats),
 		Tournaments = require(Config.Tournaments),
 		Trading = require(Config.Trading),
 		Store = require(Config.Store),

@@ -22,6 +22,7 @@ local DroneCam = require(Combat:WaitForChild("DroneCam"))
 local BattleFeed = require(Combat:WaitForChild("BattleFeed")) :: any
 local Drone = require(script.Parent:WaitForChild("Drone"))
 local FightStage = require(script.Parent:WaitForChild("FightStage"))
+local Settings = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("Lib"):WaitForChild("Settings")) :: any
 
 local RingFights = {}
 
@@ -133,7 +134,7 @@ function RingFights.Init()
 			if near and not watching and crew.Stage == nil then
 				local packet, elapsed = BattleFeed.GetPacket(b.BattleId)
 				if packet then
-					crew.Stage = FightStage.new(packet, elapsed, { Parent = folder, Frame = crew.Frame, Sounds = true })
+					crew.Stage = FightStage.new(packet, elapsed, { Parent = folder, Frame = crew.Frame, Sounds = true, Calm = Settings.Get("ReduceEffects") })
 				end
 			end
 		end

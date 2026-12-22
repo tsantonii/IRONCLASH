@@ -98,6 +98,9 @@ local function ensureAnimator()
 		end
 		for g in animated do
 			local host = g.Parent
+			if host and not host:IsA("GuiObject") then
+				host = host.Parent -- a border's gradient
+			end
 			if host and host:IsA("GuiObject") and host.Visible then
 				g.Rotation = (g.Rotation + dt * 60) % 360
 			end
@@ -206,6 +209,7 @@ function Ui.button(props: { [string]: any }, kind: string?): TextButton
 	btn.MouseEnter:Connect(function()
 		Ui.tween(btn, Theme.TweenFast, { BackgroundColor3 = base:Lerp(Color3.new(1, 1, 1), 0.12) })
 		stroke.Transparency = 0
+		Ui.tween(scale, Theme.TweenFast, { Scale = 1.025 })
 	end)
 	btn.MouseLeave:Connect(function()
 		Ui.tween(btn, Theme.TweenFast, { BackgroundColor3 = base })

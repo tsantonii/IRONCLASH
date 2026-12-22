@@ -33,9 +33,12 @@ Sounds.Takes = {
 	WeldTap = { "WeldTap1", "WeldTap2", "WeldTap3" },
 } :: { [string]: { string } }
 
--- Which volume slider a sheet belongs to is always "Effects" except the music. Loudness per sound:
+-- Which volume slider a sheet belongs to is always "Effects" except the music. Loudness per sound. The files are
+-- not equally loud (measured with Sound.PlaybackLoudness: the footstep recordings peak at 600-750, the built-in
+-- Roblox ones at 50-190), so the numbers here and in Library and Fallback even them out: buttons quietest, then
+-- steps, then punches, then knockouts.
 Sounds.Volume = {
-	Hover = 0.25, Click = 0.5, Tab = 0.45, Swing = 0.45, Step = 0.5, StatueSwing = 0.35, WeldLoop = 0.35, DroneLoop = 0.12,
+	Hover = 0.18, Click = 0.45, Tab = 0.4, Swing = 0.45, Step = 0.4, HeavyStep = 0.42, TeaserRise = 0.5, TeaserHit = 0.5, StatueSwing = 0.35, WeldLoop = 0.35, DroneLoop = 0.12,
 	WindLoop = 0.3, CrowdCheer = 0.6, CrowdRoar = 0.75, CrowdOoh = 0.5, CrowdGasp = 0.5, WeldTap = 0.5, CapsuleShake = 0.5,
 } :: { [string]: number }
 Sounds.DefaultVolume = 0.7
@@ -45,14 +48,15 @@ Sounds.PitchSpread = 0.045
 -- Sounds that must stay in tune.
 Sounds.Tuned = { Bell = true, RoundEnd = true, Victory = true, Defeat = true, Confirm = true, Announce = true, Upgrade = true, BuildDone = true }
 
-Sounds.Music = { Hub = { Sheet = "MusicHub", Volume = 0.5 }, Fight = { Sheet = "MusicFight", Volume = 0.5 } }
+Sounds.Music = { Hub = { Sheet = "MusicHub", Volume = 0.38 }, Fight = { Sheet = "MusicFight", Volume = 0.42 } }
 Sounds.MusicFade = 1.6 -- seconds
 
 -- Music from Roblox's free Creator Store library (APM Music), played one after the other while our own
--- track has no id.
+-- track has no id. Futuristic techno that stays in the background: steady pulses in the hub, a tenser pulse
+-- in fights, no big rock or orchestra.
 Sounds.Playlists = {
-	Hub = { "rbxassetid://1842238517", "rbxassetid://1837534956", "rbxassetid://1841008096" }, -- Bottling Plant, More Muscle, Crunch Time
-	Fight = { "rbxassetid://1839854183", "rbxassetid://1839853991", "rbxassetid://1844326040" }, -- Ultimate Rush, Primal Instinct, Aggressive Intent
+	Hub = { "rbxassetid://9038812820", "rbxassetid://9042500703", "rbxassetid://9039784856" }, -- Neutral Pulse, The Virus, Spray Shop
+	Fight = { "rbxassetid://1839855840", "rbxassetid://1843033382", "rbxassetid://1847815586" }, -- Moment of Truth, Gamma (pulse only), Tech Id
 } :: { [string]: { string } }
 
 -- The crowd (World/CrowdSound), from the same library (Pro Sound Effects): a murmur that never stops, cheering
@@ -66,17 +70,19 @@ Sounds.Crowd = {
 -- Single effects from that library, by name: { Id, Speed, Volume } layers, all played together.
 Sounds.Library = {
 	HeavyStep = { { "rbxassetid://9118209272", 0.72, 0.9 }, { "rbxassetid://9116887596", 0.6, 0.28 } },
+	TeaserRise = { { "rbxassetid://1837834257", 1.5, 0.6 } }, -- before a Mythic or rarer reveal
+	TeaserHit = { { "rbxassetid://9043340576", 1, 0.8 } },
 } :: { [string]: { { any } } }
 
 -- Stand-ins from sounds every Roblox client has. { File, Speed, Volume, Delay? }
 local FILES = "rbxasset://sounds/"
 Sounds.FallbackFiles = FILES
 local tick = { { "volume_slider.ogg", 1.6, 0.5 } }
-local clunk = { { "volume_slider.ogg", 0.8, 0.6 }, { "action_footsteps_plastic.mp3", 1.9, 0.4 } }
-local hit = { { "action_jump_land.mp3", 1.5, 0.9 }, { "volume_slider.ogg", 0.6, 0.6 } }
-local heavy = { { "action_jump_land.mp3", 0.9, 1 }, { "impact_explosion_03.mp3", 1.9, 0.25 } }
-local boom = { { "impact_explosion_03.mp3", 0.8, 0.6 }, { "action_jump_land.mp3", 0.6, 1 } }
-local swish = { { "action_jump.mp3", 1.7, 0.4 } }
+local clunk = { { "volume_slider.ogg", 0.8, 0.6 }, { "action_footsteps_plastic.mp3", 1.9, 0.9 } }
+local hit = { { "action_jump_land.mp3", 1.5, 2.2 }, { "volume_slider.ogg", 0.6, 0.8 }, { "impact_explosion_03.mp3", 2.6, 0.1 } }
+local heavy = { { "action_jump_land.mp3", 0.9, 2.6 }, { "impact_explosion_03.mp3", 1.9, 0.34 } }
+local boom = { { "impact_explosion_03.mp3", 0.8, 0.55 }, { "action_jump_land.mp3", 0.6, 2.4 } }
+local swish = { { "action_jump.mp3", 1.7, 1 } }
 local rise = { { "volume_slider.ogg", 1, 0.6 }, { "volume_slider.ogg", 1.35, 0.6, 0.09 }, { "volume_slider.ogg", 1.8, 0.6, 0.18 } }
 Sounds.Fallback = {
 	Hover = tick, Click = tick, Tab = tick, ToggleOn = tick, ToggleOff = tick, Cancel = clunk, Error = clunk, Open = swish, Close = swish,
