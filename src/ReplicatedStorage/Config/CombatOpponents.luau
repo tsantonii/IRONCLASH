@@ -87,7 +87,7 @@ local list: { any } = {
 	{ "Titan Prime", "Champion", 10, "Heavyweight", { "TitanPunch", "Overdrive" }, { "ArmoredPhase" }, parts("Apex", "Mythic", 0.95), 475, 22 },
 	{ "Aegis Eternal", "Champion", 10, "Defensive", { "ReinforcedGuard", "EmpBurst" }, { "SecondWind", "ArmoredPhase" }, parts("Apex", "Divine", 0.8), 525, 26 },
 	{ "Crimson Fury", "Champion", 10, "Berserker", { "AdrenalineSurge", "InfernoDrive" }, { "Enrage" }, parts("Apex", "Divine", 0.45), 500, 24 },
-	{ "The Champion", "Champion", 10, "Aggressor", { "Overdrive", "CriticalProtocol" }, { "Enrage", "SecondWind", "Overcharged" }, parts("Apex", "Celestial", 0.4), 1000, 50 },
+	{ "The Champion", "Champion", 10, "Aggressor", { "Overdrive", "CriticalProtocol" }, { "Enrage", "SecondWind", "Overcharged" }, parts("Apex", "Divine", 0.5), 1000, 50 },
 }
 
 local tierById = {}

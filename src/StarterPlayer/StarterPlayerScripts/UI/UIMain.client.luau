@@ -60,6 +60,14 @@ for name, mod in {
 	end
 end
 
+-- A robot's part list makes way for a full screen.
+local RobotInspect = require(UI.RobotInspect)
+ScreenManager.Opened:Connect(function(name)
+	if name then
+		RobotInspect.Close()
+	end
+end)
+
 -- Roblox's own player list opens in the top right corner, over the Settings button and the menu, and takes
 -- their clicks. Everyone in the server is still listed in the Esc menu.
 game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)

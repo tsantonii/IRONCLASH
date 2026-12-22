@@ -136,12 +136,12 @@ function ItemCard.new(opts: Options): TextButton
 
 	if opts.Equipped then
 		local eq = Ui.make("TextLabel", {
-			Text = "EQUIPPED",
+			Text = if opts.Variant and opts.Variant ~= "Standard" then "ON" else "EQUIPPED", -- the finish needs the room
 			Font = Theme.Fonts.Display,
 			TextSize = 10,
 			TextColor3 = P.White,
 			BackgroundColor3 = P.ElectricBlue,
-			Size = UDim2.fromOffset(64, 16),
+			Size = UDim2.fromOffset(if opts.Variant and opts.Variant ~= "Standard" then 24 else 64, 16),
 			Position = UDim2.fromOffset(6, 10),
 			ZIndex = 3,
 			Parent = card,

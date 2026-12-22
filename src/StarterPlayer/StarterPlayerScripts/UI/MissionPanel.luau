@@ -130,7 +130,7 @@ local function draw()
 		local stroke = head:FindFirstChildOfClass("UIStroke") :: UIStroke
 		stroke.Color = color
 		local title = if group.Id == "Event" then "Event missions" else group.DisplayName
-		Ui.label({ Text = (if expanded then "▾ " else "▸ ") .. title, Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small + 1, TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.3), Position = UDim2.fromOffset(10, 9), Size = UDim2.new(1, -56, 0, 0), Parent = head })
+		Ui.label({ Text = (if expanded then "–  " else "+  ") .. title, Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small + 1, TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.3), Position = UDim2.fromOffset(10, 9), Size = UDim2.new(1, -56, 0, 0), Parent = head })
 		local badge = Ui.make("TextLabel", {
 			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(34, 20), BorderSizePixel = 0,
 			BackgroundColor3 = if ready > 0 then P.NeonOrange else P.Steel600, TextColor3 = P.White, Font = Theme.Fonts.Display, TextSize = 12,
