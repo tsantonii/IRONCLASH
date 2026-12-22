@@ -7,16 +7,17 @@
 --   Skeleton = legs, hips and upper arms   Systems = torso and fists   Neuroptics = head and visor
 --   Wiring   = glowing cables and core     Shell   = chest plate and shoulder armour
 -- A campaign character with a modelled body (Shared.Combat.MeshRobots) wears that instead of parts and gear.
--- A component with a DefinitionId shows its own model (Shared.PartModels: shape, variant, mutation, wear);
--- one without shows the plain rig coloured by rarity (statues, tests).
+-- Components with a DefinitionId show their own models on one mechanical frame (Shared.PartMeshes: variant, mutation,
+-- wear); until those have arrived, or where meshes can't be made, the look built from blocks (Shared.PartModels).
+-- One without shows the plain rig coloured by rarity (statues, tests).
 -- Parts are anchored and moved with BulkMoveTo each frame: no physics, no Motor6D replication.
 --
 --   local rig = RobotRig.new(visual, { Scale = 1.5, Tint = color?, Name = "...", Detail = 1 })
---     Detail 0..1: how many of each part's pieces to build (background robots use fewer); from 0.5 up a robot in
---     the world also shows its parts' effects (Shared.PartAura)
+--     Detail 0..1: below 1 the light models, and fewer pieces of a block-built look (background robots); from 0.5 up a
+--     robot in the world also shows its parts' effects (Shared.PartAura)
 --     Heavy = true: walks like a heavy machine (planted feet, servo moves) and calls rig.OnStep(position, strength)
 --     each time a foot lands
---     Wait = true: a modelled campaign character stays unseen until its body has arrived (rig.Ready), instead of
+--     Wait = true: a modelled robot stays unseen until its body has arrived (rig.Ready), instead of
 --     showing its block-built look first. For pictures; if there is no body to be had, that look appears after all.
 --   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
 --   rig:SetBase(cframe)            ground position, facing along LookVector
@@ -38,6 +39,7 @@ local Characters = require(script.Parent.Characters)
 local MeshRobots = require(script.Parent.MeshRobots)
 local RobotGear = require(script.Parent.RobotGear)
 local PartAura = require(script.Parent.Parent.PartAura)
+local PartMeshes = require(script.Parent.Parent.PartMeshes)
 local PartModels = require(script.Parent.Parent.PartModels)
 
 local P = CombatConfig.Presentation
@@ -238,22 +240,25 @@ function RobotRig.new(visual: any, options: any?)
 	-- Until it has arrived, the robot shows its original look.
 	local wanted: string? = if character and opts.Tint == nil and MeshRobots.Has(visual.Character) then visual.Character else nil
 	local meshId: string? = if wanted and MeshRobots.Get(wanted) and (opts.Wait ~= true or myTurn()) then wanted else nil
-	local hidden = wanted ~= nil and meshId == nil and opts.Wait == true
-	self.Ready = not hidden
 	if wanted == nil and type(visual) == "table" and opts.Tint == nil then
 		for category in colors do
 			local look = visual[category]
-			if type(look) == "table" and PartModels.has(look.DefinitionId) then
+			if type(look) == "table" and (PartModels.has(look.DefinitionId) or MeshRobots.Has(look.DefinitionId)) then
 				modelled[category] = look
 			end
 		end
 	end
+	-- The same for a player's robot: all its parts at once.
+	local set = if next(modelled) then PartMeshes.request(modelled, (opts.Detail or 1) < 1) else nil
+	local dressed = meshId ~= nil or (set ~= nil and PartMeshes.ready(set) and (opts.Wait ~= true or myTurn()))
+	local hidden = (wanted ~= nil or set ~= nil) and not dressed and opts.Wait == true
+	self.Ready = not hidden
 	for _, spec in Data.Parts do
 		-- Under a modelled part only a slim inner frame shows.
 		local own = modelled[spec.Category] ~= nil
 		local size = if own then v3(spec.Size, scale) * SLIM else v3(spec.Size, scale)
 		local part = newPart(spec.Name, size, if own then P.Colors.DarkMetal else colors[spec.Category], if own then Enum.Material.Metal else Enum.Material.DiamondPlate, self.Model)
-		if meshId or hidden then
+		if dressed or hidden then
 			part.Transparency = 1
 			part.CastShadow = false
 		end
@@ -263,7 +268,7 @@ function RobotRig.new(visual: any, options: any?)
 	end
 	self._decor = {}
 	for _, spec in Data.Decor do
-		if meshId or hidden or modelled[spec.Category] then
+		if dressed or hidden or modelled[spec.Category] then
 			continue
 		end
 		local color = if spec.Glow then glow else colors[spec.Category]
@@ -274,7 +279,7 @@ function RobotRig.new(visual: any, options: any?)
 		end
 	end
 	local wiringGlow: Color3? = nil
-	for category, look in modelled do
+	for category, look in if dressed or hidden then {} else modelled do
 		for _, piece in PartModels.pieces(look, opts.Detail) do
 			local joint = self._byName[piece.Joint]
 			local part, offset = PartModels.make(piece, scale)
@@ -292,7 +297,7 @@ function RobotRig.new(visual: any, options: any?)
 			end
 		end
 	end
-	if character and meshId == nil and not hidden then
+	if character and not dressed and not hidden then
 		for _, name in character.Gear do
 			for _, piece in RobotGear.pieces(name) do
 				local color, material, transparency = gearPaint(character, piece.Role)
@@ -334,8 +339,10 @@ function RobotRig.new(visual: any, options: any?)
 	self.ViewScale = math.max(1, self._size) -- pictures of this robot: the camera this many times further away
 	if meshId then
 		self:_wear(meshId)
-	elseif wanted then
-		self:_await(wanted, if hidden then function() return RobotRig.new(visual, { Scale = opts.Scale, Direct = true, Parent = Instance.new("Folder") }) end else nil)
+	elseif set and dressed then
+		self:_wearParts(set)
+	elseif wanted or set then
+		self:_await(wanted, set, if hidden then function() return RobotRig.new(visual, { Scale = opts.Scale, Direct = true, Parent = Instance.new("Folder"), Detail = opts.Detail }) end else nil)
 	end
 	self._cframes = table.create(#self._parts)
 	self._world = {}
@@ -361,20 +368,23 @@ end
 
 -- Swaps the original look for the modelled body as soon as that has arrived.
 -- `plain` makes this robot in its original look, for one that was waiting unseen when no body can be had.
-function RobotRig:_await(id: string, plain: (() -> any)?)
+function RobotRig:_await(id: string?, set: any, plain: (() -> any)?)
 	local original = table.clone(self._decor)
 	task.spawn(function()
 		local function wanted(): boolean
 			return not self._destroyed and self.Model.Parent ~= nil
 		end
-		local body = MeshRobots.Load(id, wanted)
-		while plain and body and not self._destroyed and not myTurn() do
+		local function load(): boolean
+			return if id then MeshRobots.Load(id, wanted) ~= nil else PartMeshes.load(set, wanted)
+		end
+		local here = load()
+		while (plain or set) and here and not self._destroyed and not myTurn() do
 			task.wait()
-			body = MeshRobots.Load(id, wanted) -- still there, as a rule
+			here = load() -- still there, as a rule
 		end
 		if self._destroyed then
 			return
-		elseif body == nil then
+		elseif not here then
 			if plain and self.Model.Parent then
 				self:_become(plain())
 			end
@@ -401,7 +411,11 @@ function RobotRig:_await(id: string, plain: (() -> any)?)
 			joint.Part.Transparency = 1
 			joint.Part.CastShadow = false
 		end
-		self:_wear(id)
+		if id then
+			self:_wear(id)
+		else
+			self:_wearParts(set)
+		end
 		self:_draw()
 		self.Ready = true
 	end)
@@ -450,6 +464,30 @@ function RobotRig:_wear(id: string)
 	self.GlowColor = body.Glow
 	local float = if self.Character and self.Character.Float then 1 else 0 -- room above a robot that hangs in the air
 	self.ViewScale = math.max(1, self._size * (body.Height + float) / VIEW_HEIGHT)
+	self._boots = true
+end
+
+-- Puts on a player's modelled parts, which are loaded.
+function RobotRig:_wearParts(set: any)
+	for name, at in PartMeshes.Joints do
+		self._byName[name].Joint = at * self.Scale
+	end
+	local top = 0
+	for _, piece in PartMeshes.pieces(set) do
+		local part = piece.Part
+		local offset = piece.Offset
+		top = math.max(top, PartMeshes.Rest[piece.Joint].Y + offset.Position.Y + part.Size.Y / 2)
+		part.Size *= self.Scale
+		part.Parent = self.Model
+		table.insert(self._decor, { Parent = piece.Joint, Local = offset.Rotation + offset.Position * self.Scale, Part = part })
+		table.insert(self._parts, part)
+		if piece.Glow then
+			table.insert(self._glow, part)
+			self._ownGlow[part] = part.Color
+		end
+	end
+	self.GlowColor = PartMeshes.glow(set) or self.GlowColor
+	self.ViewScale = math.max(1, self._size * (top + 0.2) / VIEW_HEIGHT)
 	self._boots = true
 end
 

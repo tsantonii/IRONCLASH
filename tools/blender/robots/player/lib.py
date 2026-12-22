@@ -5,6 +5,7 @@ from mathutils import Vector
 from kit import rrect, rad
 from armour import bar, spike, blade, horn, heart, star, shoulder, legs, head, eyes, mouth, crown, toes, antenna  # noqa: F401
 import parts
+import player
 from . import BELLY, BACK, CHEST
 
 
@@ -12,6 +13,7 @@ def tub(r, slot, secs, t=.1, corner=.25, n=2, bevel=.03, loc=(0, 0, 0), rot=(0, 
     """An open shell with real thickness: sections (z, width, depth, centre x, centre y[, corner]) from the bottom up."""
     bm = bmesh.new()
     outer, inner = [], []
+    n = 1 if player.LITE else n
     for s in secs:
         cx, cy = (s[3], s[4]) if len(s) > 4 else (0, 0)
         c = s[5] if len(s) > 5 else corner
@@ -31,6 +33,8 @@ def tub(r, slot, secs, t=.1, corner=.25, n=2, bevel=.03, loc=(0, 0, 0), rot=(0, 
 
 def bolts(r, pts, y, slot="cr", R=.045, mir=True):
     """Small screws on a front face at (x, z)."""
+    if player.LITE:
+        return
     for x, z in pts:
         r.cyl(slot, R, .05, (x, y, z), (90, 0, 0), n=6, bevel=0, r2=R * .7, mir=mir)
 

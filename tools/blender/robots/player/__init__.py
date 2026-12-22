@@ -19,7 +19,8 @@ import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import kit
 
-GROUPS = ("armour", "fixed", "accent", "glow", "ice")
+GROUPS = ("paint", "base", "fixed", "accent", "glow", "ice", "lit")
+LITE = False  # True: plain edges and fewer sides, for pictures and robots further away
 BELLY, BACK, CHEST = -.56, .7, -.8
 kit.TEMPLATES["Player"] = {"Hips": (0, 0, 2.6), "Torso": (0, 0, .35), "Head": (0, 0, 1.95), "UpperArm": (1.55, 0, 1.65),
                            "Forearm": (0, 0, -.95), "Thigh": (.55, 0, -.3), "Shin": (0, 0, -1.1)}
@@ -71,9 +72,10 @@ class Part(kit.Robot):
     """One component (or the frame). Look = PAINT entry."""
     def __init__(self, name, look):
         c = {k: unit(v) if isinstance(v, tuple) else v for k, v in look.items()}
-        paint = {k: ("armour", v) for k, v in dict(p=c["p"], b=c["b"], pe=lit(c["p"], 1.3), be=lit(c["b"], 1.3), pd=lit(c["p"], .68), bd=lit(c["b"], .62)).items()}
+        paint = {k: ("paint" if k[0] == "p" else "base", v) for k, v in dict(p=c["p"], b=c["b"], pe=lit(c["p"], 1.3), be=lit(c["b"], 1.3), pd=lit(c["p"], .68), bd=lit(c["b"], .62)).items()}
         paint.update({k: ("fixed", v) for k, v in dict(METALS, d=c["d"], t=c["t"], td=lit(c["t"], .7), **{k: unit(v) for k, v in look.get("more", {}).items()}).items()})
         paint.update(a=("accent", (1, 1, 1)), ad=("accent", (.66, .66, .66)), g=("glow", (1, 1, 1)), ice=("ice", (1, 1, 1)))
+        paint.update({k: ("lit", unit(v)) for k, v in look.get("lit", {}).items()})
         # the names armour.py and parts.py use
         for ours, theirs in dict(p="plate", b="plate2", pe="edge", dk="dark", st="steel", cr="chrome", t="trim", g="glow").items():
             paint[theirs] = paint[ours]
@@ -82,9 +84,28 @@ class Part(kit.Robot):
         import copy
         self.f = copy.copy(FRAMES["Standard"])
         self.look = look
-        top = [max(paint[s][1][i] for s in ("p", "b")) for i in range(3)]
-        self.refs = {"armour": tuple(min(1, x * 1.3 + .02) for x in top), "accent": (1.25,) * 3, "ice": (1.25,) * 3}
+        self.refs = {"accent": (1.25,) * 3, "ice": (1.25,) * 3}
+        for group, s in (("paint", "p"), ("base", "b")):
+            self.refs[group] = tuple(x * min(1.2, 1 / max(c[s])) for x in c[s])
 
+
+    def _add(self, bm, slot, loc=(0, 0, 0), rot=(0, 0, 0), bevel=.03, **kw):
+        super()._add(bm, slot, loc, rot, 0 if LITE else bevel, **kw)
+
+    def cyl(self, slot, r, h, loc=(0, 0, 0), rot=(0, 0, 0), n=12, **kw):
+        super().cyl(slot, r, h, loc, rot, n=max(min(n, 6), n * 5 // 8) if LITE else n, **kw)
+
+    def ball(self, slot, r, loc=(0, 0, 0), scale=(1, 1, 1), rot=(0, 0, 0), u=12, v=8, **kw):
+        super().ball(slot, r, loc, scale, rot, u=max(5, u * 5 // 8) if LITE else u, v=max(4, v * 5 // 8) if LITE else v, **kw)
+
+    def ring(self, slot, R, r, loc=(0, 0, 0), rot=(0, 0, 0), n=16, m=6, **kw):
+        super().ring(slot, R, r, loc, rot, n=n * 5 // 8 if LITE else n, m=4 if LITE else m, **kw)
+
+    def tube(self, slot, pts, r, n=6, steps=4, **kw):
+        super().tube(slot, pts, r, n=min(n, 4) if LITE else n, steps=2 if LITE else steps, **kw)
+
+    def loft(self, slot, secs, loc=(0, 0, 0), rot=(0, 0, 0), bevel=.03, corner=.4, n=3, **kw):
+        super().loft(slot, secs, loc, rot, bevel, corner, n=(2 if n > 3 else 1) if LITE else n, **kw)
 
     def rod(self, slot, a, b, *args, **kw):
         if a[0] == b[0] and a[1] == b[1] and a[2] > b[2]:  # straight down has no "up" to turn by

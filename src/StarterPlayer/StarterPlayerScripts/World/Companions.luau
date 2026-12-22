@@ -127,7 +127,7 @@ local function build(player: Player, c: Companion, fine: boolean)
 	drop(c)
 	c.Placed = placed -- a change of detail or parts happens where it stands
 	c.Fine = fine
-	c.Rig = RobotRig.new((c.Show :: any).Parts, { Scale = SCALE, Name = player.Name .. "Robot", Parent = folder, Detail = if fine then 0.8 else 0.35, Heavy = true })
+	c.Rig = RobotRig.new((c.Show :: any).Parts, { Scale = SCALE, Name = player.Name .. "Robot", Parent = folder, Detail = if not fine then 0.35 elseif player == Players.LocalPlayer then 1 else 0.8, Heavy = true })
 	;(c.Rig :: any).OnStep = function(at: Vector3, strength: number)
 		footstep(player, c, at, strength)
 	end

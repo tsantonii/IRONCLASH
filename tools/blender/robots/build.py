@@ -128,13 +128,14 @@ def shade(r, bm):
             c = Vector(base) if not group.startswith("glow") else Vector((1, 1, 1))  # the game colours the glow
             if not group.startswith("glow"):
                 if f[edge]:
-                    c = c.lerp((c * 1.7).lerp(Vector((.86, .8, .72)), .5), .42 if group == "armour" else .16 * 1.5)
+                    c = c.lerp((c * 1.7).lerp(Vector((.86, .8, .72)), .5), .42 if group in ("armour", "paint", "base") else .16 * 1.5)
                 patch = noise.noise(v.co * 2.3 + Vector((f.material_index * 7.1, 0, 0)))
                 c *= 1 + r.grime * patch
                 c *= 1 - .62 * occlusion(v, n)
                 ref = getattr(r, "refs", {}).get(group)
                 if ref:  # painted by the game: the mesh only holds how light each spot is
                     c = Vector([x / y for x, y in zip(c, ref)])
+                    c = c.lerp(Vector((1, 1, 1)) * (.3 * c.x + .6 * c.y + .1 * c.z), .7)  # nearly grey: any colour goes over it
             corners.append((v.co.copy(), n, tuple(min(1, max(0, x)) for x in c)))
         for i in range(1, len(corners) - 1):
             out[group].append((corners[0], corners[i], corners[i + 1]))

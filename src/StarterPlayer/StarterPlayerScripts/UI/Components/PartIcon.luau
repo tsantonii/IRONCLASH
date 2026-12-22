@@ -4,7 +4,8 @@
 	Owner: Person 3 (World, UI and Events)
 
 	Pictures of robot parts and robots for the UI, drawn from the same models the robots wear
-	(Shared.PartModels), on a plain background. So a picture always shows the real variant, rarity and wear.
+	(Shared.PartMeshes; Shared.PartModels where those can't be had), on a plain background. So a picture always shows
+	the real variant, rarity and wear.
 
 	  PartIcon.part(props, look, { Locked = false }) -> Frame
 	      look = { DefinitionId, Rarity, Variant?, Mutation?, Seed?, Condition? }
@@ -15,14 +16,18 @@
 	      Pause = seconds between those, Dark = true shows only its outline
 	      a robot that breathes and slowly turns; stops when its frame is destroyed or hidden
 
-	Pictures are built when they are first on screen, a few per frame, so long lists open at once.
+	Pictures are built when they are first on screen, a few per frame, so long lists open at once. When a lot of models
+	are loaded, pictures that were scrolled away let go of theirs and are drawn again when they come back.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local PartMeshes = require(ReplicatedStorage.Shared.PartMeshes)
 local PartModels = require(ReplicatedStorage.Shared.PartModels)
+local MeshRobots = require(ReplicatedStorage.Shared.Combat.MeshRobots)
 local RobotRig = require(ReplicatedStorage.Shared.Combat.RobotRig) :: any
 local CutsceneFx = require(ReplicatedStorage.Shared.Combat.CutsceneFx)
 local Rest = require(ReplicatedStorage.Shared.Combat.RobotAnimations) :: any
@@ -36,6 +41,9 @@ local PartIcon = {}
 local BUILD_SECONDS = 0.003 -- time spent building pictures per frame
 local CHECK_EVERY = 0.1
 local FADE_SECONDS = 0.25 -- a robot whose body had to be fetched first fades in
+local BIG = 200 -- a picture this many pixels high shows the full model instead of the light one
+local CROWDED = 75000 -- triangles loaded: from here on, pictures out of sight are cleared away
+local TIDY_EVERY = 1
 
 ----------------------------------------------------------------------
 -- Where body parts are when the robot stands still
@@ -91,7 +99,41 @@ local function background(props: any, color: Color3): Frame
 	return frame
 end
 
--- One part on its own as an anchored Model, for showing it in the world (the parts shop).
+local function definitionOf(look: any): any
+	return Components.Definitions[look.DefinitionId]
+end
+
+local function categoryOf(look: any): string
+	local definition = definitionOf(look)
+	return if definition then definition.Category else string.match(look.DefinitionId, "^(%a+)_") or "Shell"
+end
+
+-- The modelled part standing where it sits on a robot; and its box.
+local function assemble(set: any, scale: number): (Model, Vector3, Vector3)
+	local model = Instance.new("Model")
+	local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
+	for _, piece in PartMeshes.pieces(set) do
+		local part = piece.Part
+		part.Size *= scale
+		part.CFrame = CFrame.new((PartMeshes.Rest[piece.Joint] + piece.Offset.Position) * scale) * piece.Offset.Rotation
+		low, high = low:Min(part.Position - part.Size / 2), high:Max(part.Position + part.Size / 2)
+		part.Parent = model
+	end
+	return model, low, high
+end
+
+-- The modelled part as an anchored Model for the world; yields while it loads, nil when there is none to be had.
+function PartIcon.meshModel(look: any, scale: number): Model?
+	local set = PartMeshes.request({ [categoryOf(look)] = look }, true, true)
+	if set and PartMeshes.load(set) then
+		local model = assemble(set, scale)
+		model.Name = "PartOnShow"
+		return model
+	end
+	return nil
+end
+
+-- One part on its own as an anchored Model, built from blocks: there at once, until PartIcon.meshModel has loaded.
 function PartIcon.model(look: any, scale: number): Model
 	local model = Instance.new("Model")
 	model.Name = "PartOnShow"
@@ -105,9 +147,8 @@ function PartIcon.model(look: any, scale: number): Model
 	return model
 end
 
-local function build(frame: Frame, look: any, locked: boolean)
-	local definition = Components.Definitions[look.DefinitionId]
-	local category = if definition then definition.Category else "Shell"
+local function buildBlocks(frame: Frame, look: any, locked: boolean)
+	local category = categoryOf(look)
 	local view, camera = newViewport(frame)
 	local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
 	local model = Instance.new("Model")
@@ -140,6 +181,22 @@ local function build(frame: Frame, look: any, locked: boolean)
 		view.ImageColor3 = Color3.new(0, 0, 0)
 		view.ImageTransparency = 0.25
 	end
+end
+
+local function buildMeshes(frame: Frame, look: any, locked: boolean, set: any): ViewportFrame
+	local model, low, high = assemble(set, 1)
+	local view, camera = newViewport(frame)
+	model.Parent = view
+	local centre = (low + high) / 2
+	local radius = (high - low).Magnitude * 0.47
+	local from = (VIEW[categoryOf(look)] or VIEW.Shell).Unit
+	camera.CFrame = CFrame.lookAt(centre + from * (radius / math.sin(math.rad(FOV / 2))), centre)
+	if locked then
+		view.ImageColor3 = Color3.new(0, 0, 0)
+	end
+	view.ImageTransparency = 1
+	TweenService:Create(view, TweenInfo.new(FADE_SECONDS), { ImageTransparency = if locked then 0.25 else 0 }):Play()
+	return view
 end
 
 ----------------------------------------------------------------------
@@ -210,14 +267,76 @@ local function whenSeen(frame: Frame, fn: () -> ())
 	end)
 end
 
-----------------------------------------------------------------------
+-- Finished pictures that could be cleared away: [frame] = what to do then.
+local finished: { [Frame]: () -> () } = {}
+local tidying = false
+
+local function clearLater(frame: Frame, clear: () -> ())
+	finished[frame] = clear
+	if tidying then
+		return
+	end
+	tidying = true
+	task.spawn(function()
+		while next(finished) do
+			task.wait(TIDY_EVERY)
+			if MeshRobots.Triangles() > CROWDED then
+				for f, fn in finished do
+					if not onScreen(f) then
+						finished[f] = nil
+						fn()
+					end
+				end
+			end
+		end
+		tidying = false
+	end)
+end
+
+local function draw(frame: Frame, look: any, locked: boolean)
+	local function again()
+		if frame.Parent then
+			whenSeen(frame, function()
+				draw(frame, look, locked)
+			end)
+		end
+	end
+	local set = PartMeshes.request({ [categoryOf(look)] = look }, frame.AbsoluteSize.Y < BIG, true)
+	if set == nil then
+		buildBlocks(frame, look, locked)
+		return
+	end
+	task.spawn(function()
+		local gone = false
+		local function wanted(): boolean
+			gone = gone or not onScreen(frame)
+			return not gone
+		end
+		if not PartMeshes.load(set, wanted) then
+			if gone then
+				again() -- it was scrolled away meanwhile
+			elseif frame.Parent then
+				buildBlocks(frame, look, locked)
+			end
+		elseif frame.Parent then
+			local view = buildMeshes(frame, look, locked, set)
+			clearLater(frame, function()
+				view:Destroy()
+				again()
+			end)
+		end
+	end)
+end
 
 function PartIcon.part(props: any, look: any, opts: any?): Frame
 	local locked = opts ~= nil and opts.Locked == true
 	local color = if locked then P.Steel600 else Theme.GetRarity(look.Rarity).Color
 	local frame = background(props, color)
 	whenSeen(frame, function()
-		build(frame, look, locked)
+		draw(frame, look, locked)
+	end)
+	frame.Destroying:Once(function()
+		finished[frame] = nil
 	end)
 	return frame
 end

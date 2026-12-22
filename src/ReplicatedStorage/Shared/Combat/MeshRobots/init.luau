@@ -12,12 +12,18 @@
 	robot, builds its meshes (EditableMesh) a little per frame, and keeps the last few that nobody is wearing.
 	A published game needs "Allow Mesh / Image APIs" switched on in its settings; without it nothing changes.
 
+	Players' robot parts (PartIndex; put together by Shared.PartMeshes) load the same way, by part id: "Shell_Mk1", or a
+	section of one: "_Lite" (plain edges), "_Crack" and "_Patch" (laid over it by finishes), "_Prism" and "_PrismLite"
+	(the same model in rainbow colours).
+
 	  MeshRobots.Enabled = false          every robot back to its original look
 	  MeshRobots.Has(id)                  is there a body for this character?
 	  MeshRobots.Load(id, wanted?) -> body?   yields until built; wanted() false = no longer needed, may be skipped
 	  MeshRobots.Get(id) -> body?         only when already loaded
 	  MeshRobots.Preload({ id })          gets bodies ready in the background, after anything that is waited for
-	  MeshRobots.Hold(id, part)           this body is in use until `part` is destroyed
+	  MeshRobots.Hold(id, instance)       this body is in use until `instance` is destroyed
+	  MeshRobots.IsPart(id), Looks(id), Anchors(id)   about a robot part, without loading it
+	  MeshRobots.Triangles() -> number    in all the bodies that are loaded
 	  MeshRobots.Decode(data, at)         one chunk's numbers (pure, for tests)
 ]]
 
@@ -26,13 +32,15 @@ local EncodingService = game:GetService("EncodingService")
 local RunService = game:GetService("RunService")
 
 local Index = require(script.Index)
+local PartIndex = require(script.PartIndex)
 
 export type Piece = { Joint: string, Group: string, Centre: Vector3, Size: Vector3, Part: MeshPart, Mesh: any }
-export type Body = { Joints: { [string]: Vector3 }, Glow: Color3, Pieces: { Piece }, Triangles: number, Height: number, Users: number, Used: number }
+export type Body = { Joints: { [string]: Vector3 }, Looks: any, Glow: Color3, Pieces: { Piece }, Triangles: number, Height: number, Users: number, Used: number }
 
 local MeshRobots = {
 	Enabled = true,
 	Keep = 6, -- unused bodies kept ready (a campaign page has five); the longest unused goes first
+	Budget = 90000, -- triangles: unused robot parts stay ready while everything together is below this
 }
 
 local SMOOTH, METAL = Enum.Material.SmoothPlastic, Enum.Material.Metal
@@ -61,8 +69,42 @@ local failed: { [string]: boolean } = {}
 local ahead: { [string]: boolean } = {} -- only being made ready: nobody is looking at a gap yet
 local building: string? = nil
 
+local SECTIONS = { Lite = true, Crack = true, Patch = true, Prism = true, PrismLite = true }
+local partOf: { [string]: string } = {} -- "Shell_Mk1_Lite" = "Shell_Mk1"
+local function part(id: string): string?
+	local known = partOf[id]
+	if known == nil then
+		local base, section = string.match(id, "^(.+)_(%a+)$")
+		known = if PartIndex[id] then id elseif base and SECTIONS[section] and PartIndex[base] then base else ""
+		partOf[id] = known
+	end
+	return if known ~= "" then known else nil
+end
+
+function MeshRobots.IsPart(id: string): boolean
+	return PartIndex[id] ~= nil
+end
+
+function MeshRobots.Looks(id: string): any
+	local base = part(id)
+	return if base then PartIndex[base] else nil
+end
+
+function MeshRobots.Anchors(id: string): { any }
+	local base = part(id)
+	return if base then PartIndex[base].Anchors else {}
+end
+
+function MeshRobots.Triangles(): number
+	local total = 0
+	for _, body in bodies do
+		total += body.Triangles
+	end
+	return total
+end
+
 function MeshRobots.Has(id: any): boolean
-	return MeshRobots.Enabled and supported ~= false and type(id) == "string" and not failed[id] and Index[id] ~= nil
+	return MeshRobots.Enabled and supported ~= false and type(id) == "string" and not failed[id] and (Index[id] ~= nil or part(id) ~= nil)
 end
 
 function MeshRobots.Get(id: string): Body?
@@ -113,14 +155,24 @@ local function breathe()
 	end
 end
 
+-- Rainbow: the colour changes along the robot, its shading stays.
+local function hue(p: Vector3): number
+	return (p.X * 0.34 + p.Y * 0.42 + p.Z * 0.3 + 0.12 * math.sin(p.Y * 4 + p.X * 2)) % 1
+end
+
 -- Adds one chunk to a mesh; mirrored: the same thing for the other side of the body.
-local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: boolean, centre: Vector3)
+local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: boolean, centre: Vector3, prism: boolean)
 	local verts, normals, colors, faces = MeshRobots.Decode(data, chunk.At)
 	local flip = Vector3.new(if mirrored then -1 else 1, 1, 1)
 	local half = chunk.Size / 2
 	local v, n, c = table.create(#verts), table.create(#normals), table.create(#colors)
+	local hues = if prism then table.create(#verts) else nil
 	for i, p in verts do
-		v[i] = mesh:AddVertex((chunk.Centre + p * half) * flip - centre)
+		local at = (chunk.Centre + p * half) * flip
+		v[i] = mesh:AddVertex(at - centre)
+		if hues then
+			hues[i] = hue(at)
+		end
 	end
 	for i, d in normals do
 		n[i] = mesh:AddNormal(d * flip)
@@ -128,11 +180,24 @@ local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: 
 	for i, color in colors do
 		c[i] = mesh:AddColor(color, 1)
 	end
+	local tinted: { [number]: number } = {}
+	local function rainbow(vertex: number, color: number): number
+		local key = vertex * 4096 + color
+		if tinted[key] == nil then
+			local shade = colors[color]
+			tinted[key] = mesh:AddColor(Color3.fromHSV((hues :: any)[vertex], 0.5, math.min(1, math.max(shade.R, shade.G, shade.B) * 1.25)), 1)
+		end
+		return tinted[key]
+	end
 	local second, third = if mirrored then 3 else 2, if mirrored then 2 else 3
 	for i, f in faces do
 		local id = mesh:AddTriangle(v[f[1]], v[f[second]], v[f[third]])
 		mesh:SetFaceNormals(id, { n[f[4]], n[f[3 + second]], n[f[3 + third]] })
-		mesh:SetFaceColors(id, { c[f[7]], c[f[6 + second]], c[f[6 + third]] })
+		if prism then
+			mesh:SetFaceColors(id, { rainbow(f[1], f[7]), rainbow(f[second], f[6 + second]), rainbow(f[third], f[6 + third]) })
+		else
+			mesh:SetFaceColors(id, { c[f[7]], c[f[6 + second]], c[f[6 + third]] })
+		end
 		if i % 40 == 0 then
 			breathe()
 		end
@@ -143,7 +208,7 @@ end
 -- Devices give editable meshes a fixed amount of memory (a desktop: about a dozen whole robots, measured 2026-12-22).
 local NO_MEMORY = "no memory left for meshes"
 
-local function buildPart(data: buffer, chunks: { any }, spec: any): (MeshPart, any)
+local function buildPart(data: buffer, chunks: { any }, spec: any, prism: boolean): (MeshPart, any)
 	local mesh = AssetService:CreateEditableMesh()
 	if mesh == nil then
 		error(NO_MEMORY, 0)
@@ -152,7 +217,7 @@ local function buildPart(data: buffer, chunks: { any }, spec: any): (MeshPart, a
 	local fixed: any = nil
 	local ok, result = pcall(function()
 		for _, use in spec.Use do
-			addChunk(mesh, data, chunks[math.abs(use)], use < 0, spec.Centre)
+			addChunk(mesh, data, chunks[math.abs(use)], use < 0, spec.Centre, prism)
 		end
 		fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(mesh), { FixedSize = true })
 		if fixed == nil then
@@ -193,6 +258,41 @@ local function fetch(id: string): any
 	return (require :: any)((game:GetService("ServerScriptService") :: any).Combat.BodyLibrary).Get(id)
 end
 
+-- Robot parts are small and wanted many at a time: their data (still packed) is kept, and the next few in line are
+-- fetched together.
+local sources: { [string]: any } = {}
+local fetching: { [string]: boolean } = {}
+local AT_ONCE = 5
+
+local function sourceOf(id: string): any
+	if part(id) == nil then
+		return fetch(id)
+	end
+	local name = (string.gsub(string.gsub(id, "_PrismLite$", "_Lite"), "_Prism$", ""))
+	while fetching[name] do
+		task.wait()
+	end
+	if sources[name] == nil then
+		fetching[name] = true
+		local ok, result = pcall(fetch, name)
+		fetching[name] = nil
+		if not ok or result == nil then
+			error(result or "not found", 0)
+		end
+		sources[name] = result
+	end
+	return sources[name]
+end
+
+local function fetchAhead()
+	for i = #queue, math.max(1, #queue - AT_ONCE + 1), -1 do
+		local id = queue[i]
+		if part(id) then
+			task.spawn(pcall, sourceOf, id) -- if this fails, building it tries again and says so
+		end
+	end
+end
+
 -- Standing up straight, in studs at scale 1.
 local function height(joints: { [string]: Vector3 }, pieces: { Piece }): number
 	local top = 0
@@ -205,16 +305,18 @@ local function height(joints: { [string]: Vector3 }, pieces: { Piece }): number
 end
 
 local function build(id: string): Body
-	local source = fetch(id)
+	local source = sourceOf(id)
+	local own = part(id)
+	local prismatic = own ~= nil and string.find(id, "_Prism") ~= nil
 	local data = EncodingService:DecompressBuffer(source.Data, Enum.CompressionAlgorithm.Zstd)
 	local pieces: { Piece } = {}
 	sliceStart = os.clock()
 	local ok, err = pcall(function()
 		for _, m in source.Meshes do
-			local look = source.Looks[m.Group]
+			local look = if own then nil else source.Looks[m.Group] -- PartMeshes paints the parts
 			local glows = typeof(look) == "Color3"
-			local finish = if glows then nil else FINISHES[look]
-			local part, mesh = buildPart(data, source.Chunks, m)
+			local finish = if own then FINISHES.Painted elseif glows then nil else FINISHES[look]
+			local part, mesh = buildPart(data, source.Chunks, m, prismatic and (m.Group == "paint" or m.Group == "base" or m.Group == "accent"))
 			breathe()
 			table.insert(pieces, { Joint = m.Joint, Group = m.Group, Centre = m.Centre, Size = m.Size, Part = part, Mesh = mesh })
 			part.Name = m.Joint .. "_" .. m.Group
@@ -233,36 +335,58 @@ local function build(id: string): Body
 		scrap(pieces)
 		error(err, 0)
 	end
-	return { Joints = source.Joints, Height = height(source.Joints, pieces), Glow = source.Looks.glow, Pieces = pieces, Triangles = source.Triangles, Users = 0, Used = os.clock() }
+	return {
+		Joints = source.Joints, Height = if own then 0 else height(source.Joints, pieces), Glow = if own then nil else source.Looks.glow,
+		Looks = if own then PartIndex[own] else source.Looks, Pieces = pieces, Triangles = source.Triangles, Users = 0, Used = os.clock(),
+	} :: any
 end
 
--- Lets go of the longest unused bodies beyond `keep`. Returns how many went.
+-- Lets go of the longest unused bodies beyond `keep`, and of unused parts beyond the budget (all of them for keep 0).
+-- Returns how many went.
 local function tidy(keep: number, spare: string?): number
-	local idle = {}
+	local idle, loose = {}, {}
 	for id, body in bodies do
 		if body.Users <= 0 and id ~= spare then
-			table.insert(idle, id)
+			table.insert(if part(id) then loose else idle, id)
 		end
 	end
 	table.sort(idle, function(a, b)
 		return bodies[a].Used > bodies[b].Used
 	end)
-	for i = #idle, math.max(keep, 0) + 1, -1 do
-		local body = bodies[idle[i]]
-		bodies[idle[i]] = nil
+	local gone = 0
+	local function drop(id: string)
+		local body = bodies[id]
+		bodies[id] = nil
 		scrap(body.Pieces)
+		gone += 1
 	end
-	return math.max(#idle - math.max(keep, 0), 0)
+	for i = #idle, math.max(keep, 0) + 1, -1 do
+		drop(idle[i])
+	end
+	local total = MeshRobots.Triangles()
+	if #loose > 0 and (keep <= 0 or total > MeshRobots.Budget) then
+		table.sort(loose, function(a, b)
+			return bodies[a].Used < bodies[b].Used
+		end)
+		for _, id in loose do
+			if keep > 0 and total <= MeshRobots.Budget then
+				break
+			end
+			total -= bodies[id].Triangles
+			drop(id)
+		end
+	end
+	return gone
 end
 
-function MeshRobots.Hold(id: string, part: BasePart)
+function MeshRobots.Hold(id: string, holder: Instance)
 	local body = bodies[id]
 	if body == nil then
 		return
 	end
 	body.Users += 1
 	body.Used = os.clock()
-	part.Destroying:Once(function()
+	holder.Destroying:Once(function()
 		body.Users -= 1
 		body.Used = os.clock()
 	end)
@@ -285,6 +409,7 @@ end
 local function work()
 	working = true
 	while #queue > 0 do
+		fetchAhead()
 		local id = table.remove(queue) :: string
 		local wanted = ahead[id] == true
 		for _, w in waiting[id] do

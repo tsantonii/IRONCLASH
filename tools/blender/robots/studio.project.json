@@ -12,6 +12,7 @@
       "Shared": {
         "$className": "Folder",
         "$ignoreUnknownInstances": true,
+        "PartMeshes": { "$path": "../../../src/ReplicatedStorage/Shared/PartMeshes.luau" },
         "Combat": {
           "$className": "Folder",
           "$ignoreUnknownInstances": true,
@@ -31,6 +32,7 @@
         "$ignoreUnknownInstances": true,
         "BodyLibrary": { "$path": "../../../src/ServerScriptService/Combat/BodyLibrary.luau" },
         "CombatRemotes": { "$path": "../../../src/ServerScriptService/Combat/CombatRemotes.luau" },
+        "PartBodies": { "$path": "../../../src/ServerScriptService/Combat/PartBodies" },
         "RobotBodies": { "$path": "../../../src/ServerScriptService/Combat/RobotBodies" }
       }
     },
@@ -45,6 +47,12 @@
             "$className": "Folder",
             "$ignoreUnknownInstances": true,
             "CombatClient": { "$path": "../../../src/StarterPlayer/StarterPlayerScripts/Combat/CombatClient.client.luau" }
+          },
+          "World": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "ShopStall": { "$path": "../../../src/StarterPlayer/StarterPlayerScripts/World/ShopStall.luau" },
+            "Companions": { "$path": "../../../src/StarterPlayer/StarterPlayerScripts/World/Companions.luau" }
           },
           "UI": {
             "$className": "Folder",
@@ -70,6 +78,7 @@
             "$className": "Folder",
             "$ignoreUnknownInstances": true,
             "Combat_CharacterAnimations_Test": { "$path": "../../../tests/Cases/Combat/Combat_CharacterAnimations_Test.luau" },
+            "Combat_PartMeshes_Test": { "$path": "../../../tests/Cases/Combat/Combat_PartMeshes_Test.luau" },
             "Combat_MeshRobots_Test": { "$path": "../../../tests/Cases/Combat/Combat_MeshRobots_Test.luau" }
           }
         }

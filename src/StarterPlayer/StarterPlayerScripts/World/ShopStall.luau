@@ -71,16 +71,30 @@ function ShopStall.Init()
 			if not item or not stand:IsA("BasePart") then
 				continue
 			end
-			local show = PartIcon.model(item.Model, SIZE) :: Model
-			local _, size = show:GetBoundingBox()
-			local fit = math.min(1.5 / math.max(size.X, size.Z), 1.9 / size.Y, 1)
-			show:ScaleTo(show:GetScale() * fit)
-			local frame, scaled = show:GetBoundingBox()
-			show.WorldPivot = frame
-			local rest = CFrame.new(stand.Position + Vector3.new(0, 0.3 + scaled.Y / 2, 0)) * model:GetPivot().Rotation
-			show:PivotTo(rest)
-			show.Parent = f
-			table.insert(shows, { Model = show, Rest = rest, Phase = #shows })
+			local function place(show: Model): CFrame
+				local _, size = show:GetBoundingBox()
+				local fit = math.min(1.5 / math.max(size.X, size.Z), 1.9 / size.Y, 1)
+				show:ScaleTo(show:GetScale() * fit)
+				local frame, scaled = show:GetBoundingBox()
+				show.WorldPivot = frame
+				local rest = CFrame.new(stand.Position + Vector3.new(0, 0.3 + scaled.Y / 2, 0)) * model:GetPivot().Rotation
+				show:PivotTo(rest)
+				show.Parent = f
+				return rest
+			end
+			local blocks = PartIcon.model(item.Model, SIZE) :: Model
+			local entry = { Model = blocks, Rest = place(blocks), Phase = #shows }
+			table.insert(shows, entry)
+			task.spawn(function()
+				local show = PartIcon.meshModel(item.Model, SIZE)
+				if show and f.Parent then
+					entry.Rest = place(show)
+					entry.Model = show
+					blocks:Destroy()
+				elseif show then
+					show:Destroy()
+				end
+			end)
 			local rarity = Ui.Theme.GetRarity(item.Rarity)
 			local spot = Instance.new("Part")
 			spot.Size = Vector3.one * 0.1

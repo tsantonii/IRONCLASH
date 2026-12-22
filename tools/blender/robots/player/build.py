@@ -70,9 +70,9 @@ def material(group, tint):
         nt.links.new(a.outputs[0], mix.inputs[6])
         mix.inputs[7].default_value = (*B.lin(tint), 1)
         nt.links.new(mix.outputs[2], b.inputs["Base Color"])
-        b.inputs["Metallic"].default_value = {"armour": .35, "fixed": .5}.get(group, .1)
+        b.inputs["Metallic"].default_value = {"paint": .35, "base": .35, "fixed": .5}.get(group, .1)
         b.inputs["Roughness"].default_value = .45
-        if group == "glow":
+        if group in ("glow", "lit"):
             b.inputs["Emission Color"].default_value = (*B.lin(tint), 1)
             b.inputs["Emission Strength"].default_value = 2.2
         if group == "ice":
@@ -82,8 +82,8 @@ def material(group, tint):
 
 def tint(r, group, rarity):
     own = r.look.get("a"), r.look.get("g")
-    if group == "armour":
-        return r.refs["armour"]
+    if group in ("paint", "base"):
+        return r.refs[group]
     if group == "accent":
         return tuple(v / 255 for v in (own[0] or rarity))
     if group == "glow":
@@ -203,7 +203,10 @@ def main():
                 sheet(mine, os.path.join(opt("--preview"), c + ".png"))
     if "--export" in args:
         from player import export
-        export.run(ids or list(player.PARTS), shaded)
+        export.run(ids or list(player.PARTS), chunks)
+    if "--index" in args:
+        from player import export
+        export.index()
 
 
 if __name__ == "__main__":
