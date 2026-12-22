@@ -410,7 +410,14 @@ function GameData.RequestRecycle(kind: string, uids: { string }): (boolean, numb
 	local total = 0
 	for i = 1, #uids, batch do
 		local chunk = table.move(uids, i, math.min(i + batch - 1, #uids), 1, {})
-		local reply = if kind == "Sell" then CoreClient.SellComponents(chunk) else CoreClient.SalvageComponents(chunk)
+		local reply
+		for _ = 1, 4 do -- a big clear-out can outrun the server's request limit: wait and go on
+			reply = if kind == "Sell" then CoreClient.SellComponents(chunk) else CoreClient.SalvageComponents(chunk)
+			if reply.ok or reply.err ~= "rate_limited" then
+				break
+			end
+			task.wait(1.2)
+		end
 		if not reply.ok then
 			return false, total, reply.err
 		end

@@ -110,6 +110,9 @@ function CoreRoot.build(deps: BuildDeps)
 		isEquipped = function(player, uid)
 			return s.loadouts:IsEquipped(player, uid)
 		end,
+		unequip = function(player, uid)
+			s.loadouts:UnequipEverywhere(player, uid)
+		end,
 		now = deps.now,
 		log = deps.log,
 	})

@@ -131,6 +131,7 @@ local function publicFighter(fighter: any, extra: any?): any
 		Name = fighter.Name,
 		Style = fighter.Style,
 		Abilities = fighter.Abilities,
+		Passive = fighter.Passive,
 		Mechanics = fighter.Mechanics or {},
 		PowerRating = fighter.PowerRating,
 		Visual = fighter.Visual,

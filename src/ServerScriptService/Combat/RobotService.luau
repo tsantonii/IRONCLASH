@@ -3,7 +3,8 @@
 -- Owner: Person 2 (Combat). Server-only.
 --
 -- A robot = one of the player's saved loadouts (Core's LoadoutService, five component Uids) plus
--- combat's own settings for it in the "Robots" data area: name, fighting style and abilities.
+-- combat's own settings for it in the "Robots" data area: name and fighting style. Abilities come from the
+-- equipped parts (CombatConfig.PartAbilities); an Abilities list in older saves is ignored.
 -- Implements SHARED_CONTRACTS v0.3 section 12.1. Parts are equipped through Core (Core_EquipComponent);
 -- this service never copies components and computes stats fresh every time, never stores them.
 --
@@ -20,7 +21,6 @@ local TextService = game:GetService("TextService")
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
 local Controllers = require(ReplicatedStorage.Config.Controllers)
 local RobotAssembler = require(script.Parent.RobotAssembler)
-local Abilities = require(script.Parent.Abilities)
 
 local RobotService = {}
 RobotService.__index = RobotService
@@ -43,15 +43,7 @@ function RobotService.new(deps: any)
 	self._filter = deps.FilterName or RobotService.DefaultFilterName
 	self._now = deps.Now or os.clock
 	self._lastName = {} :: { [number]: number }
-	-- Person 4 can restrict abilities to unlocked ones: fn(player, abilityId) -> boolean. Must not yield.
-	self._abilityUnlocked = function(_player: any, _id: string): boolean
-		return true
-	end
 	return self
-end
-
-function RobotService:SetAbilityUnlockCheck(fn: (any, string) -> boolean)
-	self._abilityUnlocked = fn
 end
 
 -- A complete, valid Robots area from whatever is saved (nil, {}, or older data). Never deletes fields.
@@ -84,15 +76,6 @@ function RobotService.Normalize(saved: any): any
 		if CombatConfig.Styles[r.Style] == nil then
 			r.Style = CombatConfig.DefaultStyle
 		end
-		local abilities = {}
-		if type(r.Abilities) == "table" then
-			for _, id in r.Abilities do
-				if Abilities.Exists(id) and not table.find(abilities, id) and #abilities < CombatConfig.MaxEquippedAbilities then
-					table.insert(abilities, id)
-				end
-			end
-		end
-		r.Abilities = abilities
 		area.Robots[key] = r
 	end
 	return area
@@ -139,7 +122,7 @@ function RobotService:GetRobot(player: any, index: number): any?
 	if robot then
 		return robot
 	end
-	return { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle, Abilities = {} }
+	return { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle }
 end
 
 function RobotService:_update(player: any, fn: (any) -> string?): (boolean?, string?)
@@ -164,7 +147,7 @@ end
 function RobotService:_robotFor(area: any, index: number): any
 	local k = key(index)
 	if area.Robots[k] == nil then
-		area.Robots[k] = { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle, Abilities = {} }
+		area.Robots[k] = { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle }
 	end
 	return area.Robots[k]
 end
@@ -228,31 +211,6 @@ function RobotService:SetStyle(player: any, index: any, style: any): (boolean?, 
 	end)
 end
 
--- Equips up to MaxEquippedAbilities abilities (a list; empty clears them).
-function RobotService:SetAbilities(player: any, index: any, list: any): (boolean?, string?)
-	local bad = self:_checkIndex(player, index)
-	if bad then
-		return nil, bad
-	end
-	if type(list) ~= "table" or #list > CombatConfig.MaxEquippedAbilities then
-		return nil, "InvalidAbilities"
-	end
-	local clean = {}
-	for i, id in list do
-		if type(i) ~= "number" or not Abilities.Exists(id) or table.find(clean, id) then
-			return nil, "InvalidAbilities"
-		end
-		if not self._abilityUnlocked(player, id) then
-			return nil, "AbilityLocked"
-		end
-		table.insert(clean, id)
-	end
-	return self:_update(player, function(area)
-		self:_robotFor(area, index).Abilities = clean
-		return nil
-	end)
-end
-
 local function visualOf(parts: any): any
 	local visual = {}
 	for category, component in parts do
@@ -272,7 +230,7 @@ end
 --[[
 	The fighter for the player's active loadout, ready for BattleEngine.Simulate, or nil and a reason.
 	options.Normalize: apply the competitive ruleset (ranked).
-	Abilities the player no longer has unlocked are dropped, so locked abilities never reach a fight.
+	Its abilities and passive are the ones its parts bring.
 ]]
 function RobotService:GetFighter(player: any, options: any?): (any?, string?)
 	local loadouts, active = self:_loadoutsOf(player)
@@ -292,12 +250,7 @@ function RobotService:GetFighter(player: any, options: any?): (any?, string?)
 	if robot == nil then
 		return nil, "NotLoaded"
 	end
-	local abilities = {}
-	for _, id in robot.Abilities do
-		if self._abilityUnlocked(player, id) then
-			table.insert(abilities, id)
-		end
-	end
+	local abilities, passive = CombatConfig.AbilitiesOf(parts)
 	local rating = RobotAssembler.PowerRating(stats)
 	if options and options.Normalize then
 		local P = CombatConfig.Pvp
@@ -308,6 +261,7 @@ function RobotService:GetFighter(player: any, options: any?): (any?, string?)
 		Stats = stats,
 		Style = robot.Style,
 		Abilities = abilities,
+		Passive = passive,
 		Mechanics = {},
 		PowerRating = rating, -- unnormalised, for matchmaking and display
 		Visual = visualOf(parts),
@@ -382,8 +336,8 @@ function RobotService:GetProfile(player: any): any?
 	end
 	local robots = {}
 	for index in loadouts.List do
-		local robot = area.Robots[key(index)] or { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle, Abilities = {} }
-		robots[key(index)] = { Name = robot.Name, Style = robot.Style, Abilities = robot.Abilities }
+		local robot = area.Robots[key(index)] or { Name = CombatConfig.Robots.DefaultName .. " " .. index, Style = CombatConfig.DefaultStyle }
+		robots[key(index)] = { Name = robot.Name, Style = robot.Style }
 	end
 	local fighter = self:GetFighter(player)
 	return {
@@ -414,17 +368,13 @@ function RobotService:GetTutorialFighter(player: any, fillers: { [string]: any }
 		return nil
 	end
 	local robot = self:GetRobot(player, active)
-	local abilities = {}
-	for _, id in (robot and robot.Abilities or {}) do
-		if self._abilityUnlocked(player, id) then
-			table.insert(abilities, id)
-		end
-	end
+	local abilities, passive = CombatConfig.AbilitiesOf(parts)
 	return {
 		Name = robot and robot.Name or (CombatConfig.Robots.DefaultName .. " " .. active),
 		Stats = stats,
 		Style = robot and robot.Style or CombatConfig.DefaultStyle,
 		Abilities = abilities,
+		Passive = passive,
 		Mechanics = {},
 		PowerRating = RobotAssembler.PowerRating(stats),
 		Visual = visualOf(parts),

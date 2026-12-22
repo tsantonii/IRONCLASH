@@ -81,6 +81,7 @@ function SavedRobots:Save(player: any, fighter: any, entry: any, ownerName: stri
 			Stats = fighter.Stats,
 			Style = fighter.Style,
 			Abilities = fighter.Abilities,
+			Passive = fighter.Passive,
 			Mechanics = fighter.Mechanics or {},
 			PowerRating = fighter.PowerRating,
 			Visual = fighter.Visual,

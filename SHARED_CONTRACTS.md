@@ -420,6 +420,15 @@ No schema change.
 - **Hit sparks** (Person 2): `Shared.Combat.HitSparks`, used by the main fight and the fights in the rings.
 - **Sound** (Person 3): calmer hub and fight playlists; loudness evened out in `Config.Sounds`.
 
+### 11e. Abilities on parts, sixty levels, market filters, flying screens **(Implemented by Person 2 across areas, v1.8: each owner please review your part)**
+
+- **Abilities belong to parts** (Person 2). Players no longer pick them. `CombatConfig.PartAbilities[definitionId]` gives every Systems and Neuroptics part its own ability (23, in `CombatConfig.Abilities`) and every Wiring part its own passive (9, in `CombatConfig.Passives`, logic in `Combat.Passives`). Shells and skeletons have none. **A new Systems, Neuroptics or Wiring part needs a line there** (`Combat_Abilities_Test` checks). `CombatConfig.AbilitiesOf(parts)` reads a robot's.
+  - Removed: `Combat_SetAbilities`, `CombatNet.SetAbilities`, `RobotService:SetAbilities` and `SetAbilityUnlockCheck`. An `Abilities` list in older saves is ignored, never deleted. Battle packet fighters gained `Passive`. A `Burn` event's `Ability` can be a passive's id.
+  - UI: `Components/PartAbility` shows a part's ability.
+- **Campaign** (Person 2): 60 levels in 12 tiers. Looks, moves and lines are in `Shared.Combat.Characters` and `RobotGear`; `BattleRewards.FirstClearCores` (Person 4) covers levels 35 to 60.
+- **Market** (Persons 1 and 4): a part on a robot can be listed and comes off every robot in the same change; a locked part is always refused. Core: `LoadoutService.UnequipEverywhere(player, uid)` and `InventoryService.TakeOut(..., { Unequip = true })`. Filters and sorting run on the client (`UI/Lib/PartFilter`, `UI/Components/FilterPanel`) over the 200 cheapest listings the server reads.
+- **World** (Person 3): six flying fight screens (`World/FlyingScreens`), rarity-coloured robot names, quieter steps. The HUD's station button and the "no friends" chip are gone.
+
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
@@ -506,8 +515,8 @@ No remotes are needed: this is server-to-client display data only.
   ```lua
   Robots = {
     Version = 1,
-    Robots = { ["<loadout index>"] = { Name: string, Style: StyleId, Abilities: { AbilityId } } },  -- up to 2 abilities
-    Pve = { Cleared: number },                                  -- highest PvE level beaten, 0..30
+    Robots = { ["<loadout index>"] = { Name: string, Style: StyleId } },  -- abilities come from the parts (11e)
+    Pve = { Cleared: number },                                  -- highest PvE level beaten, 0..60
     Pvp = { Rating, Peak, Games, Wins, Losses, Draws: number },
   }
   ```
@@ -523,7 +532,7 @@ No remotes are needed: this is server-to-client display data only.
   - Abilities: `Overdrive`, `TitanPunch`, `EmpBurst`, `ReinforcedGuard`, `AdrenalineSurge`, `Counterstrike`, `InfernoDrive`, `CriticalProtocol`.
   - PvP divisions: `Bronze`, `Silver`, `Gold`, `Platinum`, `Diamond`, `Champion`.
 - **Remotes.** Declared in `Remotes.CombatDefinitions` and merged into `Remotes.Definitions`, all `Combat_*`. Client functions return `{ ok, Value?, err? }`. The server sends `Combat_BattleStarted` (the whole battle, once), `Combat_BattleFinished`, `Combat_ChallengeReceived`, `Combat_ChallengeAnswered` and `Combat_ProfileChanged`. Clients use `Shared.Combat.CombatNet`.
-  - Battle packet fighters (`Fighters.A` / `.B`): `Name, Style, Abilities, Mechanics, PowerRating, Visual, CooldownMultiplier`. PvP adds `UserId, OwnerName` (the player's display name; robots often share a name). A saved robot also has `Saved = true` (the battle has `Players.A` only). PvE's opponent adds `Level, Tier, Boss, Color`.
+  - Battle packet fighters (`Fighters.A` / `.B`): `Name, Style, Abilities, Passive, Mechanics, PowerRating, Visual, CooldownMultiplier`. PvP adds `UserId, OwnerName` (the player's display name; robots often share a name). A saved robot also has `Saved = true` (the battle has `Players.A` only). PvE's opponent adds `Level, Tier, Boss, Color`.
   - Battle summary (`Combat_BattleFinished`): `BattleId, Mode, Winner ("A"|"B"|"Draw"), Reason ("Normal"|"Forfeit"|"Cancelled")`. `Cancelled` (the player left a campaign fight; sent to spectators and the feed only) has no `Winner`. PvE adds `Level, FirstClear`; PvP adds `RatingChange = { A?, B? }` and `Division = { A?, B? }` (ranked only), and `Saved = true` against a saved robot.
   - `Combat_Challenge` takes the target's `UserId`. It may be negative in Studio tests; the server checks that the player is in the game.
 - **Hooks** (server, `Combat.CombatServices`):
@@ -531,7 +540,6 @@ No remotes are needed: this is server-to-client display data only.
   CombatServices.Battles:SetOnFinished(fn(player, outcome))   -- Person 4 grants rewards; combat grants nothing
   -- outcome: { BattleId, Mode, Won, Draw, Level?, Tier?, Boss?, FirstClear?, DeclaredRewards? = { Scrap, Credits },
   --            Ranked?, Division?, OpponentUserId?, Forfeit?, Saved? }   -- Saved: fought a copy of OpponentUserId's robot
-  CombatServices.Robots:SetAbilityUnlockCheck(fn(player, abilityId) -> boolean)  -- Person 4; default: all unlocked
   ```
 - **Person 3.**
   - Arena markers are parts with attribute `ArenaMarker` = `RedCorner` / `BlueCorner` / `RedEntrance` / `BlueEntrance`.
@@ -704,3 +712,4 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.5 | 2026-12-21 | Section 11b: unique part models and pictures, boss and limited and season parts, item tags, missions, rollable styles, 2x fights, companions, friends currency bonus. No schema change. |
 | 1.6 | 2026-12-21 | Section 11c: parts shop, three rarities, six mutations, `ShopLuck`, weather, events, abilities, crowd sound setting; station upgrades are instant (11a). No schema change. |
 | 1.7 | 2026-12-21 | Section 11d: public stats and four boards, weekly and monthly gifts, controllers, reveal scenes, part effects, hit sparks. New save field `Controllers`, no version change. |
+| 1.8 | 2026-12-21 | Section 11e: abilities belong to parts (`Combat_SetAbilities` removed), passives, 60 campaign levels, market filters and listing equipped parts, flying screens. No save change. |

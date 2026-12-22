@@ -18,6 +18,7 @@
 --   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
 --   rig:SetBase(cframe)            ground position, facing along LookVector
 --   rig:Play("Jab", { Speed = 1 })  one-shots return to Idle; KO and Defeat hold their last pose
+--   rig:Taunt() -> boolean          a campaign character's own taunt; false when this robot has none
 --   rig:Step(dt)                    advance and draw
 --   rig:Destroy()
 
@@ -25,6 +26,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Data = require(script.Parent.RobotAnimations) :: any
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
+local Characters = require(script.Parent.Characters)
+local RobotGear = require(script.Parent.RobotGear)
 local PartAura = require(script.Parent.Parent.PartAura)
 local PartModels = require(script.Parent.Parent.PartModels)
 
@@ -34,6 +37,10 @@ local DEFAULT_FADE = 0.08
 local SLIM = Vector3.new(0.58, 1, 0.58)
 local LEGS = { "ThighL", "ThighR", "ShinL", "ShinR" }
 local STRIDE_RESPONSE = 9 -- how fast the legs pick up or stop walking
+local KICKS = { HeavyKick = true } -- the walk leaves the legs alone during these
+local HOVERS = { Idle = true, Walk = true, Victory = true } -- a floating character's own versions already float
+local HOVER_HEIGHT = 0.6
+local ORBIT_SPEED = 1.1 -- radians a second
 
 -- The heavy walk. Angles in radians, positive = forward (thighs) or bent back (knees).
 local THIGH, SHIN = 1.1, 1.2 -- leg lengths in the rig's units, so the lowest foot always touches the ground
@@ -61,6 +68,26 @@ for name, anim in Data.Animations do
 		root[i] = Vector3.new(r[1], r[2], r[3])
 	end
 	ANIMS[name] = { Name = name, Loop = anim.Loop, Times = anim.Times, Length = anim.Times[#anim.Times], Tracks = tracks, Root = root }
+end
+
+-- Gear (Shared.Combat.RobotGear) in a character's colours.
+local function gearPaint(character: any, role: string): (Color3, Enum.Material, number)
+	if role == "g" then
+		return character.Glow, Enum.Material.Neon, 0
+	elseif role == "l" then
+		return character.Glow:Lerp(Color3.new(1, 1, 1), 0.5), Enum.Material.Glass, 0.6
+	elseif role == "c" then
+		return character.Accent, Enum.Material.Fabric, 0
+	elseif role == "k" then
+		return character.Second, Enum.Material.Fabric, 0
+	elseif role == "t" then
+		return character.Second, Enum.Material.Metal, 0
+	elseif role == "w" then
+		return Color3.fromRGB(232, 226, 210), Enum.Material.SmoothPlastic, 0
+	elseif role == "d" then
+		return Color3.fromRGB(38, 38, 46), Enum.Material.Metal, 0
+	end
+	return character.Accent, Enum.Material.SmoothPlastic, 0
 end
 
 local function v3(t: { number }, scale: number): Vector3
@@ -130,8 +157,12 @@ end
 
 function RobotRig.new(visual: any, options: any?)
 	local opts = options or {}
-	local scale = opts.Scale or P.RigScale
+	local character = if type(visual) == "table" then Characters.Get(visual.Character) else nil
+	local scale = (opts.Scale or P.RigScale) * (if character then character.Scale else 1)
 	local self = setmetatable({}, RobotRig)
+	self.Character = character
+	self._moves = if character then character.Moves else {}
+	self._hover, self._orbit = 0, 0
 	self.Scale = scale
 	self._direct = opts.Direct == true -- inside a ViewportFrame: BulkMoveTo is for the workspace
 	self.Model = Instance.new("Model")
@@ -179,6 +210,9 @@ function RobotRig.new(visual: any, options: any?)
 		for _, piece in PartModels.pieces(look, opts.Detail) do
 			local joint = self._byName[piece.Joint]
 			local part, offset = PartModels.make(piece, scale)
+			if character and character.Paint and piece.Role == "p" then
+				part.Color = part.Color:Lerp(character.Paint, 0.8)
+			end
 			part.Parent = self.Model
 			table.insert(self._decor, { Parent = piece.Joint, Local = CFrame.new(joint.Offset) * offset, Part = part })
 			if piece.Role == "g" then
@@ -186,6 +220,28 @@ function RobotRig.new(visual: any, options: any?)
 				self._ownGlow[part] = part.Color
 				if category == "Wiring" then
 					wiringGlow = wiringGlow or part.Color
+				end
+			end
+		end
+	end
+	if character then
+		for _, name in character.Gear do
+			for _, piece in RobotGear.pieces(name) do
+				local color, material, transparency = gearPaint(character, piece.Role)
+				local part, offset = PartModels.make({
+					Joint = piece.Joint, Shape = piece.Shape, Size = piece.Size, Offset = piece.Offset, Role = piece.Role,
+					Color = color, Material = material, Transparency = transparency, Reflectance = 0,
+				}, scale)
+				part.Name = "Gear"
+				part.Parent = self.Model
+				local centre = CFrame.new(self._byName[piece.Joint].Offset)
+				table.insert(self._decor, {
+					Parent = piece.Joint, Local = centre * offset, Part = part,
+					Centre = if piece.Orbit then centre else nil, Orbit = if piece.Orbit then offset else nil,
+				})
+				if piece.Role == "g" then
+					table.insert(self._glow, part)
+					self._ownGlow[part] = part.Color
 				end
 			end
 		end
@@ -268,11 +324,25 @@ function RobotRig:SetGlow(color: Color3?)
 end
 
 function RobotRig:Playing(): string?
-	return self._current and self._current.Name
+	return self._current and self._name
+end
+
+function RobotRig:Taunt(): boolean
+	if self._moves.Taunt == nil then
+		return false
+	end
+	self:Play("Taunt", { Fade = 0.12 })
+	return true
+end
+
+-- How long this robot's version of a move takes, in seconds.
+function RobotRig:MoveLength(name: string): number
+	return RobotRig.Length(self._moves[name] or name)
 end
 
 function RobotRig:Play(name: string, options: any?)
-	local anim = ANIMS[name]
+	-- A character plays its own version; everyone else keeps calling it by the usual name (Playing() too).
+	local anim = ANIMS[self._moves[name] or name]
 	if anim == nil then
 		return
 	end
@@ -283,6 +353,7 @@ function RobotRig:Play(name: string, options: any?)
 		self._fade = 0
 	end
 	self._current = anim
+	self._name = name
 	self._time = 0
 	self._speed = opts.Speed or 1
 end
@@ -327,7 +398,7 @@ function RobotRig:Step(dt: number)
 		if self._time >= anim.Length then
 			if anim.Loop then
 				self._time %= math.max(anim.Length, 1e-3)
-			elseif not HOLD[anim.Name] then
+			elseif not HOLD[self._name] then
 				self:Play("Idle", { Fade = 0.15 })
 				anim = self._current
 			end
@@ -349,11 +420,15 @@ function RobotRig:Step(dt: number)
 			self._pose.Root = self._from.Root:Lerp(self._pose.Root, w)
 		end
 	end
-	if self._heavy then
+	if self.Character and self.Character.Float then
+		local up = if HOVERS[self._name] or HOLD[self._name] then 0 else HOVER_HEIGHT
+		self._hover += (up - self._hover) * (1 - math.exp(-12 * dt))
+	elseif self._heavy then
 		self:_heavyStride(dt)
 	else
 		self:_stride(dt)
 	end
+	self._orbit = (self._orbit + ORBIT_SPEED * dt) % (2 * math.pi)
 	self:_draw()
 end
 
@@ -366,8 +441,8 @@ end
 function RobotRig:_stride(dt: number)
 	local s = self._strideNow + (self._strideTarget - self._strideNow) * (1 - math.exp(-STRIDE_RESPONSE * dt))
 	self._strideNow = s
-	local name = self._current and self._current.Name
-	if s < 0.02 or name == "KO" or name == "Defeat" or name == "Walk" then
+	local name = self._name
+	if s < 0.02 or name == "KO" or name == "Defeat" or name == "Walk" or KICKS[self._current.Name] then
 		return
 	end
 	local walk = ANIMS.Walk
@@ -405,7 +480,7 @@ function RobotRig:_heavyStride(dt: number)
 	local s = self._strideNow + (self._strideTarget - self._strideNow) * (1 - math.exp(-STRIDE_RESPONSE * dt))
 	self._strideNow = s
 	h.Impact *= math.exp(-9 * dt)
-	local name = self._current and self._current.Name
+	local name = self._name
 	if name == "KO" or name == "Defeat" then
 		return
 	end
@@ -463,7 +538,8 @@ end
 function RobotRig:_draw()
 	local base = self.Base * CFrame.new(self.Offset)
 	local world = self._world
-	local rootOffset = self._pose.Root * self.Scale
+	local rootOffset = (self._pose.Root + Vector3.new(0, self._hover, 0)) * self.Scale
+	local turn = CFrame.Angles(0, self._orbit, 0)
 	local cframes = self._cframes
 	local i = 0
 	for _, j in self._joints do
@@ -476,7 +552,7 @@ function RobotRig:_draw()
 	end
 	for _, d in self._decor do
 		i += 1
-		cframes[i] = world[d.Parent] * (d.Local or CFrame.new(d.Offset))
+		cframes[i] = world[d.Parent] * (if d.Orbit then d.Centre * turn * d.Orbit else d.Local or CFrame.new(d.Offset))
 	end
 	if self._direct then
 		for n, part in self._parts do

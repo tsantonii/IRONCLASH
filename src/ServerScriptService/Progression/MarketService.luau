@@ -214,8 +214,9 @@ function Class.List(self: any, player: any, uid: string, price: number): (any?, 
 	local id = self._deps.newId()
 	local now = core.now()
 	local listing = { Price = price, ListedAt = now, ExpiresAt = now + config.ListingSeconds }
-	-- One change, no yield: out of the inventory and into the seller's own data.
-	local ok, copy = core.takeOut(player, uid, "Market:" .. id, { AllowPaidRandom = true })
+	-- One change, no yield: off any robot, out of the inventory and into the seller's own data.
+	-- A locked part is refused ("locked").
+	local ok, copy = core.takeOut(player, uid, "Market:" .. id, { AllowPaidRandom = true, Unequip = true })
 	if not ok then
 		self._busy[player] = nil
 		return nil, copy

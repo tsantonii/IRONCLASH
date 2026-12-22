@@ -21,6 +21,7 @@
 	      Errors: "bad_kind", "bad_source", "bad_amount".
 	  LoadoutService.Equip(player, index, uid) -> (ok, err?)
 	  LoadoutService.Unequip(player, index, category) -> (ok, err?)
+	  LoadoutService.UnequipEverywhere(player, uid) -> number   (takes a part off every preset; how many had it)
 	  LoadoutService.SetActive(player, index) -> (ok, err?)
 	  LoadoutService.CreateLoadout(player) -> (index?, err?)
 	  LoadoutService.DeleteLoadout(player, index) -> (ok, err?)
@@ -175,6 +176,26 @@ function Class.Unequip(self: any, player: any, index: number, category: string):
 	return true, nil
 end
 
+-- For a part that is about to leave the inventory (a market listing). One change; never yields.
+function Class.UnequipEverywhere(self: any, player: any, uid: string): number
+	if not self:IsEquipped(player, uid) then
+		return 0
+	end
+	local count = 0
+	self._deps.data:Update(player, "Loadouts", function(l)
+		for _, loadout in l.List do
+			for category, slotUid in loadout.Slots do
+				if slotUid == uid then
+					loadout.Slots[category] = nil
+					count += 1
+				end
+			end
+		end
+		return l
+	end)
+	return count
+end
+
 function Class.SetActive(self: any, player: any, index: number): (boolean, string?)
 	local loadouts = self:_loadouts(player)
 	if loadouts == nil then
@@ -308,6 +329,9 @@ function LoadoutService.Equip(player: Player, index: number, uid: string)
 end
 function LoadoutService.Unequip(player: Player, index: number, category: string)
 	return shared():Unequip(player, index, category)
+end
+function LoadoutService.UnequipEverywhere(player: Player, uid: string)
+	return shared():UnequipEverywhere(player, uid)
 end
 function LoadoutService.SetActive(player: Player, index: number)
 	return shared():SetActive(player, index)

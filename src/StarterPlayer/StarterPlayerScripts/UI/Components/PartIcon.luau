@@ -11,6 +11,7 @@
 	      Locked shows only the outline (collection: not found yet).
 	  PartIcon.robot(props, visual, { Turn = true }) -> (Frame, setVisual: (visual) -> ())
 	      Moves = { "Jab", ... } makes it throw punches, Angle is where it starts looking
+	      Pause = seconds between those, Dark = true shows only its outline
 	      a robot that breathes and slowly turns; stops when its frame is destroyed or hidden
 
 	Pictures are built when they are first on screen, a few per frame, so long lists open at once.
@@ -223,6 +224,10 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 	local frame = background(props, options.Color or P.ElectricBlue)
 	local view, camera = newViewport(frame)
 	camera.CFrame = CFrame.lookAt(Vector3.new(0, 3.6, -15.5), Vector3.new(0, 2.95, 0))
+	if options.Dark then
+		view.ImageColor3 = Color3.new(0, 0, 0)
+		view.ImageTransparency = 0.25
+	end
 	local rig: any = nil
 	local angle = options.Angle or 0.5
 	local nextMove, move = 0.6, 0
@@ -248,7 +253,7 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 				nextMove -= dt
 				if nextMove <= 0 then
 					move = move % #options.Moves + 1
-					nextMove = RobotRig.Length(options.Moves[move]) + 0.35
+					nextMove = rig:MoveLength(options.Moves[move]) + (options.Pause or 0.35)
 					rig:Play(options.Moves[move], { Fade = 0.08 })
 				end
 			end

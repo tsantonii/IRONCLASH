@@ -220,8 +220,6 @@ local function refreshStatus(snapshot: WorldState.Snapshot)
 	if type(friends) == "number" and friends > 0 then
 		local counted = math.min(friends, FriendLuck.MaxFriends)
 		chip(string.format("👥 %d friend%s: +%d%% luck, +%d%% Scrap and Credits", friends, if friends == 1 then "" else "s", math.floor(counted * FriendLuck.PerFriend * 100 + 0.5), math.floor(counted * FriendLuck.CurrencyPerFriend * 100 + 0.5)), P.SuccessGreen, 55, nil, "Craft")
-	else
-		chip(string.format("👥 +%d%% per friend here", math.floor(FriendLuck.PerFriend * 100 + 0.5)), P.Steel400, 55, nil, "Craft")
 	end
 	local luck = snapshot.Modifiers.Luck
 	local luckText = luck and WorldState.FormatKind("Luck", luck)
@@ -266,25 +264,21 @@ local function buildForge()
 		Text = "WELD",
 		Sound = "",
 		Font = Theme.Fonts.Display,
-		TextSize = 28,
+		TextSize = 30,
+		Visible = false,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -24),
 		Size = UDim2.fromOffset(220, 72),
 		Parent = gui,
 	}, "Accent")
-	-- At your station it welds; anywhere else it switches on the trail that leads there.
+	-- Only there while the player stands at their own station.
 	forge.Activated:Connect(function()
 		if Station.IsWelding() then
 			GameData.RequestClick()
-		else
-			SoundKit.Play("Click")
-			Station.SetGuide(not Station.Guide)
 		end
 	end)
 	local function mode()
-		local welding = Station.IsWelding()
-		forge.Text = if welding then "WELD" elseif Station.Guide then "FOLLOW THE TRAIL" else "GO TO MY STATION"
-		forge.TextSize = if welding then 30 else 17
+		forge.Visible = Station.IsWelding()
 	end
 	Station.Init()
 	Station.Changed:Connect(mode)

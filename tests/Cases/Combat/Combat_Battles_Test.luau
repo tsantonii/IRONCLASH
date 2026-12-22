@@ -49,7 +49,7 @@ return function(t)
 	end)
 	t.test("invalid battle requests are refused", function()
 		local k = K.new(); local p = strong(k)
-		for _, bad in { 0, 31, 2.5, "1", nil } do expect.equal(select(2, k.battles:StartPve(p, bad)), "InvalidLevel") end
+		for _, bad in { 0, 61, 2.5, "1", nil } do expect.equal(select(2, k.battles:StartPve(p, bad)), "InvalidLevel") end
 		k.battles:StartPve(p, 1)
 		expect.equal(select(2, k.battles:StartPve(p, 1)), "Busy")
 		expect.equal(select(2, k.battles:JoinQueue(p, "Casual")), "Busy")

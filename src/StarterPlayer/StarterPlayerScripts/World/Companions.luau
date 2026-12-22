@@ -10,7 +10,7 @@
 	They are heavy machines: they plant their feet, stomp, turn slowly and look about with servo stops
 	(RobotRig's Heavy walk).
 	Walking: a robot keeps its place next to a standing player and goes to the back right of a moving one, out of
-	the camera's way. It can never be left behind: the further away it is the faster it runs, it is held
+	the camera's way. Its name shines in the colours of its rarest part. It can never be left behind: the further away it is the faster it runs, it is held
 	within MAX_LAG of its place, and after a teleport it appears next to its player again.
 	A robot steps aside while its player is in a fight, because then it is in the ring.
 	Only the nearest MAX_SHOWN robots within SHOW_DISTANCE are built, with fewer pieces when further off.
@@ -45,12 +45,15 @@ local MAX_SHOWN = 12
 local CLOSE, LEAVE_CLOSE = 45, 55 -- full detail
 local CLICK_DISTANCE = 45
 local TRICKS = { "Jab", "Cross", "Dodge" }
+local NAME_SWAY, NAME_SPEED = 0.45, 0.9 -- how far and how fast the colours move through a name
+local WHITE = Color3.new(1, 1, 1)
 
 type Companion = {
 	Show: any?, -- decoded Showcase
 	Rig: any?,
 	Fine: boolean,
 	Hitbox: BasePart?,
+	Shine: UIGradient?, -- the name's colours
 	Dust: ParticleEmitter?,
 	Position: Vector3,
 	Offset: Vector3,
@@ -76,8 +79,30 @@ local function drop(c: Companion)
 		c.Hitbox:Destroy()
 		c.Hitbox = nil
 		c.Dust = nil
+		c.Shine = nil
 	end
 	c.Placed = false
+end
+
+-- The colours of a robot's name: those of its rarest equipped part, light enough to read on any background.
+-- Pure, for tests.
+function Companions.NameColors(parts: { [string]: any }): { Color3 }
+	local best: any = nil
+	for _, part in parts do
+		local rarity = if type(part) == "table" then Theme.GetRarity(part.Rarity) else nil
+		if rarity and (best == nil or rarity.Order > best.Order) then
+			best = rarity
+		end
+	end
+	if best == nil then
+		return { WHITE, WHITE }
+	end
+	local colors = {}
+	for _, color in best.Gradient or { best.Color, best.Color:Lerp(WHITE, 0.55) } do
+		local h, s, v = color:ToHSV()
+		table.insert(colors, Color3.fromHSV(h, math.min(s, 0.72), math.max(v, 0.82)))
+	end
+	return colors
 end
 
 -- A foot lands: a clank with some weight behind it, and dust.
@@ -87,7 +112,7 @@ local function footstep(player: Player, c: Companion, at: Vector3, strength: num
 		return
 	end
 	local own = player == Players.LocalPlayer
-	SoundKit.Play("HeavyStep", { Position = at, Volume = strength * (if own then 0.8 else 0.5) })
+	SoundKit.Play("HeavyStep", { Position = at, Volume = strength * (if own then 0.8 else 0.4) })
 	local dust = c.Dust
 	if dust and c.Fine and not Settings.Get("ReduceEffects") then
 		(dust.Parent :: Attachment).WorldPosition = at + Vector3.new(0, 0.15, 0)
@@ -123,19 +148,35 @@ local function build(player: Player, c: Companion, fine: boolean)
 		end
 	end)
 	local sign = Instance.new("BillboardGui")
-	sign.Size = UDim2.fromOffset(180, 34)
+	sign.Size = UDim2.fromOffset(200, 34)
 	sign.StudsOffsetWorldSpace = Vector3.new(0, 4 * SCALE, 0)
 	sign.MaxDistance = CLICK_DISTANCE
 	sign.Parent = box
 	local text = Instance.new("TextLabel")
 	text.BackgroundTransparency = 1
 	text.Size = UDim2.fromScale(1, 1)
-	text.Font = Theme.Fonts.Heading
-	text.TextSize = 14
-	text.TextColor3 = Color3.new(1, 1, 1)
-	text.TextStrokeTransparency = 0.5
+	text.Font = Theme.Fonts.Display
+	text.TextSize = 16
+	text.TextColor3 = WHITE
 	text.Text = (c.Show :: any).Name or player.DisplayName .. "'s robot"
 	text.Parent = sign
+	local colors = Companions.NameColors((c.Show :: any).Parts)
+	local edge = Instance.new("UIStroke")
+	edge.Color = colors[1]:Lerp(Color3.new(), 0.82)
+	edge.Thickness = 1.6
+	edge.Transparency = 0.15
+	edge.Parent = text
+	-- There and back again, so it can slide without a seam.
+	local keys = {}
+	local steps = #colors * 2 - 2
+	for i = 0, steps do
+		table.insert(keys, ColorSequenceKeypoint.new(i / steps, colors[if i < #colors then i + 1 else steps - i + 1]))
+	end
+	local shine = Instance.new("UIGradient")
+	shine.Color = ColorSequence.new(keys)
+	shine.Rotation = 12
+	shine.Parent = text
+	c.Shine = shine
 	local ground = Instance.new("Attachment")
 	ground.Parent = box
 	local dust = Instance.new("ParticleEmitter")
@@ -225,6 +266,9 @@ local function step(c: Companion, root: BasePart, humanoid: Humanoid, dt: number
 		end
 	end
 	rig:Step(dt)
+	if c.Shine and c.Fine and not Settings.Get("ReduceEffects") then
+		c.Shine.Offset = Vector2.new(math.sin(clock * NAME_SPEED) * NAME_SWAY, 0)
+	end
 	if c.Hitbox then
 		c.Hitbox.CFrame = CFrame.new(at + Vector3.new(0, 3.2 * SCALE, 0)) * CFrame.lookAlong(Vector3.zero, c.Facing)
 	end

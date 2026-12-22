@@ -38,7 +38,7 @@ Sounds.Takes = {
 -- Roblox ones at 50-190), so the numbers here and in Library and Fallback even them out: buttons quietest, then
 -- steps, then punches, then knockouts.
 Sounds.Volume = {
-	Hover = 0.18, Click = 0.45, Tab = 0.4, Swing = 0.45, Step = 0.4, HeavyStep = 0.42, TeaserRise = 0.5, TeaserHit = 0.5, StatueSwing = 0.35, WeldLoop = 0.35, DroneLoop = 0.12,
+	Hover = 0.18, Click = 0.45, Tab = 0.4, Swing = 0.45, Step = 0.4, HeavyStep = 0.22, TeaserRise = 0.5, TeaserHit = 0.5, StatueSwing = 0.35, WeldLoop = 0.35, DroneLoop = 0.12,
 	WindLoop = 0.3, CrowdCheer = 0.6, CrowdRoar = 0.75, CrowdOoh = 0.5, CrowdGasp = 0.5, WeldTap = 0.5, CapsuleShake = 0.5,
 } :: { [string]: number }
 Sounds.DefaultVolume = 0.7

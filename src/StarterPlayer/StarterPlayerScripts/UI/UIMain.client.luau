@@ -61,6 +61,7 @@ WeatherPresenter.Init()
 -- These look after the world, so one failing never stops the rest of the interface.
 for name, mod in {
 	FightScreens = FightScreens,
+	FlyingScreens = require(WorldFolder:WaitForChild("FlyingScreens")),
 	Crowd = Crowd,
 	Sprint = Sprint,
 	WeldFx = WeldFx,

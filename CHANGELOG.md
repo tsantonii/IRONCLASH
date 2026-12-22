@@ -4,6 +4,14 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `combat-campaign` · The owner's campaign, abilities and market list, built by Person 2 across the areas:
+  - **Campaign:** 30 more fights (60 in all) with unique character designs, moves and lines; 33 new Blender animations.
+  - **Abilities** belong to parts now: 23 abilities on Systems and Neuroptics, 9 passives on Wiring. No more picking in Setup.
+  - **Market:** filters and sorting on Browse, Sell and My listings; locked and in-use marks; parts on a robot can be listed, locked ones can't.
+  - **Parts:** sell or salvage many at once.
+  - **World:** six flying fight screens, robot names in their rarest part's colours, softer footsteps.
+  - SHARED_CONTRACTS v1.8. 629 tests passing.
+
 - 2026-12-21 · `combat-stats-rewards` · The owner's stats, gifts and effects list, built by Person 2 across the areas:
   - **Player stats:** click a player or search any username; win rates, net worth, robot and more. Four new leaderboards.
   - **Gifts:** a weekly row and a monthly bar, starting over every Monday and on the 1st.

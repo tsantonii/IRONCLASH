@@ -76,13 +76,15 @@ An equipped controller raises every fight stat but Weight by 15% (Common) to 25%
 
 ## Abilities
 
-Each robot equips up to two. All of them have energy costs, cooldowns (scaled by Wiring) and server-side effects. Their colours, sounds and HUD entries come from `CombatConfig.Abilities`.
+A robot has the abilities its parts bring (`CombatConfig.PartAbilities`): one from its Systems part, one from its Neuroptics part, and a passive that is always on from its Wiring part. Every one of those parts has its own; shells and skeletons have none. Players don't pick them anywhere else.
 
-Overdrive (faster punches), Titan Punch (huge staggering blow), EMP Burst (disables enemy abilities and drains their energy), Reinforced Guard (halves damage taken), Adrenaline Surge (once per battle, at low health: heal and power up), Counterstrike (strike back after a dodge or block), Inferno Drive (spends all energy for a burning hit), Critical Protocol (more and bigger crits).
+All abilities have energy costs, cooldowns (scaled by Wiring) and server-side effects. Their colours, sounds and HUD entries come from `CombatConfig.Abilities`.
+
+Overdrive (faster punches), Titan Punch (huge staggering blow), EMP Burst (disables enemy abilities and drains their energy), Reinforced Guard (halves damage taken), Adrenaline Surge (once per battle, at low health: heal and power up), Counterstrike (strike back after a dodge or block), Inferno Drive (spends all energy for a burning hit), Critical Protocol (more and bigger crits). The rest are described in `CombatConfig.Abilities`, the nine passives in `CombatConfig.Passives` (logic: `Combat.Passives`).
 
 ## PvE
 
-There are 30 levels in 6 tiers: Training Bots, Street Fighters, Arena Challengers, Elite Machines, Boss Robots and Champion Robots. Each opponent is built from the same five-part model as players, with its own style, abilities and colour. Levels 5, 10, 15, 20 and the whole Boss tier are bosses. Bosses get more health, a 60-second limit, a bigger rig and entrance, and mechanics such as Enrage, Second Wind and Armored Phase. A level unlocks after the previous one is cleared. Rewards are **declared** in the config and passed to the rewards hook. Combat grants nothing itself.
+There are 60 levels in 12 tiers, from Training Bots to The Pantheon. Every opponent is a character with its own gear, moves and line (`Shared.Combat.Characters`, `RobotGear`; animations from `tools/blender/combat_rig.py`). Each opponent is built from the same five-part model as players, with its own style, abilities and colour. Every fifth level and the whole Boss tier are bosses. Bosses get more health, a 60-second limit, a bigger rig and entrance, and mechanics such as Enrage, Second Wind and Armored Phase. A level unlocks after the previous one is cleared. Rewards are **declared** in the config and passed to the rewards hook. Combat grants nothing itself.
 
 ## PvP
 
