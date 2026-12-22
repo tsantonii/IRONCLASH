@@ -118,6 +118,8 @@ List a part for Cores; every server sees it; anyone buys it, even while the sell
 - **Fee:** 10% of the price is removed from the game (a Cores sink, and less reason to sell parts for real money outside the game).
 - **Gate:** same as trading (7-day-old account, 25 machines opened). Bought parts arrive as "Trade" parts: no collection entry, no discovery Credits, can't be listed again for a day.
 - **Limits:** 10 listings per player, 3 days each (then the part goes back), 1 to 1,000,000 Cores.
+- **What can be listed:** a part on a robot can be; listing takes it off every robot in the same change, after the player confirms. A part the player has locked never can (the server refuses it).
+- **Finding things:** Browse, Sell and My listings share one filter column (search by name, ability or seller; sort; price, kind, rarity, look, level, condition). It works on the player's own device over what the server sent: the 200 cheapest listings.
 
 How a part can't be copied or lost:
 
