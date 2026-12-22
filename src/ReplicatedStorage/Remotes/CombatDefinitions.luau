@@ -13,12 +13,6 @@ local CombatConfig = require(script.Parent.Parent.Config.CombatConfig)
 local INDEX = { Type = "integer", Min = 1, Max = Inventory.MaxLoadouts }
 local NAME = { Type = "string", MaxLength = 80 }
 local STYLE = { Type = "enum", Values = table.clone(CombatConfig.StyleOrder) }
-local ABILITIES = {}
-for id in CombatConfig.Abilities do
-	table.insert(ABILITIES, id)
-end
-table.sort(ABILITIES)
-local ABILITY = { Type = "enum", Optional = true, Values = ABILITIES }
 local ID = { Type = "string", MaxLength = 32 }
 
 return {
@@ -29,8 +23,6 @@ return {
 	Combat_RenameRobot = { Kind = "Function", From = "Client", Args = { INDEX, NAME }, Rate = { Capacity = 2, PerSecond = 0.2 }, Exclusive = true },
 	-- (loadoutIndex, styleId) -> { ok, err? }
 	Combat_SetStyle = { Kind = "Function", From = "Client", Args = { INDEX, STYLE }, Rate = { Capacity = 5, PerSecond = 1 } },
-	-- (loadoutIndex, abilityId?, abilityId?) -> { ok, err? }
-	Combat_SetAbilities = { Kind = "Function", From = "Client", Args = { INDEX, ABILITY, ABILITY }, Rate = { Capacity = 5, PerSecond = 1 } },
 	-- (level) -> { ok, Value?, err? }
 	Combat_StartPve = { Kind = "Function", From = "Client", Args = { { Type = "integer", Min = 1, Max = 100 } }, Rate = { Capacity = 3, PerSecond = 0.5 } },
 	-- (mode "Casual" | "Ranked") -> { ok, err? }

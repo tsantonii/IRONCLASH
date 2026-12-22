@@ -113,20 +113,32 @@ return function(t)
 			root:Destroy()
 		end)
 
-		t.test("a scoreboard for every ring and two billboards", function()
+		t.test("a scoreboard for every ring and six flying screens, evenly spaced and off the ground", function()
 			local screens = tagged(world, "FightScreen")
-			local rings, boards = {}, 0
+			local rings, boards, angles = {}, 0, {}
 			for _, s in screens do
 				if s:GetAttribute("RingId") then
 					rings[s:GetAttribute("RingId")] = true
 				elseif s:GetAttribute("Billboard") then
 					boards += 1
+					local m = s.Parent :: Model
+					table.insert(angles, math.deg(math.atan2(s.Position.Z, s.Position.X)))
+					local blades = 0
+					for _, p in m:GetChildren() do
+						if p:IsA("BasePart") then
+							expect.truthy(p.Position.Y > 18, p.Name .. " hangs low")
+							if p:GetAttribute("Spin") then blades += 1 end
+						end
+					end
+					expect.equal(blades, 8)
 				end
 			end
 			for i = 1, 10 do
 				expect.truthy(rings[i], "scoreboard for ring " .. i)
 			end
-			expect.equal(boards, 2)
+			expect.equal(boards, 6)
+			table.sort(angles)
+			for i = 2, 6 do expect.near(angles[i] - angles[i - 1], 60, 0.5) end
 		end)
 
 		t.test("spectator robots belong to a ring and stand on their own spots", function()

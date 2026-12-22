@@ -42,14 +42,6 @@ function CombatRemotes.BindAll(bind: (string, any) -> (), services: any)
 		if ok then pushProfile(player) end
 		return reply(ok, err)
 	end)
-	bind("Combat_SetAbilities", function(player, index, a1, a2)
-		local list = {}
-		if a1 then table.insert(list, a1) end
-		if a2 then table.insert(list, a2) end
-		local ok, err = robots:SetAbilities(player, index, list)
-		if ok then pushProfile(player) end
-		return reply(ok, err)
-	end)
 	bind("Combat_StartPve", function(player, level)
 		local battle, err = battles:StartPve(player, level)
 		return reply(battle and battle.Id, err)

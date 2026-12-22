@@ -4,6 +4,13 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `combat-campaign` · The owner's campaign, abilities and market list, built by Person 2 across the areas:
+  - **Campaign:** 30 more fights (60 in all) with unique character designs, moves and lines; 33 new Blender animations.
+  - **Abilities** belong to parts now: 23 abilities on Systems and Neuroptics, 9 passives on Wiring. No more picking in Setup.
+  - **Market:** filters and sorting on Browse, Sell and My listings; locked and in-use marks; parts on a robot can be listed, locked ones can't.
+  - **Parts:** sell or salvage many at once.
+  - **World:** six flying fight screens, robot names in their rarest part's colours, softer footsteps.
+  - SHARED_CONTRACTS v1.9. 629 tests passing.
 - 2026-12-21 · `core-systems` · The owner's achievements and cosmetics list, built by Person 1 across the areas (each owner please review your part):
   - **Achievement Book** (J, or the book in the Collection shop): 39 one-time quests in four chapters, from Easy to Legendary, paying Scrap, Credits, Cores, parts, cosmetics and 30 new titles ("Mr. Fist of Fury"). Titles show over your head.
   - **Emotes** (V, D-pad down or the dancer button): 19 dances your character and your robot do together, the dab and the whip and nae nae included. **KO finishers** (12) and **victory cutscenes** (11, about five seconds). Only for show: nothing here changes a fight.

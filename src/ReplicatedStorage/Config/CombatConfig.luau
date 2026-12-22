@@ -204,12 +204,13 @@ CombatConfig.StyleOrder = table.freeze({
 })
 
 --[[
-	Signature abilities. A robot equips up to MaxEquippedAbilities. Each is a module in
+	Abilities. A robot has the ones its parts bring (PartAbilities below): one from its Systems part, one from its
+	Neuroptics part. Each is a module in
 	ServerScriptService.Combat.Abilities; these are its balance numbers and presentation.
 	Theme links to Person 3's world modifier CombatThemeBoost (ability damage multiplier).
 	Sound: asset id string or nil (Person 3 to supply); presentation skips nil sounds.
 ]]
-CombatConfig.MaxEquippedAbilities = 2
+CombatConfig.MaxEquippedAbilities = 2 -- the most a fighter can have
 CombatConfig.AbilityInitialDelay = 2.5 -- no ability fires in the first seconds of a fight
 CombatConfig.Abilities = table.freeze({
 	Overdrive = table.freeze({
@@ -284,13 +285,133 @@ CombatConfig.Abilities = table.freeze({
 		Description = "Safety off: hits much harder, but takes more damage too.",
 		Cooldown = 15, EnergyCost = 30, Duration = 5, DamageMult = 1.4, IncomingMult = 1.15,
 	}),
+	-- From here on: one for every other Systems and Neuroptics part. DebuffSeconds = how long it lasts on the opponent.
+	TurboFlurry = table.freeze({
+		DisplayName = "Turbo Flurry", Theme = "Kinetic", Color = Color3.fromRGB(150, 255, 90),
+		Description = "A blur of light punches, one after another.",
+		Cooldown = 12, EnergyCost = 30, Duration = 2.2, IntervalMult = 0.36, DamageMult = 0.75,
+	}),
+	OmegaCrush = table.freeze({
+		DisplayName = "Omega Crush", Theme = "Kinetic", Color = Color3.fromRGB(255, 80, 120),
+		Description = "A heavy strike that cracks armor: the opponent takes more damage for a while.",
+		Cooldown = 14, EnergyCost = 35, DamageMult = 1.4, DebuffSeconds = 5, EnemyIncomingMult = 1.2,
+	}),
+	CryoLock = table.freeze({
+		DisplayName = "Cryo Lock", Theme = "Frost", Color = Color3.fromRGB(150, 225, 255),
+		Description = "A freezing strike: the opponent punches much slower for a few seconds.",
+		Cooldown = 14, EnergyCost = 35, DamageMult = 1.0, DebuffSeconds = 5, EnemyIntervalMult = 1.45,
+	}),
+	TidalCrash = table.freeze({
+		DisplayName = "Tidal Crash", Theme = "Water", Color = Color3.fromRGB(60, 150, 255),
+		Description = "A wave that can't be blocked and washes away the opponent's next punch.",
+		Cooldown = 12, EnergyCost = 30, DamageMult = 1.3, DelaySeconds = 0.9,
+	}),
+	Springload = table.freeze({
+		DisplayName = "Springload", Theme = "Kinetic", Color = Color3.fromRGB(230, 190, 90),
+		Description = "Winds up tighter every time: each use hits harder than the last.",
+		Cooldown = 9, EnergyCost = 28, DamageMult = 1.1, MultPerTurn = 0.45, MaxTurns = 4,
+	}),
+	HawkeyeShot = table.freeze({
+		DisplayName = "Hawkeye Shot", Theme = "Kinetic", Color = Color3.fromRGB(255, 235, 110),
+		Description = "Perfect aim: can't miss, can't be blocked, always a critical hit.",
+		Cooldown = 11, EnergyCost = 32, DamageMult = 1.05,
+	}),
+	RoyalDecree = table.freeze({
+		DisplayName = "Royal Decree", Theme = "Electric", Color = Color3.fromRGB(255, 205, 80),
+		Description = "The opponent holds back: their punches do less damage for a while.",
+		Cooldown = 14, EnergyCost = 30, DebuffSeconds = 5, EnemyDamageMult = 0.65,
+	}),
+	Nightmare = table.freeze({
+		DisplayName = "Nightmare", Theme = "Bio", Color = Color3.fromRGB(190, 110, 255),
+		Description = "The opponent sees ghosts: they miss more often and recharge slowly.",
+		Cooldown = 15, EnergyCost = 30, DebuffSeconds = 5, EnemyHitAdd = -0.25, EnemyRegenMult = 0.4,
+	}),
+	Malfunction = table.freeze({
+		DisplayName = "Malfunction", Theme = "Fire", Color = Color3.fromRGB(255, 150, 60),
+		Description = "Repairs itself, breathes fire or speeds up. Nobody knows which.",
+		Cooldown = 12, EnergyCost = 30, HealFraction = 0.12, DamageMult = 1.9, HasteSeconds = 4.5, IntervalMult = 0.55,
+	}),
 })
+
+-- Passives: always on, no energy, no cooldown. Logic in ServerScriptService.Combat.Passives.
+CombatConfig.Passives = table.freeze({
+	SteadyCurrent = table.freeze({
+		DisplayName = "Steady Current", Color = Color3.fromRGB(255, 225, 120),
+		Description = "Energy comes back 25% faster.", RegenMult = 1.25,
+	}),
+	HotSwap = table.freeze({
+		DisplayName = "Hot Swap", Color = Color3.fromRGB(255, 140, 70),
+		Description = "Punches 18% faster for 3 seconds after every ability.", Seconds = 3, IntervalMult = 0.82,
+	}),
+	QuickStep = table.freeze({
+		DisplayName = "Quick Step", Color = Color3.fromRGB(150, 255, 90),
+		Description = "Dodges 4% more punches.", EvasionAdd = 0.04,
+	}),
+	StaticArmor = table.freeze({
+		DisplayName = "Static Armor", Color = Color3.fromRGB(110, 190, 255),
+		Description = "Anyone who hits this robot gets 8% of the damage back.", ReturnShare = 0.08,
+	}),
+	Bloodcurrent = table.freeze({
+		DisplayName = "Bloodcurrent", Color = Color3.fromRGB(230, 60, 90),
+		Description = "Repairs itself for 7% of the damage it deals.", HealShare = 0.07,
+	}),
+	SolarCharge = table.freeze({
+		DisplayName = "Solar Charge", Color = Color3.fromRGB(255, 190, 60),
+		Description = "Hits 16% harder once it is below half health.", HealthBelow = 0.5, DamageMult = 1.16,
+	}),
+	ChainLightning = table.freeze({
+		DisplayName = "Chain Lightning", Color = Color3.fromRGB(170, 130, 255),
+		Description = "Every fourth punch that lands sends out an extra jolt.", EveryHits = 4, DamageMult = 0.45,
+	}),
+	Permafrost = table.freeze({
+		DisplayName = "Permafrost", Color = Color3.fromRGB(150, 225, 255),
+		Description = "The opponent punches 7% slower for the whole fight.", EnemyIntervalMult = 1.07,
+	}),
+	Regrowth = table.freeze({
+		DisplayName = "Regrowth", Color = Color3.fromRGB(110, 230, 110),
+		Description = "Slowly repairs itself all fight long.", HealPerSecond = 0.005,
+	}),
+})
+
+--[[
+	Which part brings which: the ONLY way a robot gets abilities. Every Systems and Neuroptics part has its own
+	ability and every Wiring part its own passive, so a robot has up to two abilities and one passive. Skeletons
+	and shells have none. A new part in Config.Components needs a line here (Combat_Abilities_Test checks).
+]]
+CombatConfig.PartAbilities = table.freeze({
+	Systems_Mk1 = "TitanPunch", Systems_Apex = "Overdrive", Systems_Vector = "TurboFlurry", Systems_Bastion = "SeismicSlam",
+	Systems_Obsidian = "BerserkProtocol", Systems_Solar = "RocketBarrage", Systems_Inferno = "InfernoDrive", Systems_Omega = "OmegaCrush",
+	Systems_Winter = "CryoLock", Systems_Tide = "TidalCrash", Systems_WindUp = "Springload", Systems_Spark = "LifeSiphon",
+	Neuroptics_Mk1 = "Counterstrike", Neuroptics_Apex = "CriticalProtocol", Neuroptics_Vector = "HawkeyeShot", Neuroptics_Bastion = "ReinforcedGuard",
+	Neuroptics_Obsidian = "PhaseShift", Neuroptics_Solar = "NaniteRepair", Neuroptics_Regent = "RoyalDecree", Neuroptics_Champion = "AdrenalineSurge",
+	Neuroptics_Winter = "EmpBurst", Neuroptics_Hallow = "Nightmare", Neuroptics_Toaster = "Malfunction",
+	Wiring_Mk1 = "SteadyCurrent", Wiring_Apex = "HotSwap", Wiring_Vector = "QuickStep", Wiring_Bastion = "StaticArmor",
+	Wiring_Obsidian = "Bloodcurrent", Wiring_Solar = "SolarCharge", Wiring_VoltageQueen = "ChainLightning", Wiring_Winter = "Permafrost",
+	Wiring_Ivy = "Regrowth",
+} :: { [string]: string })
+
+-- The abilities (Systems, then Neuroptics) and the passive (Wiring) of a robot's parts: { [Category]: { DefinitionId } }.
+function CombatConfig.AbilitiesOf(parts: any): ({ string }, string?)
+	local list = {}
+	for _, category in { "Systems", "Neuroptics" } do
+		local part = parts[category]
+		local id = part and CombatConfig.PartAbilities[part.DefinitionId]
+		if id and CombatConfig.Abilities[id] then
+			table.insert(list, id)
+		end
+	end
+	local wiring = parts.Wiring
+	return list, if wiring then CombatConfig.PartAbilities[wiring.DefinitionId] else nil
+end
+
 -- Optional sound asset ids per ability, filled in by Person 3. Missing = no sound.
 CombatConfig.AbilitySounds = table.freeze({
 	Overdrive = "Overdrive", ReinforcedGuard = "ReinforcedGuard", AdrenalineSurge = "AdrenalineSurge", CriticalProtocol = "CriticalProtocol",
 	EmpBurst = "EmpBurst", TitanPunch = "TitanCharge", InfernoDrive = "InfernoDrive", Counterstrike = "AbilityGeneric",
 	NaniteRepair = "SecondWind", LifeSiphon = "AdrenalineSurge", RocketBarrage = "InfernoDrive", PhaseShift = "Overdrive",
 	SeismicSlam = "TitanCharge", BerserkProtocol = "Enrage",
+	TurboFlurry = "Overdrive", OmegaCrush = "TitanCharge", CryoLock = "EmpBurst", TidalCrash = "InfernoDrive", Springload = "TitanCharge",
+	HawkeyeShot = "CriticalProtocol", RoyalDecree = "ReinforcedGuard", Nightmare = "EmpBurst", Malfunction = "AbilityGeneric",
 } :: { [string]: string })
 
 -- Special mechanics opponents can have (bosses mostly). Logic in ServerScriptService.Combat.Mechanics.

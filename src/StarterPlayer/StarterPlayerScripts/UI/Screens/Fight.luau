@@ -8,10 +8,10 @@
 	and progress, and Person 2's CombatClient plays the battle when it starts.
 
 	Tabs:
-	  Campaign  the 30-level PvE ladder, by tier (locked until the level before is beaten)
+	  Campaign  the 60-level PvE ladder, a tier at a time (locked until the level before is beaten)
 	  PvP       casual and ranked queues, rating and record, challenges to players here
 	  Watch     live public fights on this server
-	  Setup     the active robot's name, fighting style and two abilities
+	  Setup     the active robot's name, fighting style (abilities come from its parts)
 
 	Combat isn't required at build time: if its modules aren't in the place yet,
 	the screen says fights aren't available instead of erroring.
@@ -26,7 +26,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local GameData = require(script.Parent.Parent.Lib.GameData)
 local PartIcon = require(script.Parent.Parent.Components.PartIcon)
+local PartAbility = require(script.Parent.Parent.Components.PartAbility)
 local BossDrops = require(ReplicatedStorage.Config.BossDrops) :: any
+local Characters = require(ReplicatedStorage.Shared.Combat.Characters) :: any
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -50,6 +52,7 @@ local queue: { Mode: string, Since: number }? = nil
 local challenge: { Id: string, Name: string }? = nil
 local spectating = false
 local bestOf = 1
+local tierShown: string? = nil -- nil: the one with the next fight
 local busy = false
 local queueTimer: TextLabel? = nil
 
@@ -72,8 +75,6 @@ local ERRORS: { [string]: string } = {
 	NameCooldown = "You can rename once a minute.",
 	InvalidStyle = "That style isn't available.",
 	StyleLocked = "Roll for that style in Craft first.",
-	InvalidAbilities = "Pick at most two different abilities.",
-	AbilityLocked = "You haven't unlocked that ability yet.",
 	InvalidRobot = "That robot doesn't exist.",
 	unavailable = "Fights aren't available right now.",
 	server_error = "Something went wrong. Try again.",
@@ -150,11 +151,6 @@ local DIVISION_COLORS: { [string]: Color3 } = {
 	Diamond = Color3.fromRGB(110, 170, 255),
 	Champion = Color3.fromRGB(255, 80, 90),
 }
-
-local function abilityName(id: string): string
-	local a = Config.Abilities[id]
-	return if a then a.DisplayName else id
-end
 
 ----------------------------------------------------------------------
 -- Building blocks
@@ -244,8 +240,8 @@ local function renderRobotCard()
 	end
 	local style = Config.Styles[robot.Style]
 	local abilities = {}
-	for _, id in robot.Abilities or {} do
-		table.insert(abilities, abilityName(id))
+	for _, ability in PartAbility.ofRobot(GameData.GetActiveVisual()) do -- its parts bring them
+		table.insert(abilities, ability.Name)
 	end
 	local power = profile.ActivePower
 	local picture = PartIcon.robot({ Name = "Picture", Size = UDim2.fromOffset(72, 72), Parent = robotCard }, GameData.GetActiveVisual(), { Angle = 0.4, Turn = false })
@@ -280,99 +276,110 @@ end
 -- Campaign
 ----------------------------------------------------------------------
 
+-- One opponent: what it looks like (it moves), who it is, what it says and the button to fight it.
+local function opponentCard(grid: Instance, opp: any, tier: any, done: number)
+	local level = opp.Level
+	local locked, isNext = level > done + 1, level == done + 1
+	local character = Characters.Get(opp.Character)
+	local c = Ui.panel({ BackgroundColor3 = if locked then P.Steel900 else P.Steel800, LayoutOrder = level, Parent = grid })
+	local stroke = c:FindFirstChildOfClass("UIStroke") :: UIStroke
+	if isNext then
+		stroke.Color = P.NeonOrange
+		stroke.Transparency = 0
+		stroke.Thickness = 2
+	elseif not locked then
+		stroke.Color = tier.Color
+	end
+	Ui.padding(c, 8)
+	local picture = PartIcon.robot({ Size = UDim2.new(1, 0, 0, 170), Parent = c }, Characters.visual(opp), {
+		Color = if locked then P.Steel600 elseif character then character.Accent else tier.Color,
+		Turn = false,
+		Angle = 0.42,
+		Moves = if locked then nil else { "Taunt", "Jab", "Cross", "Heavy" },
+		Pause = 1.6,
+		Dark = locked,
+	})
+	local drop = BossDrops.part(level)
+	if drop then
+		-- What only this boss drops.
+		local part = PartIcon.part({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.fromOffset(46, 46), ZIndex = 2, Parent = picture }, { DefinitionId = drop, Rarity = "Legendary", Seed = level }, { Locked = locked })
+		Ui.stroke(part, P.Gold, 1.5)
+	end
+	local function row(text: string, y: number, height: number, size: number, color: Color3, font: Enum.Font?)
+		return Ui.label({
+			Text = text,
+			Font = font or Theme.Fonts.Body,
+			TextSize = size,
+			TextColor3 = color,
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, height),
+			AutomaticSize = Enum.AutomaticSize.None,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = c,
+		})
+	end
+	row(string.format("LV %d%s", level, if opp.Boss then "  ·  BOSS" else ""), 176, 16, Theme.TextSize.Small, if opp.Boss then P.WarningRed else tier.Color, Theme.Fonts.Heading)
+	row(opp.DisplayName, 193, 22, 18, if locked then P.Steel400 else P.White, Theme.Fonts.Display).TextWrapped = false
+	local style = Config.Styles[opp.Style]
+	row(string.format("%s  ·  %s", if style then style.DisplayName else opp.Style, string.rep("★", math.clamp(math.ceil(opp.Difficulty / 2), 1, 5))), 216, 16, 12, P.Steel400)
+	row(if locked or not character then "" else "“" .. character.Line .. "”", 234, 32, 12, P.Steel400)
+	local b = Ui.button({
+		Text = if locked then "🔒 Locked" elseif level <= done then "✓ Rematch" else "Fight",
+		Size = UDim2.new(1, 0, 0, 38),
+		Position = UDim2.new(0, 0, 1, -38),
+		TextSize = 15,
+		Parent = c,
+	}, if locked then "Ghost" elseif isNext then "Accent" else "Primary")
+	if locked then
+		b.AutoButtonColor = false
+		b.TextColor3 = P.Steel400
+	else
+		b.Activated:Connect(function()
+			request("Starting " .. opp.DisplayName .. "...", function()
+				return Net.StartPve(level)
+			end, function()
+				manager.Close()
+			end)
+		end)
+	end
+end
+
 local function renderCampaign()
 	local done = cleared()
 	note(string.format("Beat each robot to unlock the next. Cleared %d of %d.", done, Opponents.MaxLevel), 1)
-	local order = 10
+	-- The tiers, then the opponents of one of them.
+	local current: any = nil
 	for _, tier in Opponents.Tiers do
-		order += 10
-		heading(string.upper(tier.DisplayName) .. string.format("   ·   levels %d–%d", tier.Levels[1], tier.Levels[2]), order, tier.Color)
-		local grid = Ui.make("Frame", {
-			BackgroundTransparency = 1,
-			Size = UDim2.new(1, -8, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = order + 1,
-			Parent = page,
-		})
-		Ui.make("UIGridLayout", {
-			CellSize = UDim2.fromOffset(176, 128),
-			CellPadding = UDim2.fromOffset(8, 8),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Parent = grid,
-		})
-		for level = tier.Levels[1], tier.Levels[2] do
-			local opp = Opponents.Get(level)
-			if opp then
-				local locked = level > done + 1
-				local isNext = level == done + 1
-				local c = Ui.panel({ BackgroundColor3 = if locked then P.Steel900 else P.Steel800, LayoutOrder = level, Parent = grid })
-				local stroke = c:FindFirstChildOfClass("UIStroke") :: UIStroke
-				if isNext then
-					stroke.Color = P.NeonOrange
-					stroke.Transparency = 0
-					stroke.Thickness = 2
-				elseif not locked then
-					stroke.Color = tier.Color
-				end
-				Ui.padding(c, 8)
-				local drop = BossDrops.part(level)
-				if drop then
-					-- What only this boss drops.
-					local picture = PartIcon.part({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 2, 0, -2), Size = UDim2.fromOffset(46, 46), ZIndex = 2, Parent = c }, { DefinitionId = drop, Rarity = "Legendary", Seed = level }, { Locked = locked })
-					Ui.stroke(picture, P.Gold, 1.5)
-				end
-				Ui.label({
-					Text = string.format("LV %d%s", level, if opp.Boss then "  ·  BOSS" else ""),
-					Font = Theme.Fonts.Heading,
-					TextSize = Theme.TextSize.Small,
-					TextColor3 = if opp.Boss then P.WarningRed else tier.Color,
-					Size = UDim2.new(1, 0, 0, 16),
-					AutomaticSize = Enum.AutomaticSize.None,
-					Parent = c,
-				})
-				Ui.label({
-					Text = opp.DisplayName,
-					Font = Theme.Fonts.Display,
-					TextSize = 16,
-					TextColor3 = if locked then P.Steel400 else P.White,
-					Position = UDim2.fromOffset(0, 18),
-					Size = UDim2.new(1, 0, 0, 20),
-					AutomaticSize = Enum.AutomaticSize.None,
-					TextTruncate = Enum.TextTruncate.AtEnd,
-					TextWrapped = false,
-					Parent = c,
-				})
-				local style = Config.Styles[opp.Style]
-				Ui.label({
-					Text = string.format("%s  ·  %s", if style then style.DisplayName else opp.Style, string.rep("★", math.clamp(math.ceil(opp.Difficulty / 2), 1, 5))),
-					TextSize = 12,
-					TextColor3 = P.Steel400,
-					Position = UDim2.fromOffset(0, 40),
-					Size = UDim2.new(1, 0, 0, 16),
-					AutomaticSize = Enum.AutomaticSize.None,
-					Parent = c,
-				})
-				local text = if locked then "🔒 Locked" elseif level <= done then "✓ Rematch" else "Fight"
-				local b = Ui.button({
-					Text = text,
-					Size = UDim2.new(1, 0, 0, 36),
-					Position = UDim2.new(0, 0, 1, -36),
-					TextSize = 15,
-					Parent = c,
-				}, if locked then "Ghost" elseif isNext then "Accent" else "Primary")
-				if locked then
-					b.AutoButtonColor = false
-					b.TextColor3 = P.Steel400
-				else
-					b.Activated:Connect(function()
-						request("Starting " .. opp.DisplayName .. "...", function()
-							return Net.StartPve(level)
-						end, function()
-							manager.Close()
-						end)
-					end)
-				end
-			end
+		if tier.Id == tierShown or tierShown == nil and (current == nil or done + 1 >= tier.Levels[1]) then
+			current = tier
+		end
+	end
+	local chips = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, Parent = page })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / 6, -6, 0, 40), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = chips })
+	for i, tier in Opponents.Tiers do
+		local locked, cleared = tier.Levels[1] > done + 1, tier.Levels[2] <= done
+		local b = Ui.button({
+			Text = (if locked then "🔒 " elseif cleared then "✓ " else "") .. tier.DisplayName,
+			TextSize = 12,
+			TextWrapped = true,
+			LayoutOrder = i,
+			Parent = chips,
+		}, if tier == current then "Primary" else "Ghost")
+		if tier ~= current then
+			b.TextColor3 = if locked then P.Steel400 else tier.Color
+		end
+		b.Activated:Connect(function()
+			tierShown = tier.Id
+			Screen.Render()
+		end)
+	end
+	heading(string.upper(current.DisplayName) .. string.format("   ·   levels %d–%d", current.Levels[1], current.Levels[2]), 10, current.Color)
+	local grid = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 11, Parent = page })
+	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(196, 326), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	for level = current.Levels[1], current.Levels[2] do
+		local opp = Opponents.Get(level)
+		if opp then
+			opponentCard(grid, opp, current, done)
 		end
 	end
 end
@@ -596,43 +603,6 @@ local function renderSetup()
 	local current = Config.Styles[robot.Style]
 	if current then
 		note(current.Description, 22)
-	end
-
-	heading(string.format("ABILITIES  (%d of %d)", #(robot.Abilities or {}), Config.MaxEquippedAbilities), 30)
-	note("Abilities fire on their own during a fight. Tap to equip or remove.", 31)
-	local ids = {}
-	for id in Config.Abilities do
-		table.insert(ids, id)
-	end
-	table.sort(ids, function(a, b)
-		return abilityName(a) < abilityName(b)
-	end)
-	for i, id in ids do
-		local a = Config.Abilities[id]
-		local equipped = table.find(robot.Abilities or {}, id) ~= nil
-		local c = card(40 + i, if equipped then a.Color else nil)
-		local r = row(c, 1)
-		Ui.label({ Text = a.DisplayName, Font = Theme.Fonts.Heading, TextColor3 = a.Color, Size = UDim2.new(1, -150, 0, 24), AutomaticSize = Enum.AutomaticSize.None, Parent = r })
-		local b = Ui.button({ Text = if equipped then "Remove" else "Equip", Size = UDim2.fromOffset(130, 36), Parent = r }, if equipped then "Ghost" else "Primary")
-		note(a.Description, 2, c)
-		b.Activated:Connect(function()
-			local list = table.clone(robot.Abilities or {})
-			local at = table.find(list, id)
-			if at then
-				table.remove(list, at)
-			elseif #list >= Config.MaxEquippedAbilities then
-				setStatus("You can equip two abilities. Remove one first.", P.WarningRed)
-				return
-			else
-				table.insert(list, id)
-			end
-			request("Saving abilities...", function()
-				return Net.SetAbilities(index, list[1], list[2])
-			end, function()
-				robot.Abilities = list
-				Screen.Render()
-			end)
-		end)
 	end
 end
 

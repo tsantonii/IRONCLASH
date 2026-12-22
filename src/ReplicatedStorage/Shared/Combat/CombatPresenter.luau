@@ -57,7 +57,7 @@ local CONTACT = { Jab = 4 / 30, Cross = 5 / 30, Heavy = 12 / 30, Titan = 16 / 30
 local ATTACK_ANIMS = { Jab = true, Cross = true, Heavy = true, Titan = true }
 -- Follow-up strikes happen in the same engine tick as the strike they follow; show them just after it.
 local FOLLOW_UP = { Combo = true, Counter = true }
-local BUFF_ABILITIES = { Overdrive = true, ReinforcedGuard = true, AdrenalineSurge = true, CriticalProtocol = true, EmpBurst = true, TitanPunch = true, NaniteRepair = true, PhaseShift = true, BerserkProtocol = true }
+local BUFF_ABILITIES = { Overdrive = true, ReinforcedGuard = true, AdrenalineSurge = true, CriticalProtocol = true, EmpBurst = true, TitanPunch = true, NaniteRepair = true, PhaseShift = true, BerserkProtocol = true, TurboFlurry = true, RoyalDecree = true, Nightmare = true }
 
 local function other(side: string): string
 	return if side == "A" then "B" else "A"
@@ -360,6 +360,53 @@ function CombatPresenter:_placeAt(side: string, position: Vector3)
 	self.Rigs[side]:SetBase(base)
 end
 
+-- What a campaign character says on its way to the ring, over its head until the bell.
+function CombatPresenter:_say(side: string)
+	local rig = self.Rigs[side]
+	local character = rig.Character
+	local head = rig:GetPart("Head")
+	if not character or not head then
+		return
+	end
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Line"
+	gui.Size = UDim2.fromOffset(300, 64)
+	gui.StudsOffset = Vector3.new(0, 4.6 * character.Scale, 0)
+	gui.AlwaysOnTop = true
+	gui.Adornee = head
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint = Vector2.new(0.5, 1)
+	label.Position = UDim2.fromScale(0.5, 1)
+	label.AutomaticSize = Enum.AutomaticSize.XY
+	label.BackgroundColor3 = Color3.fromRGB(16, 18, 26)
+	label.BackgroundTransparency = 0.15
+	label.Font = Enum.Font.GothamBold
+	label.Text = character.Line
+	label.TextColor3 = character.Glow:Lerp(Color3.new(1, 1, 1), 0.45)
+	label.TextSize = 16
+	label.TextWrapped = true
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(290, 64)
+	limit.Parent = label
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
+	pad.PaddingTop, pad.PaddingBottom = UDim.new(0, 6), UDim.new(0, 6)
+	pad.Parent = label
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = label
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = character.Accent
+	stroke.Thickness = 2
+	stroke.Parent = label
+	label.Parent = gui
+	gui.Parent = self.Effects.Folder
+	self:_later(math.max(self.Packet.Intro - 0.1, 0.5), function()
+		gui:Destroy()
+	end)
+end
+
 -- Entrances: both robots walk from their corner to the centre; bosses get a heavier entrance.
 function CombatPresenter:_intro()
 	local packet = self.Packet
@@ -367,7 +414,8 @@ function CombatPresenter:_intro()
 	for _, side in { "A", "B" } do
 		local rig = self.Rigs[side]
 		rig:Play("Walk")
-		for s = 0, math.floor(walk / 0.42) do
+		local floats = rig.Character ~= nil and rig.Character.Float
+		for s = 0, if floats then -1 else math.floor(walk / 0.42) do
 			self:_later(s * 0.42 + (if side == "B" then 0.2 else 0), function()
 				self.Effects:Sound(P.Sounds.Step, rig:GetChest(), if packet.Fighters[side].Boss then 1.6 else 0.9)
 			end)
@@ -376,10 +424,13 @@ function CombatPresenter:_intro()
 		self:_tween(walk, function(a)
 			self:_placeAt(side, from:Lerp(to, a))
 		end, function()
-			rig:Play("Idle", { Fade = 0.2 })
+			if not rig:Taunt() then
+				rig:Play("Idle", { Fade = 0.2 })
+			end
 		end)
 	end
 	local b = packet.Fighters.B
+	self:_say("B")
 	if b.Boss then
 		self.HUD:Banner("BOSS: " .. string.upper(b.Name or "?"), Color3.fromRGB(255, 80, 60), packet.Intro - 0.6)
 		self.Effects:Shake(0.6)
@@ -743,7 +794,7 @@ function CombatPresenter:_attack(e: any)
 
 	if e.Result == "Hit" or e.Result == "Block" then
 		local color = if e.Result == "Block" then COLORS.Block
-			elseif e.Kind == "Inferno" then COLORS.Burn
+			elseif e.Kind == "Inferno" then (CombatConfig.Abilities[e.Ability or "InfernoDrive"] or CombatConfig.Abilities.InfernoDrive).Color
 			elseif e.Crit then COLORS.Crit else Color3.fromRGB(255, 235, 200)
 		-- How hard it landed decides how much flies off; what it looks like is different every time.
 		local power = math.clamp(0.15 + share * 4 + (if e.Heavy then 0.2 else 0) + (if e.Crit then 0.35 else 0) + (if e.Kind == "Titan" or e.Kind == "Inferno" then 0.5 else 0), 0, 1)
@@ -771,11 +822,12 @@ function CombatPresenter:_attack(e: any)
 			self.Effects:Sound(P.Sounds.Stagger, chest)
 		end
 		if e.Kind == "Titan" then
-			self.Effects:Shockwave(target.Base.Position + Vector3.new(0, 0.3, 0), CombatConfig.Abilities.TitanPunch.Color or COLORS.Crit, 16 * attacker.Scale)
+			self.Effects:Shockwave(target.Base.Position + Vector3.new(0, 0.3, 0), (CombatConfig.Abilities[e.Ability or "TitanPunch"] or CombatConfig.Abilities.TitanPunch).Color, 16 * attacker.Scale)
 			self:_slowMotion(0.35)
 		end
-		if e.Kind == "Inferno" then
-			self.Effects:Fire(target, CombatConfig.Abilities.InfernoDrive.BurnSeconds or 3)
+		local ability = e.Ability and CombatConfig.Abilities[e.Ability]
+		if e.Kind == "Inferno" and ability and ability.Theme == "Fire" then
+			self.Effects:Fire(target, ability.BurnSeconds or 2)
 		end
 		self:_punch(if e.Kind == "Titan" then 1 elseif e.Crit then 0.65 elseif e.Stagger then 0.5 else math.clamp(share * 2.5, 0, 0.4))
 		if e.Crit then
@@ -869,6 +921,12 @@ function CombatPresenter:_ability(e: any)
 	if cfg.Duration then
 		table.insert(self._auras[e.Actor], self.Effects:Aura(rig, color, cfg.Duration))
 	end
+	if cfg.DebuffSeconds then
+		-- It sits on the opponent: they glow in its colour for as long as it lasts.
+		local target = self.Rigs[e.Target]
+		table.insert(self._auras[e.Target], self.Effects:Aura(target, color, cfg.DebuffSeconds))
+		self.Effects:Shockwave(target.Base.Position + Vector3.new(0, 0.3, 0), color, 14 * target.Scale)
+	end
 	if e.Ability == "EmpBurst" then
 		local target = self.Rigs[e.Target]
 		self.Effects:Shockwave(rig:GetChest(), color, 26 * rig.Scale)
@@ -888,6 +946,12 @@ function CombatPresenter:_ability(e: any)
 		self.Effects:Fire(self.Rigs[e.Target], cfg.BurnSeconds or 2)
 		self.Effects:Sparks(self.Rigs[e.Target]:GetChest(), color, 40)
 		self.Effects:Shake(0.45)
+	elseif e.Ability == "TidalCrash" then
+		self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), color, 26 * rig.Scale)
+		self.Effects:Shockwave(self.Rigs[e.Target]:GetChest(), Color3.fromRGB(200, 235, 255), 14 * rig.Scale)
+		self.Effects:Shake(0.4)
+	elseif e.Ability == "HawkeyeShot" then
+		self.Effects:Sparks(rig:GetHead(), color, 30)
 	elseif e.Ability == "SeismicSlam" then
 		self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), color, 30 * rig.Scale)
 		self.Effects:Shake(0.7)
@@ -898,9 +962,14 @@ end
 
 function CombatPresenter:_burn(e: any)
 	local target = self.Rigs[e.Target]
-	self.Effects:Sound(P.Sounds.Burn, target:GetChest())
+	local passive = CombatConfig.Passives[e.Ability or ""] -- sparks from a passive: its colour, no fire
+	if passive then
+		self.Effects:Sparks(target:GetChest(), passive.Color, 10)
+	else
+		self.Effects:Sound(P.Sounds.Burn, target:GetChest())
+	end
 	if P.DamageNumbers then
-		self.Effects:Number(target:GetChest() + Vector3.new(0, 1, 0), tostring(math.max(1, math.floor(e.Damage + 0.5))), COLORS.Burn)
+		self.Effects:Number(target:GetChest() + Vector3.new(0, 1, 0), tostring(math.max(1, math.floor(e.Damage + 0.5))), if passive then passive.Color else COLORS.Burn)
 	end
 	if e.Health[e.Target] <= 0 then
 		self:_ko(e.Target, e.Actor)

@@ -6,7 +6,7 @@
 --
 --   CombatNet.GetProfile()                      robots, PvE progress, PvP rating/division
 --   CombatNet.RenameRobot(index, name)          CombatNet.SetStyle(index, style)
---   CombatNet.SetAbilities(index, a?, b?)       CombatNet.StartPve(level)
+--   CombatNet.StartPve(level)
 --   CombatNet.JoinQueue("Casual" | "Ranked")    CombatNet.LeaveQueue()
 --   CombatNet.Challenge(userId, bestOf, private)  CombatNet.RespondChallenge(challengeId, accept)
 --   CombatNet.ListBattles()                     CombatNet.Spectate(battleId) / StopSpectating()
@@ -50,7 +50,6 @@ end
 function CombatNet.GetProfile() return invoke("Combat_GetProfile") end
 function CombatNet.RenameRobot(index: number, name: string) return invoke("Combat_RenameRobot", index, name) end
 function CombatNet.SetStyle(index: number, style: string) return invoke("Combat_SetStyle", index, style) end
-function CombatNet.SetAbilities(index: number, a: string?, b: string?) return invoke("Combat_SetAbilities", index, a, b) end
 function CombatNet.StartPve(level: number) return invoke("Combat_StartPve", level) end
 function CombatNet.JoinQueue(mode: string) return invoke("Combat_JoinQueue", mode) end
 function CombatNet.LeaveQueue() return invoke("Combat_LeaveQueue") end

@@ -27,8 +27,8 @@
 	    BattleService gives every battle a free ring; walking up to a ring spectates it.
 	    Invisible walls above the ropes keep players out: rings are for watching only.
 	  - Fight screens: parts tagged "FightScreen". A ring's scoreboard has a RingId;
-	    the two big billboards have Billboard = true. World/FightScreens draws them from
-	    Person 2's BattleFeed.
+	    the six big flying screens have Billboard = true. World/FightScreens draws them from
+	    Person 2's BattleFeed and World/FlyingScreens makes them hover (parts with a Spin attribute turn).
 	  - Spectator robots: Models tagged "Spectator" with a RingId; World/Crowd animates them.
 	  - Station prompts carry an "OpensScreen" attribute; the client UI opens that screen.
 	  - Parts tagged "WeatherAccent" are recoloured by the weather presenter (dimmed by their Glow attribute).
@@ -434,7 +434,7 @@ local function buildProps(world: Instance)
 	local f = folder(world, "Props")
 	for i = 1, RING_COUNT do
 		local angle = betweenRings(i)
-		if angle ~= 18 and angle ~= 198 and i % 2 == 0 then -- (the two billboards stand there)
+		if i % 2 == 0 then
 			crateStack(f, CFrame.lookAt(hubPoint(angle, 100, 0), Vector3.new(0, 0, 0)), i)
 		end
 	end
@@ -1251,20 +1251,52 @@ local function buildRings(world: Instance)
 	end
 end
 
--- Two big billboards between the hub and the rings, showing every fight in the server.
+-- Six big screens in the air between the hub and the rings, showing every fight in the server. Each hangs under
+-- four propellers, facing the middle; both sides show the picture.
+local SCREEN_COUNT, SCREEN_RADIUS, SCREEN_HEIGHT = 6, 80, 27
 local function buildBillboards(world: Instance)
 	local f = folder(world, "Billboards")
-	for _, angle in { 18, 198 } do
-		local cf = CFrame.lookAt(hubPoint(angle, 80), Vector3.new(0, 0, 0))
+	local up = CFrame.Angles(0, 0, math.rad(90)) -- a cylinder's long side is its X
+	for i = 0, SCREEN_COUNT - 1 do
+		local cf = CFrame.lookAt(hubPoint(18 + i * 360 / SCREEN_COUNT, SCREEN_RADIUS), Vector3.new(0, 0, 0)) * CFrame.new(0, SCREEN_HEIGHT, 0)
 		local m = model(f, "FightBillboard")
-		for _, side in { -1, 1 } do
-			part(m, { Name = "Leg", Size = Vector3.new(1.4, 14, 1.4), CFrame = cf * CFrame.new(10 * side, 7, 0), Color = C.Steel900 })
+		m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+		local function add(name: string, size: Vector3, at: CFrame, color: Color3, more: { [string]: any }?): BasePart
+			local props: { [string]: any } = { Name = name, Size = size, CFrame = cf * at, Color = color, CanCollide = false }
+			for k, v in more or {} do
+				props[k] = v
+			end
+			return part(m, props)
 		end
-		local screen = part(m, { Name = "BillboardScreen", Size = Vector3.new(22, 12.4, 1), CFrame = cf * CFrame.new(0, 20, 0), Color = C.Steel900 })
+		local screen = add("BillboardScreen", Vector3.new(22, 12.4, 1), CFrame.new(), C.Steel900)
 		screen:SetAttribute("Billboard", true)
 		CollectionService:AddTag(screen, "FightScreen")
-		part(m, { Name = "Frame", Size = Vector3.new(23, 0.5, 1.3), CFrame = cf * CFrame.new(0, 26.4, 0), Color = C.Steel700 })
-		part(m, { Name = "Frame", Size = Vector3.new(23, 0.5, 1.3), CFrame = cf * CFrame.new(0, 13.6, 0), Color = C.Steel700 })
+		for _, side in { -1, 1 } do
+			add("Frame", Vector3.new(23, 0.5, 1.3), CFrame.new(0, 6.4 * side, 0), C.Steel700)
+			add("Frame", Vector3.new(0.5, 13.3, 1.3), CFrame.new(11.25 * side, 0, 0), C.Steel700)
+		end
+		-- The drone: a body on top, four arms, a propeller in a ring on each.
+		add("Body", Vector3.new(7, 1.3, 3.2), CFrame.new(0, 7.5, 0), C.Steel800)
+		add("Body", Vector3.new(4, 0.6, 2.2), CFrame.new(0, 8.4, 0), C.Steel600)
+		add("Eye", Vector3.new(1.6, 0.5, 0.2), CFrame.new(0, 7.5, -1.65), C.Cyan or Color3.fromRGB(90, 220, 255), { Material = Enum.Material.Neon })
+		for _, x in { -1, 1 } do
+			for _, z in { -1, 1 } do
+				local tip = Vector3.new(11.6 * x, 8.6, 4 * z)
+				local root = Vector3.new(3 * x, 7.6, 1.2 * z)
+				add("Arm", Vector3.new(0.5, 0.5, (tip - root).Magnitude), CFrame.lookAt((tip + root) / 2, tip), C.Steel700)
+				add("Motor", Vector3.new(1.7, 1.1, 1.1), CFrame.new(tip) * up, C.Steel900, { Shape = Enum.PartType.Cylinder })
+				add("Light", Vector3.new(0.5, 0.5, 0.5), CFrame.new(tip - Vector3.new(0, 1.05, 0)), if x < 0 then Color3.fromRGB(255, 60, 60) else Color3.fromRGB(60, 255, 120), { Shape = Enum.PartType.Ball, Material = Enum.Material.Neon })
+				for k = 0, 7 do -- the guard ring
+					local a = k * math.pi / 4
+					add("Guard", Vector3.new(2.7, 0.35, 0.25), CFrame.new(tip + Vector3.new(0, 0.95, 0)) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, 3.2), C.Steel600)
+				end
+				for b = 0, 1 do
+					local blade = add("Blade", Vector3.new(5.7, 0.1, 0.55), CFrame.new(tip + Vector3.new(0, 1.0, 0)) * CFrame.Angles(0, b * math.pi / 2, 0), C.Steel500, { CastShadow = false })
+					blade:SetAttribute("Spin", x * z)
+				end
+				add("Blur", Vector3.new(0.05, 5.8, 5.8), CFrame.new(tip + Vector3.new(0, 1.0, 0)) * up, Color3.fromRGB(200, 215, 230), { Shape = Enum.PartType.Cylinder, Transparency = 0.86, CastShadow = false, Material = Enum.Material.SmoothPlastic })
+			end
+		end
 		m.WorldPivot = cf
 	end
 end

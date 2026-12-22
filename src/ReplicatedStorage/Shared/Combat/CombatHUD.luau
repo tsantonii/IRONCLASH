@@ -105,7 +105,7 @@ function CombatHUD.new(parent: Instance?)
 		local energy = bar(panel, UDim2.fromOffset(0, 72), UDim2.new(1, 0, 0, 7), Color3.fromRGB(255, 210, 60), mirrored)
 		local slots = {}
 		-- The slots share the panel's width (a phone panel is ~240 px), up to 126 px each.
-		local count = CombatConfig.MaxEquippedAbilities
+		local count = CombatConfig.MaxEquippedAbilities + 1 -- the last one is the passive
 		local row = frame(panel, { Position = UDim2.fromOffset(0, 84), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 })
 		local rowLayout = Instance.new("UIListLayout")
 		rowLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -207,9 +207,12 @@ function CombatHUD:SetFighters(packet: any)
 			then string.format("Level %d%s  ·  %s", f.Level, if f.Boss then "  ·  BOSS" else "", styleName)
 			else string.format("%s%s  ·  Power %d", if type(f.OwnerName) == "string" then f.OwnerName .. (if f.Saved then " (saved)" else "") .. "  ·  " else "", styleName, f.PowerRating or 0)
 		for i, slot in panel.Slots do
-			local id = f.Abilities and f.Abilities[i]
-			local cfg = id and CombatConfig.Abilities[id]
+			local passive = i == #panel.Slots
+			local id = if passive then f.Passive else f.Abilities and f.Abilities[i]
+			local cfg = id and (if passive then CombatConfig.Passives[id] else CombatConfig.Abilities[id])
 			slot.Id = id
+			slot.Frame.BackgroundTransparency = if passive then 0.55 else 0
+			slot.Stroke.Transparency = if passive then 0.45 else 0
 			slot.Frame.Visible = cfg ~= nil
 			if cfg then
 				slot.Text.Text = cfg.DisplayName or id

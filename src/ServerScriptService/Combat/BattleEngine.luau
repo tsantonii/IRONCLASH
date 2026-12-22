@@ -7,7 +7,7 @@
 -- (ReplicatedStorage.Shared.Combat.MatchPlayback).
 --
 --   BattleEngine.Simulate(fighterA, fighterB, options) -> BattleResult   (errors on invalid input)
---     fighter = { Name, Stats = CombatStats (RobotAssembler), Style, Abilities = { id }, Mechanics = { id }? }
+--     fighter = { Name, Stats = CombatStats (RobotAssembler), Style, Abilities = { id }, Passive = id?, Mechanics = { id }? }
 --     options = { Seed: integer, MaxDuration: number?, World: { CritChanceBonus?, CombatThemeBoost? }? }
 --
 -- It steps at CombatConfig.Battle.TickRate (20/s), so a 30 s fight is at most 600 cheap steps.
@@ -17,6 +17,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
 local Abilities = require(script.Parent.Abilities)
 local Mechanics = require(script.Parent.Mechanics)
+local Passives = require(script.Parent.Passives)
 
 local F = CombatConfig.Formulas
 local BATTLE = CombatConfig.Battle
@@ -53,6 +54,7 @@ local function validateFighter(f: any, label: string)
 		assert(Abilities.Exists(id) and not seen[id], label .. ": bad ability " .. tostring(id))
 		seen[id] = true
 	end
+	assert(f.Passive == nil or Passives.Exists(f.Passive), label .. ": bad passive " .. tostring(f.Passive))
 	for _, id in f.Mechanics or {} do
 		assert(Mechanics.Exists(id), label .. ": bad mechanic " .. tostring(id))
 	end
@@ -145,10 +147,29 @@ local function applyDamage(self: any, target: any, amount: number)
 	end
 end
 
+-- Damage from a passive (sparks back at an attacker, a chained jolt): no roll, never triggers anything else.
+function Battle.Jolt(self: any, from: any, to: any, amount: number, passive: string)
+	if self.KO or from.Health <= 0 or amount <= 0 then
+		return
+	end
+	local damage = round2(math.max(F.MinDamage, amount))
+	applyDamage(self, to, damage)
+	from.Totals.Damage += damage
+	self:Record({ Type = "Burn", Actor = from.Side, Target = to.Side, Damage = damage, Ability = passive })
+end
+
+-- Runs one of a fighter's passive hooks, if it has it.
+function Battle._passive(self: any, f: any, enemy: any, hook: string, damage: number?)
+	local passive = Passives.Get(f.Passive)
+	if passive and passive[hook] and not self.KO then
+		passive[hook](self, f, enemy, CombatConfig.Passives[f.Passive], damage)
+	end
+end
+
 --[[
 	Resolves one strike from attacker to defender and records it. Options:
 	  Kind ("Normal", "Combo", "Counter", "Titan", "Inferno"), DamageMult, HitBonus, AlwaysStagger,
-	  Unavoidable (can't miss or be dodged), Unblockable, AbilityDamage (Resistance instead of Armor),
+	  AlwaysCrit, Unavoidable (can't miss or be dodged), Unblockable, AbilityDamage (Resistance instead of Armor),
 	  Theme (world theme boost), Ability (id, for the log), Heavy (presentation hint)
 	Returns { Result = "Hit" | "Miss" | "Dodge" | "Block", Damage }.
 ]]
@@ -158,7 +179,7 @@ function Battle.Strike(self: any, att: any, def: any, o: any): any
 	local sa, sd = att.Style, def.Style
 	local evasion = def.Stats.Evasion + (sd.EvasionBonus or 0) + def:Mod("EvasionAdd")
 	local hitChance = math.clamp(
-		F.BaseHitChance + att.Stats.HitBonus + (sa.HitBonus or 0) + (o.HitBonus or 0) - evasion,
+		F.BaseHitChance + att.Stats.HitBonus + (sa.HitBonus or 0) + (o.HitBonus or 0) + att:Mod("HitAdd") - evasion,
 		F.MinHitChance,
 		F.MaxHitChance
 	)
@@ -173,7 +194,7 @@ function Battle.Strike(self: any, att: any, def: any, o: any): any
 	local damage, crit, stagger = 0, false, false
 	if result == "Hit" or result == "Block" then
 		local critChance = att.Stats.CritChance + (sa.CritBonus or 0) + att:Mod("CritAdd") + self.WorldCrit
-		crit = rng:NextNumber() < critChance
+		crit = rng:NextNumber() < critChance or o.AlwaysCrit == true
 		local berserkDamage = berserk(att)
 		damage = att.Stats.Damage * (sa.DamageMult or 1) * att:Mod("DamageMult") * berserkDamage * (o.DamageMult or 1)
 		damage *= 1 + rng:NextNumber(-F.DamageVariance, F.DamageVariance)
@@ -211,6 +232,10 @@ function Battle.Strike(self: any, att: any, def: any, o: any): any
 		Heavy = o.Heavy or sa.Heavy or nil, Ability = o.Ability,
 	})
 
+	if damage > 0 then
+		self:_passive(att, def, "OnLanded", damage)
+		self:_passive(def, att, "OnHurt", damage)
+	end
 	if (result == "Dodge" or result == "Block") and def.Health > 0 and att.Health > 0 and not self.KO then
 		self:_defended(def, att, result)
 	end
@@ -260,6 +285,7 @@ function Battle._use(self: any, f: any, enemy: any, id: string, ability: any)
 	else
 		ability.Activate(self, f, enemy, cfg)
 	end
+	self:_passive(f, enemy, "OnAbility")
 end
 
 function Battle._step(self: any, f: any, enemy: any)
@@ -296,6 +322,7 @@ function Battle._step(self: any, f: any, enemy: any)
 			m.Tick(self, f, CombatConfig.Mechanics[id])
 		end
 	end
+	self:_passive(f, enemy, "Tick")
 	-- one active ability per step
 	if self.Now >= CombatConfig.AbilityInitialDelay then
 		for _, id in f.Abilities do
@@ -358,6 +385,7 @@ function BattleEngine.Simulate(fighterA: any, fighterB: any, options: any): any
 			Style = CombatConfig.Styles[input.Style],
 			StyleId = input.Style,
 			Abilities = table.clone(input.Abilities or {}),
+			Passive = input.Passive,
 			Mechanics = table.clone(input.Mechanics or {}),
 			Health = stats.MaxHealth,
 			Energy = stats.MaxEnergy * F.StartEnergyFraction,
@@ -383,6 +411,8 @@ function BattleEngine.Simulate(fighterA: any, fighterB: any, options: any): any
 	end
 
 	local A, B = self.F.A, self.F.B
+	self:_passive(A, B, "Init")
+	self:_passive(B, A, "Init")
 	local steps = math.ceil(maxDuration * BATTLE.TickRate)
 	for step = 1, steps do
 		self.Now = step * self.Dt

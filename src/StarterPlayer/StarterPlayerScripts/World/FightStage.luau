@@ -164,7 +164,9 @@ function FightStage:_place()
 	if walking ~= self._walking then
 		self._walking = walking
 		for _, rig in self.Rigs do
-			rig:Play(if walking then "Walk" else "Idle", { Fade = 0.2 })
+			if walking or not rig:Taunt() then
+				rig:Play(if walking then "Walk" else "Idle", { Fade = 0.2 })
+			end
 		end
 	end
 end

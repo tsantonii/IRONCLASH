@@ -8,6 +8,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig)
 local CombatOpponents = require(ReplicatedStorage.Config.CombatOpponents)
+local Characters = require(ReplicatedStorage.Shared.Combat.Characters) :: any
 local RobotAssembler = require(script.Parent.RobotAssembler)
 
 local Opponents = {}
@@ -36,56 +37,6 @@ function Opponents.BuildPart(spec: any): any
 		stats[stat] = round2((range[1] + (range[2] - range[1]) * spec.Quality) * multiplier)
 	end
 	return { DefinitionId = spec.DefinitionId, Category = definition.Category, Rarity = spec.Rarity, Stats = stats, Mutation = "None", Variant = "Standard" }
-end
-
--- The boss-only part each boss wears (and drops): Components definitions with Boss = level.
-local bossPart: { [number]: string } = {}
-for id, definition in definitions do
-	if definition.Boss then
-		bossPart[definition.Boss] = id
-	end
-end
-
-local STYLE_LINE = { Heavyweight = "Bastion", Defensive = "Bastion", Technical = "Vector", Aggressor = "Vector", Berserker = "Mk1" }
-local FINISHES = { "Carbon", "Chrome", "Neon", "Gilded" }
-
--- What the opponent looks like. Only looks: its stats come from its Parts. Early robots are worn Mk1s, later
--- ones wear the line that suits their style, and every boss wears its own part.
-local function looks(opponent: any): any
-	local level = opponent.Level
-	local styleLine = STYLE_LINE[opponent.Style] or "Mk1"
-	local visual = {}
-	for i, category in CombatConfig.Categories do
-		local spec = opponent.Parts[category]
-		local line = styleLine
-		if opponent.Tier == "Training" then
-			line = "Mk1"
-		elseif opponent.Tier == "Street" then
-			line = if (level + i) % 2 == 0 then styleLine else "Mk1"
-		elseif opponent.Tier == "Elite" then
-			line = if (level + i) % 3 == 0 then "Apex" else styleLine
-		elseif opponent.Tier == "Boss" then
-			line = if i % 2 == 0 then "Apex" else styleLine
-		elseif opponent.Tier == "Champion" then
-			line = ({ "Apex", "Obsidian", "Solar" })[(level + i) % 3 + 1]
-		end
-		local fancy = opponent.Boss or opponent.Tier == "Champion"
-		visual[category] = {
-			DefinitionId = category .. "_" .. line,
-			Rarity = spec.Rarity,
-			Variant = if fancy then FINISHES[level % #FINISHES + 1] elseif opponent.Tier == "Street" then "Weathered" else "Standard",
-			Mutation = "None",
-			Seed = level * 97 + i,
-			Condition = math.floor(if opponent.Tier == "Training" then 25 + 60 * spec.Quality else 50 + 45 * spec.Quality),
-		}
-	end
-	local own = bossPart[level]
-	if own then
-		local category = definitions[own].Category
-		visual[category].DefinitionId = own
-		visual[category].Variant = "Standard"
-	end
-	return visual
 end
 
 -- Every level past the first few is a real step up from the one before (CombatConfig.Campaign).
@@ -125,9 +76,10 @@ function Opponents.Get(level: any): (any, any)
 			Stats = stats,
 			Style = opponent.Style,
 			Abilities = opponent.Abilities,
+			Passive = opponent.Passive,
 			Mechanics = opponent.Mechanics,
 			Parts = parts,
-			Visual = looks(opponent),
+			Visual = Characters.visual(opponent),
 			PowerRating = RobotAssembler.PowerRating(stats),
 		}
 	end

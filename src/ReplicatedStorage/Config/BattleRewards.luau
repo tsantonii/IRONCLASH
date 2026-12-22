@@ -13,7 +13,7 @@ return {
 		-- The first win against a level pays the declared reward this many times over.
 		FirstClearMultiplier = 4,
 		-- Cores for beating a boss level for the first time: Levels[level] = Cores.
-		FirstClearCores = { ["5"] = 1, ["10"] = 2, ["15"] = 3, ["20"] = 4, ["25"] = 6, ["30"] = 10 } :: { [string]: number },
+		FirstClearCores = { ["5"] = 1, ["10"] = 2, ["15"] = 3, ["20"] = 4, ["25"] = 6, ["30"] = 10, ["35"] = 6, ["40"] = 8, ["45"] = 10, ["50"] = 12, ["55"] = 15, ["60"] = 30 } :: { [string]: number },
 	},
 	Pvp = {
 		Ranked = { Win = 15, Draw = 8, Loss = 5, WinPoints = 10, DrawPoints = 4, LossPoints = 2 },

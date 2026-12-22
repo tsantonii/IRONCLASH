@@ -6,8 +6,9 @@
 	Draws the fights happening in this server on the world's TVs:
 	  - each ring's hanging scoreboard (parts tagged "FightScreen" with a RingId): the two robots,
 	    their owners and health, and the winner, or "OPEN" when the ring is free;
-	  - the two big billboards (FightScreen with Billboard = true): a live picture of a fight from
-	    its camera drones (World/LiveBoard), and the weather with its boost.
+	  - the six big screens flying around the hub (FightScreen with Billboard = true): a live picture of a
+	    fight from its camera drones (World/LiveBoard), and the weather with its boost. World/FlyingScreens
+	    keeps them in the air.
 	Data comes from Person 2's BattleFeed (one message per battle start and end; health is replayed
 	locally), so redrawing costs no network traffic. Display only.
 

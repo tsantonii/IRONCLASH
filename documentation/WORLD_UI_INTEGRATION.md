@@ -124,10 +124,10 @@ Notes:
 
 | Tab | What it does | CombatNet calls |
 |---|---|---|
-| Campaign | The 30 opponents from `Config.CombatOpponents`, grouped by tier. Cleared levels show Rematch, the next one is highlighted, later ones are locked | `StartPve(level)` |
+| Campaign | The 60 opponents from `Config.CombatOpponents`, one tier at a time. Cleared levels show Rematch, the next one is highlighted, later ones are locked | `StartPve(level)` |
 | PvP | Division and rating, casual and ranked queues with a search timer, and challenges to other players in the server (single or best of three) | `JoinQueue`, `LeaveQueue`, `Challenge` |
 | Watch | Public fights on the server | `ListBattles`, `Spectate`, `StopSpectating` |
-| Setup | Robot name, fighting style and up to two abilities for the active robot | `RenameRobot`, `SetStyle`, `SetAbilities` |
+| Setup | Robot name and fighting style for the active robot (abilities come from its parts) | `RenameRobot`, `SetStyle` |
 
 - The top card shows the active robot's power, or a warning if it is missing parts, with a button to the Robots screen.
 - Combat error codes are turned into player text in the screen's `errorText`.

@@ -20,6 +20,7 @@ local GameData = require(script.Parent.Parent.Lib.GameData)
 local Dialog = require(script.Parent.Parent.Lib.Dialog)
 local ItemCard = require(script.Parent.Parent.Components.ItemCard)
 local PartIcon = require(script.Parent.Parent.Components.PartIcon)
+local PartAbility = require(script.Parent.Parent.Components.PartAbility)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
 local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
@@ -35,7 +36,11 @@ local RARE_ORDER = 6 -- Mythic and above ask twice before salvaging or selling
 local root: Frame
 local filterRow: Frame
 local grid: ScrollingFrame
-local recycleBar: Frame
+local recycleBar: Frame -- the bottom of the parts list: a button to start, or the picking tools
+local startBar: Frame
+local quickRow: Frame
+local salvageButton: TextButton
+local sellButton: TextButton
 local recycleLabel: TextLabel
 local tabs: Frame
 local slotsRow: Frame
@@ -161,6 +166,8 @@ end
 
 local function refreshRecycleBar()
 	recycleBar.Visible = selecting
+	startBar.Visible = not selecting
+	grid.Size = UDim2.new(1, 0, 1, -44 - (if selecting then 104 else 58))
 	if not selecting then
 		return
 	end
@@ -170,7 +177,12 @@ local function refreshRecycleBar()
 		scrap += PartMath.salvageValue(item.Raw)
 		credits += PartMath.sellValue(item.Raw)
 	end
-	recycleLabel.Text = if #items == 0 then "Tap parts to pick them (locked and equipped parts can't be picked)" else string.format("%d picked · Salvage: %s Scrap · Sell: %s Credits", #items, Ui.formatNumber(scrap), Ui.formatNumber(credits))
+	recycleLabel.Text = if #items == 0 then "Tap every part you want gone, or use a button above" else string.format("%d part%s picked", #items, if #items == 1 then "" else "s")
+	salvageButton.Text = if #items == 0 then "Salvage" else "Salvage · " .. Ui.formatNumber(scrap) .. " Scrap"
+	sellButton.Text = if #items == 0 then "Sell" else "Sell · " .. Ui.formatNumber(credits) .. " Credits"
+	for _, b in { salvageButton, sellButton } do
+		b.TextTransparency = if #items == 0 then 0.5 else 0
+	end
 end
 
 -- What the list looked like last time: picking or selecting a part only moves the marks, so the pictures stay.
@@ -184,7 +196,7 @@ local function markCards()
 			mark:Destroy()
 		end
 		if selecting and picked[uid] then
-			local tick = Ui.make("TextLabel", { Name = "Mark", Text = "✔", Font = Theme.Fonts.Display, TextSize = 26, TextColor3 = P.White, BackgroundColor3 = P.SuccessGreen, Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.32), ZIndex = 4, Parent = card })
+			local tick = Ui.make("TextLabel", { Name = "Mark", Text = "✓", Font = Theme.Fonts.Display, TextSize = 26, TextColor3 = P.White, BackgroundColor3 = P.SuccessGreen, Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.32), ZIndex = 4, Parent = card })
 			Ui.corner(tick, 17)
 		elseif not selecting and uid == selectedUid then
 			local ring = Ui.make("Frame", { Name = "Mark", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = card })
@@ -260,20 +272,36 @@ local function renderFilters()
 			renderGrid()
 		end)
 	end
-	local sel = Ui.button({ Text = if selecting then "Done" else "Select", TextSize = 13, Size = UDim2.fromOffset(70, 34), LayoutOrder = 50, Parent = filterRow }, if selecting then "Accent" else "Ghost")
-	sel.Activated:Connect(function()
-		selecting = not selecting
-		table.clear(picked)
-		renderFilters()
-		renderGrid()
-		refreshRecycleBar()
-	end)
 	local count, cap = GameData.GetCapacity()
 	Ui.label({ Text = string.format("%d/%d", count, cap), TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, AutomaticSize = Enum.AutomaticSize.None, Size = UDim2.fromOffset(60, 34), LayoutOrder = 60, Parent = filterRow })
 end
 
-local function recycle(kind: string)
-	local items = pickedItems()
+local function setSelecting(on: boolean)
+	selecting = on
+	table.clear(picked)
+	renderGrid()
+	refreshRecycleBar()
+end
+
+-- Picks everything on show up to a rarity (nil = everything). Parts that ask twice are only picked by hand or by "All".
+local function quickPick(upTo: string?)
+	local most = if upTo then Theme.GetRarity(upTo).Order else math.huge
+	local added = 0
+	for _, item in sortedParts() do
+		if canPick(item) and Theme.GetRarity(item.Rarity).Order <= most and (upTo == nil or not item.Serial) and not picked[item.Uid] then
+			picked[item.Uid] = true
+			added += 1
+		end
+	end
+	if added == 0 then
+		setStatus("Nothing more to pick there")
+	end
+	markCards()
+	refreshRecycleBar()
+end
+
+local function recycle(kind: string, only: { GameData.Item }?)
+	local items = only or pickedItems()
 	if #items == 0 then
 		setStatus("Pick some parts first")
 		return
@@ -292,15 +320,16 @@ local function recycle(kind: string)
 		local ok, paid, err = GameData.RequestRecycle(kind, uids)
 		if ok then
 			SoundKit.Play(kind)
-			setStatus(string.format("%s %d parts for %s %s", if kind == "Sell" then "Sold" else "Salvaged", #uids, Ui.formatNumber(paid), currency), true)
+			setStatus(string.format("%s %s for %s %s", if kind == "Sell" then "Sold" else "Salvaged", if #uids == 1 then items[1].DisplayName else #uids .. " parts", Ui.formatNumber(paid), currency), true)
 			table.clear(picked)
+			refreshRecycleBar()
 		else
 			setStatus(GameData.ErrorText(err))
 		end
 	end
 	Dialog.Confirm(root, {
-		Title = (if kind == "Sell" then "Sell " else "Salvage ") .. #uids .. " parts?",
-		Text = string.format("You get %s %s. The parts are gone for good.", Ui.formatNumber(total), currency),
+		Title = (if kind == "Sell" then "Sell " else "Salvage ") .. (if #uids == 1 then items[1].DisplayName else #uids .. " parts") .. "?",
+		Text = string.format("You get %s %s. %s gone for good.", Ui.formatNumber(total), currency, if #uids == 1 then "It is" else "They are"),
 		Yes = kind,
 		Danger = true,
 	}, function()
@@ -475,6 +504,7 @@ renderDetail = function()
 	if item.Tag then
 		line("From: " .. item.Tag, P.Gold, 4)
 	end
+	PartAbility.panel({ LayoutOrder = 9, Parent = detail }, item.DefinitionId)
 	local maxLevel = PartEconomy.Upgrade.MaxLevel
 	line(string.format("Condition: %d%% (%s)", math.floor(item.Condition + 0.5), PartMath.conditionLabel(item.Condition)), P.White, 5)
 	line(string.format("Level: %d / %d", item.Level, maxLevel), P.White, 6)
@@ -556,7 +586,18 @@ renderDetail = function()
 			setStatus(GameData.ErrorText(err))
 		end
 	end)
-	line(string.format("Salvage for %s Scrap · Sell for %s Credits", Ui.formatNumber(PartMath.salvageValue(item.Raw)), Ui.formatNumber(PartMath.sellValue(item.Raw))), P.Steel400, 60)
+	if canPick(item) then
+		for i, kind in { "Salvage", "Sell" } do
+			local value = if kind == "Sell" then PartMath.sellValue(item.Raw) else PartMath.salvageValue(item.Raw)
+			local b = Ui.button({ Text = kind .. " · " .. Ui.formatNumber(value), TextSize = 14, LayoutOrder = 4 + i, Parent = buttons }, "Ghost")
+			CurrencyIcon.onButton(b, if kind == "Sell" then "Credits" else "Scrap")
+			b.Activated:Connect(function()
+				recycle(kind, { item })
+			end)
+		end
+	else
+		line(if item.Locked then "Unlock it to sell or salvage it." else "Take it off your robot to sell or salvage it.", P.Steel400, 60)
+	end
 end
 
 renderAll = function()
@@ -593,15 +634,45 @@ function Screen.Build(container: Frame)
 	})
 	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(132, 150), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 	Ui.make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), Parent = grid })
-	recycleBar = Ui.panel({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 52), BackgroundColor3 = P.Steel900, Visible = false, Parent = left })
-	recycleLabel = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, Position = UDim2.fromOffset(10, 6), Size = UDim2.new(1, -250, 0, 40), AutomaticSize = Enum.AutomaticSize.None, TextYAlignment = Enum.TextYAlignment.Center, Parent = recycleBar })
-	local salvage = Ui.button({ Text = "Salvage", TextSize = 14, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -124, 0.5, 0), Size = UDim2.fromOffset(110, 40), Parent = recycleBar }, "Accent")
-	local sell = Ui.button({ Text = "Sell", TextSize = 14, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(110, 40), Parent = recycleBar }, "Primary")
-	salvage.Activated:Connect(function()
+	startBar = Ui.panel({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 52), BackgroundColor3 = P.Steel900, Parent = left })
+	Ui.label({ Text = "Too many parts? Clear out lots at once.", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -260, 0, 40), AutomaticSize = Enum.AutomaticSize.None, TextYAlignment = Enum.TextYAlignment.Center, Parent = startBar })
+	local begin = Ui.button({ Text = "Bulk sell or salvage", TextSize = 15, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(230, 40), Parent = startBar }, "Accent")
+	begin.Activated:Connect(function()
+		setSelecting(true)
+	end)
+
+	recycleBar = Ui.panel({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 98), BackgroundColor3 = P.Steel900, Visible = false, Parent = left })
+	quickRow = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 34), Parent = recycleBar })
+	Ui.list(quickRow, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	for i, quick in { { "All Common", "Common" }, { "Up to Uncommon", "Uncommon" }, { "Up to Rare", "Rare" }, { "Everything" }, { "Clear" } } do
+		local b = Ui.button({ Text = quick[1], TextSize = 12, Size = UDim2.new(0.2, -5, 1, 0), LayoutOrder = i, Parent = quickRow }, "Ghost")
+		if quick[2] then
+			b.TextColor3 = Theme.GetRarity(quick[2]).Color
+		end
+		b.Activated:Connect(function()
+			if quick[1] == "Clear" then
+				table.clear(picked)
+				markCards()
+				refreshRecycleBar()
+			else
+				quickPick(quick[2])
+			end
+		end)
+	end
+	recycleLabel = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, Position = UDim2.fromOffset(12, 50), Size = UDim2.new(0.3, -16, 0, 40), AutomaticSize = Enum.AutomaticSize.None, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Center, Parent = recycleBar })
+	local actions = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.3, 0, 0, 50), Size = UDim2.new(0.7, -8, 0, 40), Parent = recycleBar })
+	Ui.list(actions, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
+	salvageButton = Ui.button({ Text = "Salvage", TextSize = 13, LayoutOrder = 1, Size = UDim2.new(0.4, -6, 1, 0), Parent = actions }, "Accent")
+	sellButton = Ui.button({ Text = "Sell", TextSize = 13, LayoutOrder = 2, Size = UDim2.new(0.4, -6, 1, 0), Parent = actions }, "Primary")
+	local done = Ui.button({ Text = "Done", TextSize = 13, LayoutOrder = 3, Size = UDim2.new(0.2, 0, 1, 0), Parent = actions }, "Ghost")
+	salvageButton.Activated:Connect(function()
 		recycle("Salvage")
 	end)
-	sell.Activated:Connect(function()
+	sellButton.Activated:Connect(function()
 		recycle("Sell")
+	end)
+	done.Activated:Connect(function()
+		setSelecting(false)
 	end)
 
 	-- Right: robot.
