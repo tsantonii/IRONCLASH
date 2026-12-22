@@ -77,7 +77,7 @@ Seasons.List = {
 		DecorationSet = "Winter",
 		Variants = { "Frozen" },
 		Palette = { Primary = Color3.fromRGB(160, 230, 255), Secondary = Color3.fromRGB(230, 40, 60) },
-		LightingOverride = { ColorTint = Color3.fromRGB(235, 245, 255) },
+		LightingOverride = { ColorTint = Color3.fromRGB(244, 249, 255) },
 		Particle = { Kind = "Snow", Color = Color3.fromRGB(255, 255, 255), Rate = 15 },
 		Modifiers = { { Kind = "Luck", Mode = "Add", Value = 0.1 } },
 	},

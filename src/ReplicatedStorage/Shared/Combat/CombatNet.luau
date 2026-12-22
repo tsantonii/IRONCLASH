@@ -20,6 +20,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local FOLDER = "IRONCLASH_Remotes"
 
 local CombatNet = {}
+CombatNet.QueueLeft = Instance.new("BindableEvent") -- fired when this client leaves the PvP queue
 
 -- Waits for a child without the "infinite yield" warning; nil after `timeout` seconds.
 local function waitFor(parent: Instance, name: string, timeout: number): Instance?
@@ -53,7 +54,10 @@ function CombatNet.RenameRobot(index: number, name: string) return invoke("Comba
 function CombatNet.SetStyle(index: number, style: string) return invoke("Combat_SetStyle", index, style) end
 function CombatNet.StartPve(level: number) return invoke("Combat_StartPve", level) end
 function CombatNet.JoinQueue(mode: string) return invoke("Combat_JoinQueue", mode) end
-function CombatNet.LeaveQueue() return invoke("Combat_LeaveQueue") end
+function CombatNet.LeaveQueue()
+	CombatNet.QueueLeft:Fire()
+	return invoke("Combat_LeaveQueue")
+end
 function CombatNet.Challenge(userId: number, bestOf: number, private: boolean, rule: string?) return invoke("Combat_Challenge", userId, bestOf, private, rule or "Classic") end
 function CombatNet.HitCircle(kind: string, beat: number) return invoke("Combat_HitCircle", kind, beat) end
 function CombatNet.RespondChallenge(id: string, accept: boolean) return invoke("Combat_RespondChallenge", id, accept) end

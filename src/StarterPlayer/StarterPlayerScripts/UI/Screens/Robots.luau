@@ -9,6 +9,8 @@
 	Mythic-or-better or serialized parts ask for a second confirmation.
 	Right: robot preset tabs (with Delete, confirmed, disabled for the last preset), the robot's
 	five slots, and the selected part: condition, level, stats, equip/remove, upgrade and lock.
+	Under the robot: "Equip best" puts on the strongest parts you own (Shared.BestParts). Whatever got
+	better pops up over the robot in green (Components.StatPop).
 
 	Everything goes through GameData (Core's CoreClient). The server decides every outcome.
 ]]
@@ -21,6 +23,8 @@ local Dialog = require(script.Parent.Parent.Lib.Dialog)
 local ItemCard = require(script.Parent.Parent.Components.ItemCard)
 local PartIcon = require(script.Parent.Parent.Components.PartIcon)
 local PartAbility = require(script.Parent.Parent.Components.PartAbility)
+local StatPop = require(script.Parent.Parent.Components.StatPop)
+local BestParts = require(ReplicatedStorage.Shared.BestParts)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
 local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
@@ -46,6 +50,9 @@ local tabs: Frame
 local slotsRow: Frame
 local readyRow: Frame
 local detail: ScrollingFrame
+local pops: Frame -- over the robot's picture
+local bestButton: TextButton
+local equipping = false
 local status: TextLabel
 
 local setPreview: (any) -> () = function() end -- shows the robot wearing its parts
@@ -399,6 +406,66 @@ local function renderTabs()
 	end
 end
 
+-- What a robot is wearing: { [slot] = item }.
+local function worn(robot: GameData.Robot): { [string]: GameData.Item }
+	local inventory = GameData.GetInventory()
+	local parts = {}
+	for slot, uid in robot.Parts do
+		parts[slot] = inventory[uid]
+	end
+	return parts
+end
+
+local function showGains(before: { [string]: GameData.Item }, after: { [string]: GameData.Item })
+	local slots = GameData.GetSlots()
+	StatPop.Play(pops, BestParts.gains(before, after, slots), BestParts.power(after) - BestParts.power(before))
+end
+
+local function equipBest()
+	local robot = currentRobot()
+	if equipping or not robot then
+		return
+	end
+	local before = worn(robot)
+	local items = {}
+	for _, item in GameData.GetInventory() do
+		table.insert(items, item)
+	end
+	if #items == 0 then
+		setStatus("Craft some parts first")
+		return
+	end
+	equipping = true
+	bestButton.Text = "..."
+	local after, changed, problem = table.clone(before), 0, nil :: string?
+	local best = BestParts.pick(items, GameData.GetSlots(), before)
+	for _, slot in GameData.GetSlots() do
+		local item = best[slot]
+		if item and (before[slot] == nil or before[slot].Uid ~= item.Uid) then
+			local ok, err = GameData.RequestEquip(robot.Id, item.Uid)
+			if not ok then
+				problem = err or "failed"
+				break
+			end
+			after[slot] = item
+			changed += 1
+		end
+	end
+	equipping = false
+	bestButton.Text = "Equip best"
+	if changed > 0 then
+		SoundKit.Play("Equip")
+		showGains(before, after)
+	end
+	if problem then
+		setStatus(GameData.ErrorText(problem))
+	elseif changed == 0 then
+		setStatus("Already wearing your best parts", true)
+	else
+		setStatus(string.format("Best parts on: %d swapped", changed), true)
+	end
+end
+
 local function renderSlots()
 	clear(slotsRow)
 	clear(readyRow)
@@ -530,6 +597,7 @@ renderDetail = function()
 		local equip = Ui.button({ Text = if onRobot then "Remove" else "Equip", TextSize = 14, Sound = "", LayoutOrder = 1, Parent = buttons }, if onRobot then "Ghost" else "Primary")
 		equip.Activated:Connect(function()
 			local ok, err
+			local before = worn(robot)
 			if onRobot then
 				ok, err = GameData.RequestUnequip(robot.Id, item.Slot)
 			else
@@ -537,6 +605,11 @@ renderDetail = function()
 			end
 			if ok then
 				SoundKit.Play(if onRobot then "Unequip" else "Equip")
+				if not onRobot then
+					local after = table.clone(before)
+					after[item.Slot] = item
+					showGains(before, after)
+				end
 			else
 				setStatus(GameData.ErrorText(err))
 			end
@@ -685,8 +758,11 @@ function Screen.Build(container: Frame)
 	Ui.list(readyRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 	status = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, TextColor3 = P.NeonOrange, Position = UDim2.fromOffset(0, 208), Size = UDim2.new(1, 0, 0, 18), AutomaticSize = Enum.AutomaticSize.None, Parent = right })
 	local preview
-	preview, setPreview = PartIcon.robot({ Name = "RobotPreview", Position = UDim2.fromOffset(0, 230), Size = UDim2.new(0.36, -6, 1, -230), Parent = right }, {})
+	preview, setPreview = PartIcon.robot({ Name = "RobotPreview", Position = UDim2.fromOffset(0, 230), Size = UDim2.new(0.36, -6, 1, -278), Parent = right }, {})
 	Ui.stroke(preview, P.Steel600, 1.5, 0.3)
+	pops = Ui.make("Frame", { Name = "StatPops", BackgroundTransparency = 1, Position = preview.Position, Size = preview.Size, ZIndex = 10, Parent = right })
+	bestButton = Ui.button({ Name = "EquipBest", Text = "Equip best", TextSize = 15, Sound = "", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(0.36, -6, 0, 40), Parent = right }, "Primary")
+	bestButton.Activated:Connect(equipBest)
 	local panel = Ui.panel({ Position = UDim2.new(0.36, 2, 0, 230), Size = UDim2.new(0.64, -2, 1, -230), BackgroundColor3 = P.Steel900, Parent = right })
 	detail = Ui.make("ScrollingFrame", {
 		BackgroundTransparency = 1,

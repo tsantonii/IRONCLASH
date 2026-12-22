@@ -4,6 +4,12 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-22 · `core-systems` · The owner's second list, built by Person 1 across the areas (each owner please review your part):
+  - **Fights:** a versus screen replaces the spiral. After a win: "Next" button and an "Auto next fight" switch (campaign and casual).
+  - **Robots:** "Equip best" puts on your strongest parts; what got better pops up in green.
+  - **Welding:** the WELD button shows heat, combo and Overcharge, and answers every press.
+  - **World:** snow no longer pokes through the flying screens, scoreboards or the IRONCLASH sign; brighter colors, painted paths and a light polish on metal and stone.
+  - SHARED_CONTRACTS v1.11. 673 tests passing.
 - 2026-12-21 · `core-systems` · New main screen, designed by a teammate in the shared place and copied from there: colored buttons down both sides and a big FIGHT button. Combined with Book and the emote button. 661 tests passing.
 - 2026-12-21 · `core-systems` · The owner's fight and map list, built by Person 1 across the areas (each owner please review your part):
   - **Fights:** timing circles (2x speed every 2 s, +20 stamina every 4 s), a spiral into every fight, a new victory card, no more dialogue.

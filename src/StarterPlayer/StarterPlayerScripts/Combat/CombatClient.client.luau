@@ -28,6 +28,70 @@ local function closePrompts()
 	table.clear(prompts)
 end
 
+-- Searching for another match after "Next match" on the victory card: a small pill with a way out.
+local searching: ScreenGui? = nil
+local function stopSearching()
+	if searching then
+		searching:Destroy()
+		searching = nil
+	end
+end
+local function showSearching()
+	stopSearching()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "CombatSearching"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 25
+	local pill = Instance.new("Frame")
+	pill.AnchorPoint = Vector2.new(0.5, 0)
+	pill.Position = UDim2.new(0.5, 0, 0, 104)
+	pill.Size = UDim2.fromOffset(350, 48)
+	pill.BackgroundColor3 = Color3.fromRGB(28, 26, 56)
+	pill.Parent = gui
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(0, 24)
+	round.Parent = pill
+	local edge = Instance.new("UIStroke")
+	edge.Color = Color3.fromRGB(255, 190, 80)
+	edge.Thickness = 2
+	edge.Parent = pill
+	local text = Instance.new("TextLabel")
+	text.BackgroundTransparency = 1
+	text.Position = UDim2.fromOffset(20, 0)
+	text.Size = UDim2.new(1, -120, 1, 0)
+	text.Font = Enum.Font.GothamBold
+	text.TextSize = 16
+	text.TextColor3 = Color3.new(1, 1, 1)
+	text.TextXAlignment = Enum.TextXAlignment.Left
+	text.Parent = pill
+	local stop = Instance.new("TextButton")
+	stop.AnchorPoint = Vector2.new(1, 0.5)
+	stop.Position = UDim2.new(1, -7, 0.5, 0)
+	stop.Size = UDim2.fromOffset(84, 34)
+	stop.BackgroundColor3 = Color3.fromRGB(190, 60, 66)
+	stop.TextColor3 = Color3.new(1, 1, 1)
+	stop.Font = Enum.Font.GothamBold
+	stop.TextSize = 15
+	stop.Text = "Stop"
+	stop.Parent = pill
+	round:Clone().Parent = stop
+	stop.Activated:Connect(function()
+		CombatNet.LeaveQueue()
+	end)
+	gui.Parent = player:WaitForChild("PlayerGui")
+	searching = gui
+	local since = os.clock()
+	task.spawn(function()
+		while searching == gui do
+			local s = math.floor(os.clock() - since)
+			text.Text = string.format("🔎 Finding a match  %d:%02d", s // 60, s % 60)
+			task.wait(0.5)
+		end
+	end)
+end
+CombatPresenter.Searching.Event:Connect(showSearching)
+CombatNet.QueueLeft.Event:Connect(stopSearching)
+
 local function play(packet: any)
 	if MatchPlayback.Validate(packet) ~= nil then
 		warn("[CombatClient] ignored a malformed battle packet")
@@ -36,6 +100,7 @@ local function play(packet: any)
 	-- A battle is starting (often the challenge just accepted): invitations are stale now.
 	if packet.YourSide then
 		closePrompts()
+		stopSearching()
 	end
 	if current then
 		current:Destroy()

@@ -6,7 +6,8 @@
 	Always-on interface:
 	  - currency pills (top left)
 	  - world status chips: weather, global events, season, with live countdowns (top centre)
-	  - the WELD button (bottom centre): welds at your station, or shows the way to it
+	  - the WELD button (bottom centre): welds at your station, or shows the way to it;
+	    its heat bar, combo and pay are UI/WeldMeter
 	  - daily, weekly and event missions under the currencies (UI/MissionPanel)
 	  - how many friends are here and the luck and currency they give (Config.FriendLuck)
 	  - navigation: colored bars, each with its own color and emoji; every screen one tap away.
@@ -29,6 +30,7 @@ local Station = require(script.Parent.Lib.Station)
 local ScreenManager = require(script.Parent.Screens.ScreenManager)
 local EmoteWheel = require(script.Parent.EmoteWheel)
 local MissionPanel = require(script.Parent.MissionPanel)
+local WeldMeter = require(script.Parent.WeldMeter)
 local CurrencyIcon = require(script.Parent.Components.CurrencyIcon)
 local Settings = require(script.Parent.Lib.Settings)
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
@@ -245,25 +247,6 @@ end
 -- WELD button
 ----------------------------------------------------------------------
 
-local function popText(parent: GuiObject, text: string, color: Color3)
-	local pop = Ui.make("TextLabel", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, math.random(-40, 40), 0, -10),
-		Size = UDim2.fromOffset(120, 30),
-		Text = text,
-		Font = Theme.Fonts.Display,
-		TextSize = 24,
-		TextColor3 = color,
-		TextStrokeTransparency = 0.4,
-		Parent = parent,
-	})
-	Ui.tween(pop, 0.7, { Position = pop.Position - UDim2.fromOffset(0, 60), TextTransparency = 1, TextStrokeTransparency = 1 })
-	task.delay(0.75, function()
-		pop:Destroy()
-	end)
-end
-
 local function buildForge()
 	local forge = Ui.button({
 		Name = "Forge",
@@ -293,12 +276,7 @@ local function buildForge()
 	local emotes = Ui.button({ Name = "Emotes", Text = "🕺", TextSize = 30, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0.5, 120, 1, -28), Size = UDim2.fromOffset(64, 64), Parent = gui }, "Ghost")
 	emotes.Activated:Connect(EmoteWheel.Toggle)
 	emoteButton = emotes
-	-- Show what the server actually paid (crits and combos included), not a guess.
-	GameData.ClickConfirmed:Connect(function(result)
-		if type(result) == "table" and type(result.Scrap) == "number" and result.Scrap > 0 then
-			popText(forge, (if result.Crit then "CRIT +" else "+") .. Ui.formatNumber(result.Scrap), if result.Crit then P.NeonOrange else P.Gold)
-		end
-	end)
+	WeldMeter.Attach(forge) -- heat, combo and what each press paid (the server's numbers)
 	return forge
 end
 
