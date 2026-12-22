@@ -4,6 +4,7 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-21 · `core-systems` · New main screen, designed by a teammate in the shared place and copied from there: colored buttons down both sides and a big FIGHT button. Combined with Book and the emote button. 661 tests passing.
 - 2026-12-21 · `core-systems` · The owner's fight and map list, built by Person 1 across the areas (each owner please review your part):
   - **Fights:** timing circles (2x speed every 2 s, +20 stamina every 4 s), a spiral into every fight, a new victory card, no more dialogue.
   - **PvP:** ranked removed; challenges have single, best of 3 and best of 5, and eight game modes.

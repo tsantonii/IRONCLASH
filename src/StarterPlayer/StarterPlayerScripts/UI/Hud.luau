@@ -9,10 +9,11 @@
 	  - the WELD button (bottom centre): welds at your station, or shows the way to it
 	  - daily, weekly and event missions under the currencies (UI/MissionPanel)
 	  - how many friends are here and the luck and currency they give (Config.FriendLuck)
-	  - navigation: big buttons (right column on desktop/gamepad, bottom row on touch), every
-	    screen one tap away; Settings is the small gear at the top right
+	  - navigation: colored bars, each with its own color and emoji; every screen one tap away.
+	    Desktop/gamepad: three under the missions, five on the right. Touch: one row above the bottom.
+	    FIGHT is the big button at the bottom centre. Settings is the small gear at the top right
 	  - the parts shop's chip: time until its next restock, opens the Shop screen
-	  - the dancer button next to WELD opens the emote wheel (UI/EmoteWheel); a red number on Book = rewards waiting
+	  - the dancer button next to FIGHT opens the emote wheel (UI/EmoteWheel); a red number on Book = rewards waiting
 	  - a gift chip when the daily gift is ready (opens the Daily screen)
 	  - Market and Store (Robux) in the navigation, and a "+" on the Cores pill that opens the Store (Person 4)
 ]]
@@ -33,7 +34,6 @@ local Settings = require(script.Parent.Lib.Settings)
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
 local PartShop = require(ReplicatedStorage.Config.PartShop)
 
-local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local Theme = Ui.Theme
 local P = Ui.P
 
@@ -45,19 +45,21 @@ local statusRow: Frame
 local countdowns: { { label: TextLabel, endsAt: number, prefix: string } } = {}
 local nav: Frame
 
+-- Side: "Left" (under the missions), "Right", or "Middle" (the big button at the bottom). Color: its own color.
 local NAV = {
-	{ Screen = "Robots", Text = "Robots", Icon = "🤖", Key = Enum.KeyCode.R },
-	{ Screen = "Craft", Text = "Craft", Icon = "⚙", Key = Enum.KeyCode.M },
-	{ Screen = "Fight", Text = "Fight", Icon = "🥊", Key = Enum.KeyCode.G },
-	{ Screen = "Collection", Text = "Collection", Icon = "★", Key = Enum.KeyCode.C },
-	{ Screen = "Players", Text = "Players", Icon = "🏆", Key = Enum.KeyCode.P },
-	{ Screen = "Events", Text = "Events", Icon = "⚡", Key = Enum.KeyCode.E },
-	{ Screen = "Market", Text = "Market", Icon = "🏪", Key = Enum.KeyCode.T },
-	{ Screen = "Achievements", Text = "Book", Icon = "📖", Key = Enum.KeyCode.J },
-	{ Screen = "Store", Text = "Store", Icon = "💎", Key = Enum.KeyCode.B },
+	{ Screen = "Robots", Text = "Robots", Icon = "🤖", Key = Enum.KeyCode.R, Side = "Right", Color = Color3.fromRGB(38, 140, 255) },
+	{ Screen = "Craft", Text = "Craft", Icon = "🔧", Key = Enum.KeyCode.M, Side = "Right", Color = Color3.fromRGB(255, 122, 26) },
+	{ Screen = "Collection", Text = "Collection", Icon = "📖", Key = Enum.KeyCode.C, Side = "Right", Color = Color3.fromRGB(16, 178, 170) },
+	{ Screen = "Market", Text = "Market", Icon = "🏪", Key = Enum.KeyCode.T, Side = "Right", Color = Color3.fromRGB(46, 176, 80) },
+	{ Screen = "Achievements", Text = "Book", Icon = "🏅", Key = Enum.KeyCode.J, Side = "Right", Color = Color3.fromRGB(92, 98, 236) },
+	{ Screen = "Fight", Text = "FIGHT", Icon = "🥊", Key = Enum.KeyCode.G, Side = "Middle", Color = Color3.fromRGB(232, 48, 62) },
+	{ Screen = "Players", Text = "Players", Icon = "🏆", Key = Enum.KeyCode.P, Side = "Left", Color = Color3.fromRGB(236, 172, 20) },
+	{ Screen = "Events", Text = "Events", Icon = "🎉", Key = Enum.KeyCode.E, Side = "Left", Color = Color3.fromRGB(232, 62, 160) },
+	{ Screen = "Store", Text = "Store", Icon = "💎", Key = Enum.KeyCode.B, Side = "Left", Color = Color3.fromRGB(142, 76, 255) },
 }
 local navButtons: { [string]: TextButton } = {}
 local forgeButton: TextButton? = nil
+local emoteButton: TextButton? = nil
 local dailyReady = false
 
 local CURRENCIES = { "Scrap", "Credits", "Cores" }
@@ -94,8 +96,9 @@ local function buildCurrencies()
 		})
 		if id == "Cores" then
 			-- Cores are bought with Robux: the "+" opens the Store.
-			local plus = Ui.button({ Name = "GetCores", Text = "+", Font = Theme.Fonts.Display, TextSize = 20, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.fromOffset(28, 28), Parent = pill }, "Primary")
-			plus.BackgroundColor3 = color
+			local plus = Ui.make("TextButton", { Name = "GetCores", Text = "+", Font = Theme.Fonts.Display, TextSize = 20, TextColor3 = P.White, BackgroundColor3 = color, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.fromOffset(28, 28), Parent = pill }) :: TextButton
+			Ui.corner(plus, 8)
+			Ui.sounds(plus)
 			plus.Activated:Connect(function()
 				ScreenManager.Open("Store")
 			end)
@@ -289,6 +292,7 @@ local function buildForge()
 	forgeButton = forge
 	local emotes = Ui.button({ Name = "Emotes", Text = "🕺", TextSize = 30, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0.5, 120, 1, -28), Size = UDim2.fromOffset(64, 64), Parent = gui }, "Ghost")
 	emotes.Activated:Connect(EmoteWheel.Toggle)
+	emoteButton = emotes
 	-- Show what the server actually paid (crits and combos included), not a guess.
 	GameData.ClickConfirmed:Connect(function(result)
 		if type(result) == "table" and type(result.Scrap) == "number" and result.Scrap > 0 then
@@ -302,37 +306,116 @@ end
 -- Navigation
 ----------------------------------------------------------------------
 
+local GAP = 8
+local BAR = Vector2.new(170, 54)
+local TILE = Vector2.new(72, 64)
+local MISSIONS_TOP = 150
+local leftTop = MISSIONS_TOP + 124 -- the left bars start here; follows the missions panel (Hud.Init)
+
+-- Desktop: bars down both sides. Touch: one row of tiles above the bottom. FIGHT is at the bottom centre;
+-- while the WELD button shows, the two sit side by side.
 local function layoutNav()
 	local touch = Ui.isTouch()
-	local layout = nav:FindFirstChildOfClass("UIListLayout") :: UIListLayout
-	if touch then
-		nav.AnchorPoint = Vector2.new(0.5, 1)
-		nav.Position = UDim2.new(0.5, 0, 1, -110)
-		nav.Size = UDim2.fromOffset(0, 64)
-		nav.AutomaticSize = Enum.AutomaticSize.X
-		layout.FillDirection = Enum.FillDirection.Horizontal
-	else
-		nav.AnchorPoint = Vector2.new(1, 0.5)
-		nav.Position = UDim2.new(1, -16, 0.5, 0)
-		nav.Size = UDim2.fromOffset(170, 0)
-		nav.AutomaticSize = Enum.AutomaticSize.Y
-		layout.FillDirection = Enum.FillDirection.Vertical
+	local welding = forgeButton ~= nil and forgeButton.Visible
+	if forgeButton then
+		forgeButton.Position = UDim2.new(0.5, -115, 1, -24)
 	end
-	for _, b in nav:GetChildren() do
-		if b:IsA("TextButton") then
-			b.Size = if touch then UDim2.fromOffset(72, 64) else UDim2.fromOffset(170, 54)
-			local entry = NAV[b.LayoutOrder]
-			b.Text = if touch then entry.Icon else entry.Icon .. "  " .. entry.Text
-			b.TextSize = if touch then 26 else Theme.TextSize.Body + 2
+	if emoteButton then
+		emoteButton.Position = UDim2.new(0.5, if welding then 235 else 120, 1, -28)
+	end
+	local count = { Left = 0, Right = 0, Middle = 0 }
+	for _, entry in NAV do
+		count[entry.Side] += 1
+	end
+	local placed = { Left = 0, Right = 0, Middle = 0 }
+	for _, entry in NAV do
+		local side = entry.Side
+		local slot = placed[side]
+		placed[side] += 1
+		local btn = navButtons[entry.Screen]
+		local tile = touch and side ~= "Middle"
+		local size = if side == "Middle" then Vector2.new(220, 72) elseif touch then TILE else BAR
+		btn.Size = UDim2.fromOffset(size.X, size.Y)
+		if side == "Middle" then
+			btn.Position = UDim2.new(0.5, if welding then 115 else 0, 1, -24 - size.Y / 2)
+		elseif touch then
+			local index = if side == "Left" then slot else count.Left + slot
+			local middle = (count.Left + count.Right - 1) / 2
+			btn.Position = UDim2.new(0.5, (index - middle) * (size.X + GAP), 1, -110 - size.Y / 2)
+		elseif side == "Left" then
+			btn.Position = UDim2.fromOffset(16 + size.X / 2, leftTop + slot * (size.Y + GAP) + size.Y / 2)
+		else
+			btn.Position = UDim2.new(1, -16 - size.X / 2, 0.5, (slot - (count.Right - 1) / 2) * (size.Y + GAP))
+		end
+
+		local disc = btn:FindFirstChild("Disc") :: Frame
+		local icon = disc:FindFirstChild("Icon") :: TextLabel
+		local label = btn:FindFirstChild("Label") :: TextLabel
+		local d = if tile then 36 elseif side == "Middle" then 52 else 40
+		disc.Size = UDim2.fromOffset(d, d)
+		icon.TextSize = math.floor(d * 0.66)
+		if tile then
+			disc.Position = UDim2.new(0.5, 0, 0.5, -7)
+			label.Position = UDim2.new(0, 0, 1, -23)
+			label.Size = UDim2.new(1, 0, 0, 18)
+			label.TextXAlignment = Enum.TextXAlignment.Center
+			label.TextSize = 12
+		else
+			disc.Position = UDim2.new(0, 8 + d / 2, 0.5, 0)
+			label.Position = UDim2.fromOffset(d + 18, 0)
+			label.Size = UDim2.new(1, -(d + 22), 1, 0)
+			label.TextXAlignment = Enum.TextXAlignment.Left
+			label.TextSize = if side == "Middle" then 30 else Theme.TextSize.Body + 2
 		end
 	end
 end
 
+local function navButton(entry: any, order: number): TextButton
+	local white, black = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+	local color: Color3 = entry.Color
+	local btn = Ui.make("TextButton", {
+		Name = entry.Screen,
+		Text = "",
+		AutoButtonColor = false,
+		LayoutOrder = order,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = white, -- the gradient gives the color
+		BorderSizePixel = 0,
+		Parent = nav,
+	}) :: TextButton
+	Ui.corner(btn, 14)
+	Ui.gradient(btn, { color:Lerp(white, 0.18), color, color:Lerp(black, 0.4) }, false, 90)
+	local stroke = Ui.stroke(btn, color:Lerp(white, 0.5), 2, 0.25)
+	local scale = Ui.make("UIScale", { Parent = btn })
+	-- A light disc, so an emoji close to its button's color still stands out.
+	local disc = Ui.make("Frame", { Name = "Disc", BackgroundColor3 = white, BackgroundTransparency = 0.3, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Parent = btn })
+	Ui.corner(disc, 100)
+	Ui.make("TextLabel", { Name = "Icon", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Font = Theme.Fonts.Heading, Text = entry.Icon, TextColor3 = white, Parent = disc })
+	local label = Ui.make("TextLabel", { Name = "Label", BackgroundTransparency = 1, Font = if entry.Side == "Middle" then Theme.Fonts.Display else Theme.Fonts.Heading, Text = entry.Text, TextColor3 = white, Parent = btn })
+	Ui.make("UIStroke", { Color = color:Lerp(black, 0.75), Thickness = 1.5, Transparency = 0.15, Parent = label })
+
+	btn.MouseEnter:Connect(function()
+		stroke.Transparency = 0
+		Ui.tween(scale, Theme.TweenFast, { Scale = 1.05 })
+	end)
+	btn.MouseLeave:Connect(function()
+		stroke.Transparency = 0.25
+		Ui.tween(scale, Theme.TweenFast, { Scale = 1 })
+	end)
+	btn.MouseButton1Down:Connect(function()
+		Ui.tween(scale, 0.08, { Scale = 0.94 })
+	end)
+	btn.MouseButton1Up:Connect(function()
+		Ui.tween(scale, 0.18, { Scale = 1 }, Enum.EasingStyle.Back)
+	end)
+	Ui.sounds(btn)
+	return btn
+end
+
 local function buildNav()
-	nav = Ui.make("Frame", { Name = "Nav", BackgroundTransparency = 1, Parent = gui })
-	Ui.list(nav, Enum.FillDirection.Vertical, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	nav = Ui.make("Frame", { Name = "Nav", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = gui })
 	for i, entry in NAV do
-		local btn = Ui.button({ Name = entry.Screen, LayoutOrder = i, TextXAlignment = Enum.TextXAlignment.Center, Parent = nav }, if entry.Screen == "Store" then "Accent" else "Ghost")
+		local btn = navButton(entry, i)
 		navButtons[entry.Screen] = btn
 		btn.Activated:Connect(function()
 			ScreenManager.Toggle(entry.Screen)
@@ -340,6 +423,9 @@ local function buildNav()
 	end
 	layoutNav()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(layoutNav)
+	if forgeButton then
+		forgeButton:GetPropertyChangedSignal("Visible"):Connect(layoutNav)
+	end
 
 	-- Keyboard shortcuts.
 	UserInputService.InputBegan:Connect(function(input, processed)
@@ -404,7 +490,16 @@ function Hud.Init()
 	Ui.list(statusRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center).Wraps = true
 	buildForge()
 	buildNav()
-	MissionPanel.Init(gui, UDim2.fromOffset(16, 150))
+	MissionPanel.Init(gui, UDim2.fromOffset(16, MISSIONS_TOP))
+	-- The left bars stay under the missions panel as it opens and closes.
+	local missions = gui:FindFirstChild("Missions") :: Frame
+	local scale = gui:FindFirstChildOfClass("UIScale") :: UIScale
+	local function followMissions()
+		leftTop = MISSIONS_TOP + missions.AbsoluteSize.Y / scale.Scale + 10
+		layoutNav()
+	end
+	missions:GetPropertyChangedSignal("AbsoluteSize"):Connect(followMissions)
+	followMissions()
 	-- Settings: a small gear in the top right, out of the way of the main buttons.
 	local gear = Ui.button({ Name = "Settings", Text = "⚙", TextSize = 22, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 12), Size = UDim2.fromOffset(44, 44), Parent = gui }, "Ghost")
 	gear.Activated:Connect(function()
