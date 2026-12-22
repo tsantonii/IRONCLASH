@@ -9,7 +9,9 @@ Everything is placed relative to a joint. UpperArm, Forearm, Thigh and Shin are 
 (+X = outward); the game mirrors them for the right.
 
 Every face has a paint slot (Robot.paint): a colour and a group. Groups become separate meshes:
-  armour  painted plates        metal  bare mechanical parts        glow / glow2  neon, coloured by the game
+  armour  painted plates        metal  bare mechanical parts        shine  polished gold, titanium, chrome
+  glow / glow2 / glow3  neon, coloured by the game
+What a group looks like in the game (painted, weathered, stone, carbon...) is the robot's `finish`, see materials.py.
 """
 import bmesh
 import math
@@ -22,12 +24,12 @@ SIDED = ("UpperArm", "Forearm", "Thigh", "Shin")
 # Body templates: where the joints sit (left side, relative to the parent joint). Leg lengths never change, so feet
 # meet the ground in every animation.
 TEMPLATES = {
-    "Light": {"Hips": (0, 0, 2.6), "Torso": (0, 0, .35), "Head": (0, 0, 1.92), "UpperArm": (1.34, 0, 1.6),
-              "Forearm": (0, 0, -.95), "Thigh": (.46, 0, -.3), "Shin": (0, 0, -1.1)},
-    "Middle": {"Hips": (0, 0, 2.6), "Torso": (0, 0, .35), "Head": (0, 0, 1.95), "UpperArm": (1.5, 0, 1.6),
-               "Forearm": (0, 0, -.95), "Thigh": (.55, 0, -.3), "Shin": (0, 0, -1.1)},
-    "Heavy": {"Hips": (0, 0, 2.6), "Torso": (0, 0, .35), "Head": (0, -.12, 1.9), "UpperArm": (1.86, 0, 1.62),
-              "Forearm": (0, 0, -.95), "Thigh": (.68, 0, -.3), "Shin": (0, 0, -1.1)},
+    # name: shoulder x, shoulder z, head y, head z, hip x
+    n: {"Hips": (0, 0, 2.6), "Torso": (0, 0, .35), "Head": (0, hy, hz), "UpperArm": (ax, 0, az), "Forearm": (0, 0, -.95),
+        "Thigh": (lx, 0, -.3), "Shin": (0, 0, -1.1)}
+    for n, ax, az, hy, hz, lx in (
+        ("Light", 1.26, 1.58, 0, 1.92, .44), ("Athletic", 1.34, 1.6, 0, 1.92, .46), ("Standard", 1.5, 1.6, 0, 1.95, .55),
+        ("Heavy", 1.7, 1.62, -.06, 1.93, .62), ("Titan", 1.86, 1.62, -.12, 1.9, .68))
 }
 PARENT = {"Hips": None, "Torso": "Hips", "Head": "Torso", "UpperArm": "Torso", "Forearm": "UpperArm", "Thigh": "Hips", "Shin": "Thigh"}
 
@@ -51,17 +53,19 @@ def rrect(w, d, corner, n):
 
 
 class Robot:
-    def __init__(self, name, template, paint, glow, glow2=None, grime=.0):
+    def __init__(self, name, template, paint, glow, glow2=None, grime=.0, glow3=None, finish=None):
         self.name, self.template, self.grime = name, template, grime
         self.slots = list(paint)
         self.paint = paint  # slot: (group, (r, g, b) sRGB 0..1)
-        self.glow, self.glow2 = glow, glow2
+        self.glow, self.glow2, self.glow3, self.finish = glow, glow2, glow3, finish or {}
         self.meshes = {}
         self.at = None
 
     # ---- plumbing
     def joint(self, name):
-        assert name in JOINTS, name
+        """Where the next shapes go. "ForearmL" or "ForearmR" (any arm or leg joint) adds to one side only; both are still
+        modelled as if they were the left one, +X outward."""
+        assert name in JOINTS or (name[:-1] in SIDED and name[-1] in "LR"), name
         self.at = name
         if name not in self.meshes:
             bm = bmesh.new()

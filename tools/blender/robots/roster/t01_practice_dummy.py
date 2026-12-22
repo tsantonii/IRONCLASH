@@ -1,10 +1,12 @@
 """Practice Dummy (#1), middleweight: rusty training robot, box head, round white eyes, red crossed straps."""
 from kit import Robot
 import parts
+from roster import robot
 
 
+@robot(1, "PracticeDummy")
 def build():
-    r = Robot("PracticeDummy", "Middle", {
+    r = Robot("PracticeDummy", "Standard", {
         "dark": ("metal", (.15, .135, .13)), "steel": ("metal", (.3, .27, .25)), "chrome": ("metal", (.62, .58, .54)),
         "trim": ("metal", (.45, .33, .25)), "plate": ("armour", (.41, .235, .145)), "plate2": ("armour", (.48, .285, .17)),
         "edge": ("armour", (.58, .37, .24)), "rust": ("armour", (.62, .27, .08)), "bare": ("armour", (.56, .53, .5)),

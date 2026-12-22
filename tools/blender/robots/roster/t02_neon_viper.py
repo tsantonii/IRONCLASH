@@ -1,10 +1,12 @@
-"""Neon Viper (#9), lightweight: slim dark street fighter, green crest, slanted eyes, V chest, wrist fangs."""
+"""Neon Viper (#9), athletic: slim dark street fighter, green crest, slanted eyes, V chest, wrist fangs."""
 from kit import Robot
 import parts
+from roster import robot
 
 
+@robot(9, "NeonViper")
 def build():
-    r = Robot("NeonViper", "Light", {
+    r = Robot("NeonViper", "Athletic", {
         "dark": ("metal", (.1, .11, .11)), "steel": ("metal", (.23, .25, .25)), "chrome": ("metal", (.58, .62, .6)),
         "trim": ("metal", (.24, .4, .3)), "plate": ("armour", (.19, .25, .215)), "plate2": ("armour", (.14, .4, .235)),
         "edge": ("armour", (.5, .48, .37)), "bronze": ("armour", (.5, .36, .23)), "face": ("armour", (.4, .37, .32)),

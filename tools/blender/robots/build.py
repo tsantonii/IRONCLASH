@@ -1,23 +1,28 @@
 """
 Builds the mesh robots: geometry -> game data (Luau), GLB files, a .blend and preview pictures.
 
-  blender --background --factory-startup --python build.py -- [names...] [--preview DIR] [--export]
+  blender --background --factory-startup --python build.py -- [names or levels, 11-15...] [--preview DIR] [--export]
+  blender --background --factory-startup --python build.py -- --index      after exporting: rewrites the game's list
 
---export writes  src/ReplicatedStorage/Shared/Combat/MeshRobots/<Name>.luau  and  assets/robots/mesh/<Name>.{glb,blend}
-Adding a robot: copy practice_dummy.py, add it to ROBOTS, run with --preview, then with --export.
+--export writes  src/ServerScriptService/Combat/RobotBodies/<Name>.luau  and  assets/robots/mesh/<Name>.{glb,blend}
+Adding or redesigning a robot: edit its function in roster/, run with --preview, then with --export, then --index.
 """
-import bpy, bmesh, sys, os, math, struct, base64, importlib
+import bpy, bmesh, sys, os, math, struct, base64
 import numpy as np
 from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import kit
+import materials
+import roster
 
-ROBOTS = {"PracticeDummy": "practice_dummy", "NeonViper": "neon_viper", "BlockBoss": "block_boss"}
+ROBOTS = roster.load()
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-GROUPS = ("armour", "metal", "glow", "glow2")
-MAX_TRIANGLES = 14000  # a whole robot, both arms and legs
+BODIES = os.path.join(REPO, "src", "ServerScriptService", "Combat", "RobotBodies")
+GROUPS = ("armour", "metal", "shine", "glow", "glow2", "glow3")
+FINISH = {"armour": "Painted", "metal": "Brushed", "shine": "Polished"}
+MAX_TRIANGLES = 20000  # a whole robot, both arms and legs
 RAYS = [Vector((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))
         for i in range(20) for z in [(i + .5) / 20] for a in [i * 2.399963]]
 
@@ -26,24 +31,51 @@ def lin(c):
     return tuple(v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in c)
 
 
-def sides(r):
-    """Finished bmeshes by rig joint name: the right side is the left one mirrored, numbers excepted."""
-    out = {}
-    plain = {j: bm.copy() for j, bm in r.meshes.items()}
-    r.draw_marks("L")
-    for j, bm in r.meshes.items():
-        out[j + "L" if j in kit.SIDED else j] = bm
-    r.meshes = {}
-    for j in kit.SIDED:
-        bm = plain[j]
-        bm.transform(Matrix.Scale(-1, 4, (1, 0, 0)))
-        bmesh.ops.reverse_faces(bm, faces=bm.faces)
-        r.meshes[j] = bm
-    marks = r.marks if hasattr(r, "marks") else {}
-    r.marks = {j: m for j, m in marks.items() if j in kit.SIDED}
-    r.draw_marks("R")
-    for j, bm in r.meshes.items():
-        out[j + "R"] = bm
+def solid(r, joint, make):
+    """A fresh mesh for `joint`, filled by make()."""
+    kept, r.meshes = r.meshes, {}
+    r.joint(joint)
+    make()
+    bm = r.meshes[joint]
+    r.meshes = kept
+    return bm
+
+
+def chunks(r):
+    """Shaded triangles per rig joint and group: {joint: {group: [(chunk id, mirrored, triangles)]}}. A limb is made once
+    and used twice, so the game's data holds it once; numbers and one-sided gear (a shield) come on top."""
+    out, count = {}, [0]
+    marks = getattr(r, "marks", {})
+
+    def add(joint, bm, *mirrored):
+        for g, tris in shade(r, bm).items():
+            count[0] += 1
+            out.setdefault(joint, {}).setdefault(g, []).append((count[0], False, tris))
+            for other in mirrored:
+                flip = [tuple((Vector((-p.x, p.y, p.z)), Vector((-n.x, n.y, n.z)), c) for p, n, c in (t[0], t[2], t[1])) for t in tris]
+                out.setdefault(other, {}).setdefault(g, []).append((count[0], True, flip))
+
+    def drawn(joint, side):
+        kept, r.marks = getattr(r, "marks", {}), {joint: marks[joint]}
+        r.draw_marks(side)
+        r.marks = kept
+    for j in kit.JOINTS:
+        if j not in kit.SIDED:
+            if j in marks:
+                r.at = j
+                drawn(j, "L")
+            add(j, r.meshes[j])
+            continue
+        add(j + "L", r.meshes[j], j + "R")
+        for side in "LR":
+            if j in marks:
+                add(j + side, solid(r, j, lambda: drawn(j, side)))
+            bm = r.meshes.get(j + side)
+            if bm:
+                if side == "R":
+                    bm.transform(Matrix.Scale(-1, 4, (1, 0, 0)))
+                    bmesh.ops.reverse_faces(bm, faces=bm.faces)
+                add(j + side, bm)
     return out
 
 
@@ -137,32 +169,52 @@ def pack(tris):
     return data, centre, size, len(F)
 
 
+def vec(v):
+    return "Vector3.new(%.4f, %.4f, %.4f)" % tuple(x + 0.0 for x in v)
+
+
 def export(r, meshes):
     import zstandard
-    rows, blob, total = [], b"", 0
+    parts, rows, blob, total = {}, [], b"", 0
     for joint, groups in meshes.items():
-        for g, tris in groups.items():
-            data, c, s, n = pack(tris)
-            rows.append('\t\t{ Joint = "%s", Group = "%s", At = %d, Bytes = %d, Centre = Vector3.new(%.4f, %.4f, %.4f), Size = Vector3.new(%.4f, %.4f, %.4f) },'
-                        % (joint, g, len(blob), len(data), *c, *s))
-            blob += data
-            total += n
+        for g, uses in groups.items():
+            for i, mirrored, tris in uses:
+                if not mirrored:
+                    data, c, s, n = pack(tris)
+                    parts[i] = ("\t\t{ At = %d, Triangles = %d, Centre = %s, Size = %s }," % (len(blob), n, vec(c), vec(s)), n)
+                    blob += data
+                total += parts[i][1]
+            pts = np.array([game(c[0]) for _, _, tris in uses for t in tris for c in t])
+            lo, hi = pts.min(0), pts.max(0)
+            rows.append('\t\t{ Joint = "%s", Group = "%s", Use = { %s }, Centre = %s, Size = %s },'
+                        % (joint, g, ", ".join(str(-i if m else i) for i, m, _ in uses), vec((lo + hi) / 2), vec(np.maximum(hi - lo, 1e-3))))
     text = base64.b64encode(zstandard.ZstdCompressor(level=19).compress(blob)).decode()
     joints = []
     for j, p in kit.TEMPLATES[r.template].items():
         for side, x in ((("L", 1), ("R", -1)) if j in kit.SIDED else (("", 1),)):
-            q = game((p[0] * x, p[1], p[2]))
-            joints.append("\t\t%s%s = Vector3.new(%.3f, %.3f, %.3f)," % (j, side, *(v + 0.0 for v in q)))
-    glow2 = "Color3.fromRGB(%d, %d, %d)" % r.glow2 if r.glow2 else "nil"
-    chunks = [text[i:i + 180000] for i in range(0, len(text), 180000)]
-    assert len(chunks) == 1, "over Studio's 200,000 character script limit: simplify the robot"
-    out = os.path.join(REPO, "src", "ReplicatedStorage", "Shared", "Combat", "MeshRobots", r.name + ".luau")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w", newline="\n") as f:
+            joints.append("\t\t%s%s = %s," % (j, side, vec(game((p[0] * x, p[1], p[2])))))
+    finish = {**FINISH, **r.finish}
+    assert set(finish.values()) <= materials.FINISHES, finish
+    used = {g for groups in meshes.values() for g in groups}
+    looks = ["\t\t%s = Color3.fromRGB(%d, %d, %d)," % (g, *getattr(r, g)) if g.startswith("glow") else '\t\t%s = "%s",' % (g, finish[g]) for g in GROUPS if g in used]
+    assert len(text) < 185000, "over Studio's 200,000 character script limit: simplify the robot"
+    os.makedirs(BODIES, exist_ok=True)
+    with open(os.path.join(BODIES, r.name + ".luau"), "w", newline="\n") as f:
         f.write("--!strict\n-- %s: mesh robot, %d triangles. Made by tools/blender/robots/build.py; don't edit by hand.\n\nreturn {\n" % (r.name, total))
-        f.write('\tTemplate = "%s",\n\tTriangles = %d,\n\tGlow = Color3.fromRGB(%d, %d, %d),\n\tGlow2 = %s,\n' % (r.template, total, *r.glow, glow2))
-        f.write("\tJoints = {\n%s\n\t},\n\tMeshes = {\n%s\n\t},\n\tData = \"%s\",\n}\n" % ("\n".join(joints), "\n".join(rows), text))
+        f.write('\tTemplate = "%s",\n\tTriangles = %d,\n\tLooks = {\n%s\n\t},\n' % (r.template, total, "\n".join(looks)))
+        f.write("\tJoints = {\n%s\n\t},\n\tChunks = {\n%s\n\t},\n\tMeshes = {\n%s\n\t},\n\tData = \"%s\",\n}\n"
+                % ("\n".join(joints), "\n".join(parts[i][0] for i in sorted(parts)), "\n".join(rows), text))
     print("EXPORT", r.name, "triangles", total, "meshes", len(rows), "chars", len(text))
+
+
+def index():
+    """The game's list of bodies: Shared/Combat/MeshRobots/Index.luau."""
+    names = sorted((f[:-5] for f in os.listdir(BODIES) if f.endswith(".luau")), key=lambda n: ROBOTS[n][0])
+    path = os.path.join(REPO, "src", "ReplicatedStorage", "Shared", "Combat", "MeshRobots", "Index.luau")
+    with open(path, "w", newline="\n") as f:
+        f.write("--!strict\n-- Characters with a modelled body, and their campaign level. Made by build.py --index; don't edit by hand.\n\nreturn table.freeze({\n%s\n}) :: { [string]: number }\n"
+                % "\n".join("\t%s = %d," % (n, ROBOTS[n][0]) for n in names))
+    print("INDEX", len(names))
 
 
 def scene(r, meshes):
@@ -177,10 +229,10 @@ def scene(r, meshes):
         a = nt.nodes.new("ShaderNodeVertexColor")
         a.layer_name = "Col"
         nt.links.new(a.outputs[0], b.inputs["Base Color"])
-        b.inputs["Metallic"].default_value = {"armour": .35, "metal": .7}.get(g, 0)
-        b.inputs["Roughness"].default_value = {"armour": .48, "metal": .38}.get(g, .5)
+        b.inputs["Metallic"].default_value = {"armour": .35, "metal": .7, "shine": .9}.get(g, 0)
+        b.inputs["Roughness"].default_value = {"armour": .48, "metal": .38, "shine": .25}.get(g, .5)
         if g.startswith("glow"):
-            tint = (*lin([v / 255 for v in (r.glow2 if g == "glow2" and r.glow2 else r.glow)]), 1)
+            tint = (*lin([v / 255 for v in (getattr(r, g, None) or (255, 255, 255))]), 1)
             nt.links.remove(b.inputs["Base Color"].links[0])
             b.inputs["Base Color"].default_value = b.inputs["Emission Color"].default_value = tint
             b.inputs["Emission Strength"].default_value = 3
@@ -198,7 +250,8 @@ def scene(r, meshes):
             e.location = (t[j][0] * x, t[j][1], t[j][2])
             empties[j + side] = e
     for joint, groups in meshes.items():
-        for g, tris in groups.items():
+        for g, uses in groups.items():
+            tris = [t for u in uses for t in u[2]]
             me = bpy.data.meshes.new("%s_%s_%s" % (r.name, joint, g))
             me.from_pydata([tuple(c[0]) for tri in tris for c in tri], [], [(i, i + 1, i + 2) for i in range(0, len(tris) * 3, 3)])
             col = me.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
@@ -220,7 +273,7 @@ def preview(r, empties, folder):
     s = bpy.context.scene
     s.render.engine = "BLENDER_EEVEE"
     s.view_settings.view_transform = "Standard"
-    s.render.resolution_x, s.render.resolution_y = 760, 860
+    s.render.resolution_x, s.render.resolution_y = 520, 620
     w = bpy.data.worlds.new("w")
     s.world = w
     w.use_nodes = True
@@ -251,14 +304,21 @@ def preview(r, empties, folder):
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "--index" in args:
+        return index()
     folder = args[args.index("--preview") + 1] if "--preview" in args else None
-    names = [a for a in args if a in ROBOTS] or list(ROBOTS)
+    levels = set()
+    for a in args:
+        if a[0].isdigit():
+            lo, _, hi = a.partition("-")
+            levels |= set(range(int(lo), int(hi or lo) + 1))
+    names = [n for n, (level, _) in ROBOTS.items() if n in args or level in levels] or list(ROBOTS)
     for name in names:
-        r = importlib.import_module(ROBOTS[name]).build()
-        meshes = {j: shade(r, bm) for j, bm in sides(r).items()}
-        total = sum(len(t) for g in meshes.values() for t in g.values())
-        print("ROBOT", name, total, {j: sum(len(t) for t in g.values()) for j, g in meshes.items() if not j.endswith("R")})
-        assert total <= MAX_TRIANGLES, "too heavy"
+        r = ROBOTS[name][1]()
+        meshes = chunks(r)
+        total = sum(len(u[2]) for g in meshes.values() for us in g.values() for u in us)
+        print("ROBOT", ROBOTS[name][0], name, total, {j: sum(len(u[2]) for us in g.values() for u in us) for j, g in meshes.items() if not j.endswith("R")})
+        assert total <= MAX_TRIANGLES, name + " is too heavy: %d" % total
         empties = scene(r, meshes)
         if "--export" in args:
             export(r, meshes)

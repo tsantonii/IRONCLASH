@@ -1,6 +1,7 @@
-"""Block Boss (#10), heavyweight: construction boss, hard hat, black and yellow armour, huge cyan-lit gauntlets."""
+"""Block Boss (#10), titan: construction boss, hard hat, black and yellow armour, huge cyan-lit gauntlets."""
 from kit import Robot
 import parts
+from roster import robot
 
 
 def slashes(r, slot, xs, z0, z1, y, lean=.14, w=.1, rot=(0, 0, 0), x=0):
@@ -9,8 +10,9 @@ def slashes(r, slot, xs, z0, z1, y, lean=.14, w=.1, rot=(0, 0, 0), x=0):
         r.decal(slot, [(cx - w / 2, z0), (cx + w / 2, z0), (cx + w / 2 + lean, z1), (cx - w / 2 + lean, z1)], (x, y, 0), rot)
 
 
+@robot(10, "BlockBoss")
 def build():
-    r = Robot("BlockBoss", "Heavy", {
+    r = Robot("BlockBoss", "Titan", {
         "dark": ("metal", (.1, .1, .105)), "steel": ("metal", (.26, .26, .27)), "chrome": ("metal", (.6, .6, .6)),
         "trim": ("metal", (.6, .43, .12)), "plate": ("armour", (.2, .182, .162)), "plate2": ("armour", (.9, .58, .08)),
         "edge": ("armour", (.93, .63, .12)), "grey": ("armour", (.36, .35, .34)), "black": ("armour", (.105, .094, .082)),
