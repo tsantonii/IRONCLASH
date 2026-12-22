@@ -35,6 +35,7 @@ ScreenManager.Register("Craft", require(UI.Screens.Craft))
 ScreenManager.Register("Fight", require(UI.Screens.Fight))
 ScreenManager.Register("Daily", Daily)
 ScreenManager.Register("Station", require(UI.Screens.Station))
+ScreenManager.Register("Shop", require(UI.Screens.Shop))
 ScreenManager.Register("Collection", require(UI.Screens.Collection))
 ScreenManager.Register("Events", require(UI.Screens.Events))
 ScreenManager.Register("Settings", require(UI.Screens.SettingsScreen))
@@ -53,6 +54,8 @@ for name, mod in {
 	RingFights = require(WorldFolder:WaitForChild("RingFights")),
 	Music = require(WorldFolder:WaitForChild("Music")),
 	Companions = require(WorldFolder:WaitForChild("Companions")),
+	CrowdSound = require(WorldFolder:WaitForChild("CrowdSound")),
+	ShopStall = require(WorldFolder:WaitForChild("ShopStall")),
 } :: { [string]: { Init: () -> () } } do
 	local ok, err = pcall(mod.Init)
 	if not ok then
@@ -92,12 +95,37 @@ GameData.Changed:Connect(function(what)
 	if what == "Station" or what == "Currencies" or what == "Ready" then
 		ScreenManager.RefreshIfOpen("Station")
 	end
+	if what == "Shop" or what == "Currencies" then
+		ScreenManager.RefreshIfOpen("Shop")
+	end
+	if what == "ShopRestocked" then
+		-- Tell everyone, naming the best part on the counter.
+		local Rarities = require(ReplicatedStorage.Config.Rarities)
+		local best, bestOrder = nil, 0
+		for _, offer in GameData.GetShop().Offers do
+			local order = Rarities.Tiers[offer.Component.Rarity].Order
+			if order > bestOrder then
+				best, bestOrder = GameData.ToItem(offer.Component), order
+			end
+		end
+		if best then
+			local look = if best.Look then (string.gsub(best.Look, "(%l)(%u)", "%1 %2")) .. " " else ""
+			local great = bestOrder >= Rarities.Tiers.Mythic.Order
+			local text = best.Rarity .. " " .. look .. best.DisplayName
+			local color = require(UI.Lib.Ui).Theme.GetRarity(best.Rarity).Color
+			Announcer.Show({ Title = if great then best.Rarity .. " part in the shop!" else "Parts shop restocked", Subtitle = "Best part: " .. text .. ". New parts in 5 minutes.", Accent = color, Icon = "🛒" })
+			pcall(function()
+				local channel = game:GetService("TextChatService").TextChannels.RBXSystem
+				channel:DisplaySystemMessage(string.format('<font color="#%s">🛒 Parts shop restocked: %s</font>', color:ToHex(), text))
+			end)
+		end
+	end
 	if what == "Collection" or what == "Ready" then
 		ScreenManager.RefreshIfOpen("Collection")
 	end
 end)
 WeldFx.LevelUp:Connect(function(level)
-	Announcer.Show({ Title = Weld.Levels[level].Name .. " finished!", Subtitle = "Your welding station is now level " .. level, Accent = Color3.fromRGB(255, 160, 60), Icon = "⚒" })
+	Announcer.Show({ Title = Weld.Levels[level].Name .. "!", Subtitle = "Your welding station is now level " .. level, Accent = Color3.fromRGB(255, 160, 60), Icon = "⚒" })
 end)
 -- The HUD's gift chip follows the daily gift.
 Daily.Changed:Connect(function()

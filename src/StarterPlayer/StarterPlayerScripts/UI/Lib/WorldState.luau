@@ -42,13 +42,14 @@ export type Snapshot = {
 }
 
 -- Core modifier kinds, in display order, with player-facing names.
-WorldState.KIND_ORDER = { "Luck", "ClickScrap", "AutoScavenge", "MutationChance", "VariantChance" }
+WorldState.KIND_ORDER = { "Luck", "ClickScrap", "AutoScavenge", "MutationChance", "VariantChance", "ShopLuck" }
 local KIND_NAMES = {
 	Luck = "Luck",
 	ClickScrap = "Click scrap",
 	AutoScavenge = "Auto-scavenge scrap",
 	MutationChance = "Mutation chance",
 	VariantChance = "Special variant chance",
+	ShopLuck = "Rare shop stock",
 }
 
 -- "Luck x2", "Luck +0.5", "Luck +0.5 then x2" (Core adds first, then multiplies). nil if neutral.

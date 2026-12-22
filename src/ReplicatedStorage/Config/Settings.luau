@@ -12,6 +12,8 @@ return {
 	Music = { Type = "boolean", Default = true },
 	MusicVolume = { Type = "number", Min = 0, Max = 1, Default = 0.5 },
 	EffectsVolume = { Type = "number", Min = 0, Max = 1, Default = 0.8 }, -- sound effects (off with SoundEffects)
+	Crowd = { Type = "boolean", Default = true }, -- the crowd's murmur and cheering
+	CrowdVolume = { Type = "number", Min = 0, Max = 1, Default = 0.5 },
 	ReducedMotion = { Type = "boolean", Default = false },
 	ShowClickNumbers = { Type = "boolean", Default = true },
 	-- Accessibility: the server clicks for the player (Config.Click.AutoClick). Saved, but each

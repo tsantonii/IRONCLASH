@@ -138,7 +138,7 @@ return function(t)
 		end)
 
 		t.test("every prompt opens a screen the UI has, and the giant tree's gift opens Daily", function()
-			local known = { Robots = true, Craft = true, Fight = true, Collection = true, Events = true, Daily = true, Settings = true, Station = true }
+			local known = { Robots = true, Craft = true, Fight = true, Collection = true, Events = true, Daily = true, Settings = true, Station = true, Shop = true }
 			local daily = false
 			for _, root in { world, lib } do
 				for _, d in root:GetDescendants() do
@@ -182,9 +182,17 @@ return function(t)
 					expect.truthy((slots[j].Position - slot.Position).Magnitude > 9, "room between stations")
 				end
 				local one = library["WeldStation_4"]:Clone()
+				local looks = ServerScriptService:FindFirstChild("Services") and ServerScriptService.Services:FindFirstChild("StationLooks")
+				if looks then
+					(require(looks) :: any).Apply(one, Weld.MaxLevel) -- the biggest one
+				end
 				one:PivotTo(slot.CFrame)
 				one.Name = "Station" .. i
 				one.Parent = stations
+			end
+			local stall = ServerScriptService:FindFirstChild("Services") and ServerScriptService.Services:FindFirstChild("ShopStall")
+			if stall then
+				(require(stall) :: any).Build().Parent = stations
 			end
 			local found = WB.FindOverlaps({ world, lib.Winter, stations })
 			stations:Destroy()

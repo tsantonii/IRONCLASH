@@ -45,7 +45,9 @@ local NOT_FOUND = { Trade = true, Admin = true, Test = true }
 local TOTAL_FINDS = 0
 for _, def in Components.Definitions do
 	if not def.EditionCap then
-		TOTAL_FINDS += Rarities.Tiers[def.MaxRarity].Order - Rarities.Tiers[def.MinRarity].Order + 1
+		for _, rarity in Rarities.Order do
+			TOTAL_FINDS += if Rarities.canHave(def, rarity) then 1 else 0
+		end
 	end
 end
 

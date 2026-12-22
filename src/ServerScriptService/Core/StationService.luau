@@ -10,14 +10,14 @@
 	  Release(player)                  when they leave: the slot is free again
 	  SetWelding(player, on) / IsWelding(player)    set by the world service from where the character stands;
 	                                   ClickService pays only while it is on
-	  GetLevel(player) -> number       counts an upgrade whose time is up
+	  GetLevel(player) -> number
 	  GetBonus(player) -> number       added to the click multiplier (registered with ModifierService)
-	  StartUpgrade(player, currentLevel) -> (ok, err?)   pays and starts the timer.
+	  Upgrade(player, currentLevel) -> (ok, err?)   pays and is done at once.
 	      currentLevel is the level the player was looking at; it is only compared, so a double click can't buy twice.
-	      err = "not_loaded" | "stale" | "max_level" | "upgrading" | "insufficient" | "failed"
-	  Settle(player) -> boolean        saves a finished upgrade (true if one finished)
+	      err = "not_loaded" | "stale" | "max_level" | "insufficient" | "failed"
+	  Settle(player) -> boolean        finishes an upgrade saved while they still took time (true if there was one)
 
-	Saved in the `Station` area: { Level, UpgradeEndsAt? } (os.time, so it also runs while the player is away).
+	Saved in the `Station` area: { Level }.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,7 +26,7 @@ local Weld = require(ReplicatedStorage.Config.Weld)
 local Class = {}
 Class.__index = Class
 
-function Class.new(deps: { data: any, currency: any, now: () -> number })
+function Class.new(deps: { data: any, currency: any })
 	return setmetatable({ _deps = deps, _slots = {} :: { [number]: any }, _welding = {} :: { [any]: boolean } }, Class)
 end
 
@@ -71,7 +71,7 @@ function Class.IsWelding(self: any, player: any): boolean
 end
 
 function Class.GetLevel(self: any, player: any): number
-	return Weld.level(self._deps.data:_peek(player, "Station"), self._deps.now())
+	return Weld.level(self._deps.data:_peek(player, "Station"))
 end
 
 function Class.GetBonus(self: any, player: any): number
@@ -80,7 +80,7 @@ end
 
 function Class.Settle(self: any, player: any): boolean
 	local saved = self._deps.data:_peek(player, "Station")
-	if saved == nil or type(saved.UpgradeEndsAt) ~= "number" or self._deps.now() < saved.UpgradeEndsAt then
+	if saved == nil or saved.UpgradeEndsAt == nil then
 		return false
 	end
 	local level = self:GetLevel(player)
@@ -92,27 +92,23 @@ function Class.Settle(self: any, player: any): boolean
 	return true
 end
 
-function Class.StartUpgrade(self: any, player: any, currentLevel: any): (boolean, string?)
+function Class.Upgrade(self: any, player: any, currentLevel: any): (boolean, string?)
 	local deps = self._deps
 	if not deps.data:IsLoaded(player) then
 		return false, "not_loaded"
 	end
 	self:Settle(player)
-	local saved = deps.data:_peek(player, "Station")
 	local level = self:GetLevel(player)
 	if currentLevel ~= level then
 		return false, "stale"
 	end
-	if saved and saved.UpgradeEndsAt ~= nil then
-		return false, "upgrading"
-	end
+
 	local nextLevel = Weld.Levels[level + 1]
 	if nextLevel == nil then
 		return false, "max_level"
 	end
 	local ok, err = deps.currency:Purchase(player, Weld.Currency, nextLevel.Cost, `Station:{level + 1}`, "Station", function(station)
-		station.Level = level
-		station.UpgradeEndsAt = deps.now() + nextLevel.Seconds
+		station.Level = level + 1
 		return station
 	end)
 	if not ok then

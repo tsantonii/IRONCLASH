@@ -7,7 +7,8 @@
 	  SoundKit.Play(name, { Position?, Parent?, Volume?, Pitch? })   one shot; with Position it comes from there
 	  SoundKit.Loop(name, parent, volume?) -> Sound?                 a loop on a part or attachment (nil if there is no file yet)
 	  SoundKit.Music("Hub" | "Fight" | nil)                          crossfades to a track
-	  SoundKit.SetVolumes({ Music?, Effects? })                      0..1, from the player's settings
+	  SoundKit.SetVolumes({ Music?, Effects?, Crowd? })              0..1, from the player's settings
+	  SoundKit.Group("Crowd") -> SoundGroup                          for sounds someone plays themselves
 	  SoundKit.Has(name) -> boolean
 
 	A sound whose sheet isn't uploaded yet uses its stand-in (Config.Sounds.Fallback). A name nobody knows
@@ -44,7 +45,12 @@ local function group(name: string): SoundGroup
 	return g
 end
 
-function SoundKit.SetVolumes(v: { Music: number?, Effects: number? })
+SoundKit.Group = group
+
+function SoundKit.SetVolumes(v: { Music: number?, Effects: number?, Crowd: number? })
+	if v.Crowd then
+		group("Crowd").Volume = math.clamp(v.Crowd, 0, 1)
+	end
 	if v.Music then
 		group("Music").Volume = math.clamp(v.Music, 0, 1)
 	end
@@ -68,7 +74,7 @@ function SoundKit._take(name: string): string
 end
 
 function SoundKit.Has(name: any): boolean
-	return type(name) == "string" and (Sounds.Takes[name] ~= nil or Regions[name] ~= nil or Sounds.Fallback[name] ~= nil)
+	return type(name) == "string" and (Sounds.Takes[name] ~= nil or Regions[name] ~= nil or Sounds.Fallback[name] ~= nil or Sounds.Library[name] ~= nil)
 end
 
 local function sheetId(region: any): string?
@@ -128,6 +134,18 @@ function SoundKit.Play(name: string, options: Options?)
 		s.PlaybackSpeed = pitch
 		s.Volume = volume
 		start(s, holder, opts, (region.Stop - region.Start) / pitch + 0.6, true)
+		return
+	end
+	local library = Sounds.Library[name]
+	if library then
+		for i, layer in library do
+			local s = Instance.new("Sound")
+			s.Name = name
+			s.SoundId = layer[1]
+			s.PlaybackSpeed = layer[2] * pitch
+			s.Volume = layer[3] * volume
+			start(s, holder, opts, 2.4, i == #library)
+		end
 		return
 	end
 	local layers = Sounds.Fallback[name] or {}
@@ -190,15 +208,33 @@ function SoundKit.Music(name: string?)
 	end
 	local def = name and (Sounds.Music :: any)[name]
 	local id = def and Sounds.Sheets[def.Sheet]
-	if not def or not id or id == "" then
+	if not def then
 		return
+	end
+	local list = Sounds.Playlists[name :: string]
+	local at = 0
+	if not id or id == "" then
+		if not list or #list == 0 then
+			return
+		end
+		at = math.random(#list)
+		id = list[at]
 	end
 	local s = Instance.new("Sound")
 	s.Name = "Music" .. (name :: string)
 	s.SoundId = id
-	s.Looped = true
+	s.Looped = at == 0 or #list == 1
 	s.Volume = 0
 	s.SoundGroup = group("Music")
+	-- The next track of the playlist; a track that can't be played is skipped after a moment.
+	s.Ended:Connect(function()
+		if playing == s then
+			at = at % #list + 1
+			s.SoundId = list[at]
+			s.TimePosition = 0
+			s:Play()
+		end
+	end)
 	s.Parent = SoundService
 	s:Play()
 	TweenService:Create(s, fade, { Volume = def.Volume }):Play()

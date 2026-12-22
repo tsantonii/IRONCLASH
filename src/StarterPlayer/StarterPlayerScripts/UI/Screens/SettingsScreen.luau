@@ -14,10 +14,10 @@ local P = Ui.P
 
 local Screen = { Title = "Settings" }
 
-local list: Frame
+local list: ScrollingFrame
 
 local function row(title: string, help: string, order: number): Frame
-	local r = Ui.panel({ Size = UDim2.new(1, 0, 0, 64), BackgroundColor3 = P.Steel900, LayoutOrder = order, Parent = list })
+	local r = Ui.panel({ Size = UDim2.new(1, -12, 0, 64), BackgroundColor3 = P.Steel900, LayoutOrder = order, Parent = list })
 	Ui.label({ Text = title, Font = Theme.Fonts.Heading, Position = UDim2.fromOffset(14, 10), Size = UDim2.new(0.6, 0, 0, 0), Parent = r })
 	Ui.label({ Text = help, TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Position = UDim2.fromOffset(14, 34), Size = UDim2.new(0.6, 0, 0, 0), Parent = r })
 	local controls = Ui.make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(330, 40), Parent = r })
@@ -115,7 +115,16 @@ local function volume(controls: Frame, onKey: string, volumeKey: string, sample:
 end
 
 function Screen.Build(container: Frame)
-	list = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = container })
+	list = Ui.make("ScrollingFrame", {
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = P.Steel600,
+		Parent = container,
+	})
 	Ui.list(list, Enum.FillDirection.Vertical, 10)
 
 	choice(row("Text size", "Makes every interface bigger or smaller.", 1), "TextSize", {
@@ -133,6 +142,7 @@ function Screen.Build(container: Frame)
 	})
 	volume(row("Music", "The workshop and fight music.", 4), "Music", "MusicVolume")
 	volume(row("Sound effects", "Buttons, welding and fights.", 5), "SoundEffects", "EffectsVolume", "Jab")
+	volume(row("Crowd", "The fans' murmur and cheering in the background.", 6), "Crowd", "CrowdVolume")
 	Ui.label({
 		Text = "Sound and effect settings are saved. Text size and weather particles last until you leave.",
 		TextSize = Theme.TextSize.Small,

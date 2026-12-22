@@ -23,16 +23,17 @@ return function(t)
 	end
 
 	------------------------------------------------------------ Stations
-	t.test("levels: names, rising bonus, price and build time, and never overpowered", function()
+	t.test("levels: names, rising bonus and price, a look of their own, and never overpowered", function()
 		for i, def in Weld.Levels do
 			expect.truthy(type(def.Name) == "string" and def.Name ~= "", "name " .. i)
 			if i > 1 then
 				local before = Weld.Levels[i - 1]
-				expect.truthy(def.Bonus > before.Bonus and def.Cost > (before.Cost or 0) and def.Seconds > (before.Seconds or 0), "level " .. i)
+				expect.truthy(def.Bonus > before.Bonus and def.Cost > (before.Cost or 0) * 1.8, "level " .. i)
+				-- Each level takes longer to earn than the one before, even with the better station.
+				expect.truthy(def.Cost / (1 + before.Bonus) > (before.Cost or 0) / (1 + (if i > 2 then Weld.Levels[i - 2].Bonus else 0)), "effort " .. i)
 			end
 		end
-		expect.truthy(Weld.Levels[Weld.MaxLevel].Bonus <= 2, "at most three times the first bench")
-		expect.truthy(Weld.Levels[Weld.MaxLevel].Seconds >= 3600, "the last one takes real time")
+		expect.truthy(Weld.Levels[Weld.MaxLevel].Bonus <= 9, "at most ten times the first bench")
 	end)
 
 	t.test("bad saved levels are read safely", function()
@@ -41,8 +42,8 @@ return function(t)
 		end
 		expect.equal(Weld.level(nil), 1)
 		expect.equal(Weld.level({ Level = 999 }), Weld.MaxLevel)
-		expect.equal(Weld.level({ Level = 2, UpgradeEndsAt = 100 }, 99), 2)
-		expect.equal(Weld.level({ Level = 2, UpgradeEndsAt = 100 }, 100), 3)
+		expect.equal(Weld.level({ Level = 2, UpgradeEndsAt = 100 }), 3) -- saved while upgrades still took time
+		expect.equal(Weld.level({ Level = Weld.MaxLevel, UpgradeEndsAt = 100 }), Weld.MaxLevel)
 	end)
 
 	t.test("ten players get ten different stations; an eleventh gets none until one leaves", function()
@@ -94,31 +95,68 @@ return function(t)
 		expect.truthy(kit.s.clicks:AutoClick(p), "second weld")
 	end)
 
-	t.test("an upgrade is paid at once, takes its time, then pays more", function()
+	t.test("an upgrade is paid and done at once", function()
 		local kit = TestKit.new()
 		local p = kit:join()
 		local st = kit.s.station
-		local ok, err = st:StartUpgrade(p, 1)
+		local ok, err = st:Upgrade(p, 1)
 		expect.equal(ok, false)
 		expect.equal(err, "insufficient")
 		kit:give(p, "Scrap", Weld.Levels[2].Cost + 7)
-		expect.truthy(st:StartUpgrade(p, 1))
+		expect.truthy(st:Upgrade(p, 1))
 		expect.equal(kit.s.currency:Get(p, "Scrap"), 7)
-		expect.equal(st:GetLevel(p), 1)
-		kit:give(p, "Scrap", 1e6)
-		ok, err = st:StartUpgrade(p, 1)
-		expect.equal(err, "upgrading")
-		kit.time += Weld.Levels[2].Seconds - 1
-		expect.equal(st:GetLevel(p), 1)
-		kit.time += 1
 		expect.equal(st:GetLevel(p), 2)
 		expect.equal(st:GetBonus(p), Weld.Levels[2].Bonus)
-		expect.truthy(st:Settle(p))
-		expect.equal(kit.data:GetArea(p, "Station").UpgradeEndsAt, nil)
-		expect.falsy(st:Settle(p))
-		ok, err = st:StartUpgrade(p, 1) -- looking at the old level
+		kit:give(p, "Scrap", 1e6)
+		ok, err = st:Upgrade(p, 1) -- a double click: still looking at the old level
 		expect.equal(err, "stale")
+		expect.equal(kit.s.currency:Get(p, "Scrap"), 7 + 1e6)
+		expect.truthy(st:Upgrade(p, 2))
+		expect.equal(st:GetLevel(p), 3)
 	end)
+
+	t.test("an upgrade that was still building when timers went away is finished for free", function()
+		local kit = TestKit.new()
+		local p = kit:join()
+		kit.data:Update(p, "Station", function(s)
+			s.Level, s.UpgradeEndsAt = 4, kit.time + 9999
+			return s
+		end)
+		expect.equal(kit.s.station:GetLevel(p), 5)
+		expect.truthy(kit.s.station:Settle(p))
+		expect.equal(kit.data:GetArea(p, "Station").Level, 5)
+		expect.equal(kit.data:GetArea(p, "Station").UpgradeEndsAt, nil)
+		expect.falsy(kit.s.station:Settle(p))
+	end)
+
+	local looks = ServerScriptService:FindFirstChild("Services") and ServerScriptService.Services:FindFirstChild("StationLooks")
+	local builder = game:GetService("ServerStorage"):FindFirstChild("WorldBuilder")
+	if looks and builder then
+		t.test("every level looks different, better equipped, and stays inside its place", function()
+			local StationLooks = require(looks) :: any
+			expect.equal(#StationLooks.Paint, Weld.MaxLevel)
+			local library = Instance.new("Folder")
+			;(require(builder) :: any).BuildWeldLibrary(library)
+			local count = 0
+			for level = 1, Weld.MaxLevel do
+				local station = library["WeldStation_" .. Weld.tier(level)]:Clone() :: Model
+				StationLooks.Apply(station, level)
+				local n = #station:GetDescendants()
+				if level ~= 11 then -- the reactor takes the crest's place
+					expect.truthy(n >= count, "level " .. level .. " has at least as much as before")
+				end
+				count = n
+				local frame, size = station:GetBoundingBox()
+				expect.truthy(size.X < 9.8 and size.Z < 9.8 and frame.Position.Y + size.Y / 2 < 9.8, "size of level " .. level .. ": " .. tostring(size))
+				for _, d in station:GetDescendants() do
+					if d:IsA("BasePart") then
+						expect.truthy(d.Anchored, d.Name .. " is anchored")
+					end
+				end
+			end
+			library:Destroy()
+		end)
+	end
 
 	t.test("the top level can't be passed", function()
 		local kit = TestKit.new()
@@ -128,7 +166,7 @@ return function(t)
 			return s
 		end)
 		kit:give(p, "Scrap", 1e6)
-		local ok, err = kit.s.station:StartUpgrade(p, Weld.MaxLevel)
+		local ok, err = kit.s.station:Upgrade(p, Weld.MaxLevel)
 		expect.equal(ok, false)
 		expect.equal(err, "max_level")
 	end)
