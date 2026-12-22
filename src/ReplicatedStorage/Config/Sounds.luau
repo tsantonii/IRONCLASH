@@ -8,7 +8,7 @@
 
 	To switch the custom sounds on: upload assets/audio/*.ogg (Creator Dashboard or Asset Manager, by the
 	game's owner) and paste the five asset ids below. Until a sheet has an id, its sounds use a simple
-	stand-in made from sounds built into Roblox (Fallback), and the music stays silent.
+	stand-in made from sounds built into Roblox (Fallback), and the music plays the free library tracks below.
 ]]
 
 local Sounds = {}
@@ -47,6 +47,26 @@ Sounds.Tuned = { Bell = true, RoundEnd = true, Victory = true, Defeat = true, Co
 
 Sounds.Music = { Hub = { Sheet = "MusicHub", Volume = 0.5 }, Fight = { Sheet = "MusicFight", Volume = 0.5 } }
 Sounds.MusicFade = 1.6 -- seconds
+
+-- Music from Roblox's free Creator Store library (APM Music), played one after the other while our own
+-- track has no id.
+Sounds.Playlists = {
+	Hub = { "rbxassetid://1842238517", "rbxassetid://1837534956", "rbxassetid://1841008096" }, -- Bottling Plant, More Muscle, Crunch Time
+	Fight = { "rbxassetid://1839854183", "rbxassetid://1839853991", "rbxassetid://1844326040" }, -- Ultimate Rush, Primal Instinct, Aggressive Intent
+} :: { [string]: { string } }
+
+-- The crowd (World/CrowdSound), from the same library (Pro Sound Effects): a murmur that never stops, cheering
+-- that rises with the fights, and short cheers now and then.
+Sounds.Crowd = {
+	Murmur = "rbxassetid://9112780027",
+	Cheering = "rbxassetid://9119562636",
+	Cheers = { "rbxassetid://9120973904", "rbxassetid://9119562631" },
+}
+
+-- Single effects from that library, by name: { Id, Speed, Volume } layers, all played together.
+Sounds.Library = {
+	HeavyStep = { { "rbxassetid://9118209272", 0.72, 0.9 }, { "rbxassetid://9116887596", 0.6, 0.28 } },
+} :: { [string]: { { any } } }
 
 -- Stand-ins from sounds every Roblox client has. { File, Speed, Volume, Delay? }
 local FILES = "rbxasset://sounds/"

@@ -5,6 +5,14 @@ Newest first. One line per merged change: date, branch, what changed.
 ## Unreleased
 
 - 2026-12-21 · `economy-and-progression` · Shop, market and trading in the game (Person 4): a **Robux Store** screen (HUD button, "+" on Cores, live prices), polite **store pop-ups** (first after 4 minutes, at most every 15, 4 per session), a **player market across servers** priced in Cores with a 10% fee (`MarketService`, crash-safe, ECONOMY 7b), and the **trade screen**; trading switched on (live two-account test still to do before publishing). Core: `InventoryService.TakeOut` / `PutBack` for the market (contracts 15.8, needs Person 1's review). The hub's Trading Plaza opens the Market.
+- 2026-12-21 · `combat-heavy-shop` · The owner's shop and atmosphere list, built by Person 2 across the areas:
+  - **Parts shop** in the hub: six real parts with their own condition, mutation and look, new every 5 minutes, announced to the server. Rarer parts cost more.
+  - **Welding stations:** upgrades are instant, twelve levels, better and dearer, and every level has its own look.
+  - **Follower robot:** bigger than the player, walks like a heavy machine, with footsteps you can hear.
+  - **New:** 3 rarities (Exotic, Ascendant, Primordial), 6 mutations, 6 weathers, 6 global events, 6 fight abilities.
+  - **Sound:** background music and a cheering crowd, each with its own switch and volume in Settings.
+  - SHARED_CONTRACTS v1.6.
+
 - 2026-12-21 · `economy-and-progression` · Robux store on sale (Person 4): 5 passes and 5 developer products created on the dashboard (49–99 Robux, Cores packs 25–449), ids in `Config.Store`, table in ECONOMY section 8. 2x Luck exists but stays off sale (it would be listed publicly without the paid-random check).
 
 - 2026-12-21 · `core-systems` · The owner's welding, winter and presentation list, built by Person 1 across the areas:

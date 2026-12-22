@@ -87,7 +87,7 @@ function Schema.default(now: number): { [string]: any }
 		},
 		Robots = {},
 		Progression = {},
-		Station = { Level = 1 }, -- { Level, UpgradeEndsAt? }: the welding station (Config.Weld)
+		Station = { Level = 1 }, -- { Level }: the welding station (Config.Weld)
 		Upgrades = {}, -- [UpgradeId] = level
 		Tournaments = {},
 		Entitlements = {},

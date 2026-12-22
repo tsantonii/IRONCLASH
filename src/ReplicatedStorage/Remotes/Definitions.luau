@@ -23,6 +23,7 @@ local Inventory = require(script.Parent.Parent.Config.Inventory)
 local PartEconomy = require(script.Parent.Parent.Config.PartEconomy)
 
 local MachineBatch = require(script.Parent.Parent.Config.MachineBatch)
+local PartShop = require(script.Parent.Parent.Config.PartShop)
 local Weld = require(script.Parent.Parent.Config.Weld)
 
 local UID = { Type = "string", MaxLength = 64 }
@@ -61,13 +62,24 @@ local Definitions = {
 		Rate = { Capacity = 2, PerSecond = 0.5 },
 		Exclusive = true,
 	},
-	-- (level the player is looking at) -> { ok, err? }   starts the welding station's next upgrade (Scrap + time)
+	-- (level the player is looking at) -> { ok, err? }   buys the welding station's next level (Scrap)
 	Core_UpgradeStation = {
 		Kind = "Function",
 		From = "Client",
 		Args = { { Type = "integer", Min = 1, Max = Weld.MaxLevel } },
 		Rate = { Capacity = 4, PerSecond = 1 },
 	},
+	-- () -> { ok = true, Stock = { Window, EndsAt, Offers = { { Index, Component, Price, Special, Premium } } }, Bought = { [index string] = true } }
+	Core_GetShop = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 4, PerSecond = 0.5 } },
+	-- (window the player is looking at, offer index) -> { ok, Component?, err? }   buys a part from the parts shop (Credits)
+	Core_BuyShopPart = {
+		Kind = "Function",
+		From = "Client",
+		Args = { { Type = "integer", Min = 0, Max = 2 ^ 31 - 1 }, { Type = "integer", Min = 1, Max = #PartShop.Slots } },
+		Rate = { Capacity = 4, PerSecond = 2 },
+	},
+	-- (Stock) to everyone when the parts shop gets new parts
+	Core_ShopRestocked = { Kind = "Event", From = "Server" },
 	-- (poolId) -> { ok = true, Odds } | { ok = false, err }   (odds include the caller's luck)
 	Core_GetOdds = { Kind = "Function", From = "Client", Args = { POOL_ID }, Rate = { Capacity = 5, PerSecond = 2 } },
 

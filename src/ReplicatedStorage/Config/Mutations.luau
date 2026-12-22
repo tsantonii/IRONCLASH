@@ -28,10 +28,19 @@ Mutations.Types = {
 	Corrupted = { Weight = 15, StatMultipliers = { Power = 1.25, CritChance = 1.2, Stability = 0.9, Efficiency = 0.9 } },
 	Prismatic = { Weight = 12, StatMultipliers = { ["*"] = 1.05 } },
 	Glitched = { Weight = 3, StatMultipliers = { ["*"] = 1.12 } },
+	Molten = { Weight = 18, StatMultipliers = { Power = 1.2, Armor = 1.12, Durability = 1.08 } },
+	Cryogenic = { Weight = 18, StatMultipliers = { Resistance = 1.2, Stability = 1.15, Efficiency = 1.12, Reaction = 1.08 } },
+	Voltaic = { Weight = 14, StatMultipliers = { AttackSpeed = 1.15, AbilityRate = 1.15, Energy = 1.15 } },
+	Irradiated = { Weight = 8, StatMultipliers = { Power = 1.22, Energy = 1.2, CritChance = 1.2, Armor = 1.15, Durability = 0.95 } },
+	Voidtouched = { Weight = 2, StatMultipliers = { ["*"] = 1.16 } },
+	Radiant = { Weight = 1, StatMultipliers = { ["*"] = 1.2 } },
 }
 
 -- Deterministic order for weighted picks.
-Mutations.Order = { "Overclocked", "Galvanized", "Corrupted", "Prismatic", "Glitched" }
+Mutations.Order = {
+	"Overclocked", "Galvanized", "Corrupted", "Prismatic", "Glitched",
+	"Molten", "Cryogenic", "Voltaic", "Irradiated", "Voidtouched", "Radiant",
+}
 
 -- Multiplier a mutation applies to one stat (1 if none).
 function Mutations.multiplierFor(mutationId: string, statId: string): number

@@ -12,6 +12,8 @@
 --
 --   local rig = RobotRig.new(visual, { Scale = 1.5, Tint = color?, Name = "...", Detail = 1 })
 --     Detail 0..1: how many of each part's pieces to build (background robots use fewer)
+--     Heavy = true: walks like a heavy machine (planted feet, servo moves) and calls rig.OnStep(position, strength)
+--     each time a foot lands
 --   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
 --   rig:SetBase(cframe)            ground position, facing along LookVector
 --   rig:Play("Jab", { Speed = 1 })  one-shots return to Idle; KO and Defeat hold their last pose
@@ -30,6 +32,12 @@ local DEFAULT_FADE = 0.08
 local SLIM = Vector3.new(0.58, 1, 0.58)
 local LEGS = { "ThighL", "ThighR", "ShinL", "ShinR" }
 local STRIDE_RESPONSE = 9 -- how fast the legs pick up or stop walking
+
+-- The heavy walk. Angles in radians, positive = forward (thighs) or bent back (knees).
+local THIGH, SHIN = 1.1, 1.2 -- leg lengths in the rig's units, so the lowest foot always touches the ground
+local STEPS_PER_SECOND = { Min = 1.5, Max = 3.1 } -- it takes longer steps rather than quicker ones
+local SERVO_SPEED = 1.5 -- how fast the head and waist motors turn; they start and stop dead
+local LOOKS = { 0, 0.55, -0.55, 0.28, -0.28 } -- where a standing robot looks, one after the other
 
 -- Precompute key poses as CFrames (rotation only) and root offsets as Vector3.
 local function quatCFrame(q: { number }): CFrame
@@ -202,6 +210,8 @@ function RobotRig.new(visual: any, options: any?)
 	self._pose = { Rot = {}, Root = Vector3.zero }
 	self._walkPose = { Rot = {}, Root = Vector3.zero }
 	self._strideTarget, self._strideNow, self._strideTime = 0, 0, 0
+	self._heavy = if opts.Heavy then { Phase = 0, Side = 1, Impact = 0, Look = 0, Want = 0, Wait = 1 } else nil
+	self.OnStep = nil :: ((Vector3, number) -> ())?
 	self:Play("Idle", { Fade = 0 })
 	self.Model.Parent = opts.Parent or workspace
 	self:Step(0)
@@ -273,8 +283,10 @@ function RobotRig.Length(name: string): number
 	return if anim then anim.Length else 0
 end
 
+-- Like a motor rather than a muscle: gets there early, then holds still until the next pose.
 local function smooth(a: number): number
-	return a * a * (3 - 2 * a)
+	local b = math.min(1, a / 0.82)
+	return b * b * (3 - 2 * b)
 end
 
 local function sample(anim: any, t: number, out: any)
@@ -327,7 +339,11 @@ function RobotRig:Step(dt: number)
 			self._pose.Root = self._from.Root:Lerp(self._pose.Root, w)
 		end
 	end
-	self:_stride(dt)
+	if self._heavy then
+		self:_heavyStride(dt)
+	else
+		self:_stride(dt)
+	end
 	self:_draw()
 end
 
@@ -355,6 +371,83 @@ function RobotRig:_stride(dt: number)
 		end
 	end
 	self._pose.Root += Vector3.new(0, self._walkPose.Root.Y * w, 0)
+end
+
+-- One leg through a step. `a` 0..1 is the swing (lift, swing through, stomp), 1..2 the time it carries the
+-- robot. Returns the thigh and knee angles. Pure, for tests.
+function RobotRig.HeavyLeg(a: number, reach: number): (number, number)
+	if a >= 1 then
+		return reach - 2 * reach * (a - 1), 0.06 -- straight, pushing the ground back at an even speed
+	end
+	if a < 0.42 then
+		local up = smooth(a / 0.42)
+		return -reach + (reach * 1.55 + 0.3) * up, 0.06 + 0.95 * up -- lift the knee
+	elseif a < 0.62 then
+		return reach * 0.55 + 0.3, 1.01 - 0.35 * (a - 0.42) / 0.2 -- held in the air a moment
+	end
+	local down = (a - 0.62) / 0.38
+	down *= down -- faster and faster: it drops its weight on the foot
+	return reach * 0.55 + 0.3 + (reach * 0.45 - 0.3) * down, 0.66 - 0.6 * down
+end
+
+function RobotRig:_heavyStride(dt: number)
+	local h = self._heavy
+	local s = self._strideNow + (self._strideTarget - self._strideNow) * (1 - math.exp(-STRIDE_RESPONSE * dt))
+	self._strideNow = s
+	h.Impact *= math.exp(-9 * dt)
+	local name = self._current and self._current.Name
+	if name == "KO" or name == "Defeat" then
+		return
+	end
+	local rot = self._pose.Rot
+	local function turn(part: string, cf: CFrame, w: number?)
+		local now = rot[part]
+		if now then
+			rot[part] = if w then now:Lerp(cf, w) else now * cf
+		end
+	end
+	local w = math.clamp(s * 1.6, 0, 1)
+	if w > 0.03 then
+		local reach = 0.3 + 0.24 * math.clamp(s / 2, 0, 1)
+		local before = math.floor(h.Phase)
+		h.Phase += dt * math.clamp(0.9 + s * 1.05, STEPS_PER_SECOND.Min, STEPS_PER_SECOND.Max)
+		local landed = math.floor(h.Phase) ~= before
+		h.Phase %= 2
+		local lowest = 0
+		for i, side in { "L", "R" } do
+			local thigh, knee = RobotRig.HeavyLeg((h.Phase + i - 1) % 2, reach)
+			lowest = math.max(lowest, THIGH * math.cos(thigh) + SHIN * math.cos(thigh - knee))
+			turn("Thigh" .. side, CFrame.Angles(thigh, 0, 0), w)
+			turn("Shin" .. side, CFrame.Angles(-knee, 0, 0), w)
+		end
+		-- The body rides on whichever foot is down, leans over it and turns with the step.
+		local over = if h.Phase < 1 then -1 else 1
+		h.Side += (over - h.Side) * (1 - math.exp(-11 * dt))
+		self._pose.Root = self._pose.Root:Lerp(Vector3.new(-0.13 * h.Side, lowest - THIGH - SHIN, 0), w)
+		turn("Torso", CFrame.Angles(-0.05 - 0.1 * h.Impact * w, 0.11 * h.Side * w, 0.05 * h.Side * w))
+		turn("Head", CFrame.Angles(0.07 * h.Impact * w, -0.11 * h.Side * w, 0))
+		turn("UpperArmL", CFrame.Angles(0.2 * h.Side * w - 0.12 * h.Impact * w, 0, 0))
+		turn("UpperArmR", CFrame.Angles(-0.2 * h.Side * w - 0.12 * h.Impact * w, 0, 0))
+		h.Look = 0
+		if landed then
+			h.Impact = 1
+			local foot = self._world[if h.Phase < 1 then "ShinR" else "ShinL"]
+			if self.OnStep and foot and dt > 0 then
+				local p = (foot * CFrame.new(0, -SHIN * self.Scale, 0)).Position
+				self.OnStep(Vector3.new(p.X, self.Base.Position.Y, p.Z), math.clamp(0.55 + s * 0.25, 0.55, 1))
+			end
+		end
+	elseif name == "Idle" then
+		-- Standing: the head motor turns to look somewhere, stops dead, waits.
+		h.Wait -= dt
+		if h.Wait <= 0 then
+			h.Wait = 1.6 + math.random() * 2.6
+			h.Want = LOOKS[math.random(#LOOKS)]
+		end
+		h.Look += math.clamp(h.Want - h.Look, -SERVO_SPEED * dt, SERVO_SPEED * dt)
+		turn("Head", CFrame.Angles(0, h.Look, 0))
+		turn("Torso", CFrame.Angles(-0.05 * h.Impact, h.Look * 0.25, 0))
+	end
 end
 
 function RobotRig:_draw()

@@ -11,6 +11,7 @@
 	  - how many friends are here and the luck and currency they give (Config.FriendLuck)
 	  - navigation: five big buttons (right column on desktop/gamepad, bottom row on touch), every
 	    screen one tap away; Settings is the small gear at the top right
+	  - the parts shop's chip: time until its next restock, opens the Shop screen
 	  - a gift chip when the daily gift is ready (opens the Daily screen)
 	  - Market and Store (Robux) in the navigation, and a "+" on the Cores pill that opens the Store (Person 4)
 ]]
@@ -26,6 +27,7 @@ local Station = require(script.Parent.Lib.Station)
 local ScreenManager = require(script.Parent.Screens.ScreenManager)
 local MissionPanel = require(script.Parent.MissionPanel)
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
+local PartShop = require(ReplicatedStorage.Config.PartShop)
 
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local Theme = Ui.Theme
@@ -186,6 +188,7 @@ local function refreshStatus(snapshot: WorldState.Snapshot)
 	if dailyReady then
 		chip("🎁 Daily gift ready!", P.Gold, 0, nil, "Daily")
 	end
+	chip("🛒 Shop", Color3.fromRGB(70, 230, 180), 2, 0, "Shop") -- 0: always the next restock
 	for i, ev in snapshot.Events do
 		chip(ev.Def.Icon .. " " .. ev.Def.DisplayName, ev.Def.Accent, 10 + i, ev.EndsAt)
 	end
@@ -197,7 +200,7 @@ local function refreshStatus(snapshot: WorldState.Snapshot)
 		local counted = math.min(friends, FriendLuck.MaxFriends)
 		chip(string.format("👥 %d friend%s: +%d%% luck, +%d%% Scrap and Credits", friends, if friends == 1 then "" else "s", math.floor(counted * FriendLuck.PerFriend * 100 + 0.5), math.floor(counted * FriendLuck.CurrencyPerFriend * 100 + 0.5)), P.SuccessGreen, 55, nil, "Craft")
 	else
-		chip(string.format("👥 +%d%% luck and currency per friend here", math.floor(FriendLuck.PerFriend * 100 + 0.5)), P.Steel400, 55, nil, "Craft")
+		chip(string.format("👥 +%d%% per friend here", math.floor(FriendLuck.PerFriend * 100 + 0.5)), P.Steel400, 55, nil, "Craft")
 	end
 	local luck = snapshot.Modifiers.Luck
 	local luckText = luck and WorldState.FormatKind("Luck", luck)
@@ -209,7 +212,7 @@ end
 local function tickCountdowns()
 	local now = Ui.serverNow()
 	for _, c in countdowns do
-		c.label.Text = Ui.formatDuration(c.endsAt - now)
+		c.label.Text = Ui.formatDuration((if c.endsAt == 0 then PartShop.endsAt(now) else c.endsAt) - now)
 	end
 end
 
