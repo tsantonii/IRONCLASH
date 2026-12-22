@@ -31,7 +31,6 @@ local Settings = require(script.Parent.Lib.Settings)
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
 local PartShop = require(ReplicatedStorage.Config.PartShop)
 
-local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local Theme = Ui.Theme
 local P = Ui.P
 
