@@ -1,0 +1,35 @@
+{
+  "name": "IRONCLASH mesh robots only",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$ignoreUnknownInstances": true,
+      "Shared": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Combat": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "MeshRobots": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/MeshRobots" },
+          "RobotRig": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/RobotRig.luau" }
+        }
+      }
+    },
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "UnitTest": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Cases": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "Combat": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "Combat_MeshRobots_Test": { "$path": "../../../tests/Cases/Combat/Combat_MeshRobots_Test.luau" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -6,6 +6,7 @@
 -- its animations with crossfades. Every body section shows one equipped component:
 --   Skeleton = legs, hips and upper arms   Systems = torso and fists   Neuroptics = head and visor
 --   Wiring   = glowing cables and core     Shell   = chest plate and shoulder armour
+-- A campaign character with a modelled body (Shared.Combat.MeshRobots) wears that instead of parts and gear.
 -- A component with a DefinitionId shows its own model (Shared.PartModels: shape, variant, mutation, wear);
 -- one without shows the plain rig coloured by rarity (statues, tests).
 -- Parts are anchored and moved with BulkMoveTo each frame: no physics, no Motor6D replication.
@@ -31,6 +32,7 @@ local Data = require(script.Parent.RobotAnimations) :: any
 local CosmeticAnimations = require(script.Parent.CosmeticAnimations)
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
 local Characters = require(script.Parent.Characters)
+local MeshRobots = require(script.Parent.MeshRobots)
 local RobotGear = require(script.Parent.RobotGear)
 local PartAura = require(script.Parent.Parent.PartAura)
 local PartModels = require(script.Parent.Parent.PartModels)
@@ -50,6 +52,7 @@ local THIGH, SHIN = 1.1, 1.2 -- leg lengths in the rig's units, so the lowest fo
 local STEPS_PER_SECOND = { Min = 1.5, Max = 3.1 } -- it takes longer steps rather than quicker ones
 local SERVO_SPEED = 1.5 -- how fast the head and waist motors turn; they start and stop dead
 local LOOKS = { 0, 0.55, -0.55, 0.28, -0.28 } -- where a standing robot looks, one after the other
+local SOLE = { Vector3.new(0, -1.2, -0.75), Vector3.new(0, -1.2, 0.45) } -- toe and heel of a modelled boot, from the knee
 
 -- Precompute key poses as CFrames (rotation only) and root offsets as Vector3.
 local function quatCFrame(q: { number }): CFrame
@@ -189,7 +192,9 @@ function RobotRig.new(visual: any, options: any?)
 	self._glow = {}
 	self._ownGlow = {} :: { [BasePart]: Color3 }
 	local modelled: { [string]: any } = {}
-	if type(visual) == "table" and opts.Tint == nil then
+	-- A modelled body replaces the parts and gear; the joints stay (unseen) for the animations and effects.
+	local meshId: string? = if character and opts.Tint == nil and MeshRobots.Has(visual.Character) then visual.Character else nil
+	if meshId == nil and type(visual) == "table" and opts.Tint == nil then
 		for category in colors do
 			local look = visual[category]
 			if type(look) == "table" and PartModels.has(look.DefinitionId) then
@@ -202,13 +207,17 @@ function RobotRig.new(visual: any, options: any?)
 		local own = modelled[spec.Category] ~= nil
 		local size = if own then v3(spec.Size, scale) * SLIM else v3(spec.Size, scale)
 		local part = newPart(spec.Name, size, if own then P.Colors.DarkMetal else colors[spec.Category], if own then Enum.Material.Metal else Enum.Material.DiamondPlate, self.Model)
+		if meshId then
+			part.Transparency = 1
+			part.CastShadow = false
+		end
 		local joint = { Name = spec.Name, Parent = spec.Parent, Joint = v3(spec.Joint, scale), Offset = v3(spec.Offset, scale), Part = part }
 		table.insert(self._joints, joint)
 		self._byName[spec.Name] = joint
 	end
 	self._decor = {}
 	for _, spec in Data.Decor do
-		if modelled[spec.Category] then
+		if meshId or modelled[spec.Category] then
 			continue
 		end
 		local color = if spec.Glow then glow else colors[spec.Category]
@@ -237,7 +246,7 @@ function RobotRig.new(visual: any, options: any?)
 			end
 		end
 	end
-	if character then
+	if character and meshId == nil then
 		for _, name in character.Gear do
 			for _, piece in RobotGear.pieces(name) do
 				local color, material, transparency = gearPaint(character, piece.Role)
@@ -275,6 +284,9 @@ function RobotRig.new(visual: any, options: any?)
 		table.insert(self._parts, d.Part)
 	end
 	self.Model.PrimaryPart = self._byName.Torso.Part
+	if meshId then
+		self:_wear(meshId)
+	end
 	self._cframes = table.create(#self._parts)
 	self._world = {}
 
@@ -295,6 +307,55 @@ function RobotRig.new(visual: any, options: any?)
 	self.Model.Parent = opts.Parent or workspace
 	self:Step(0)
 	return self
+end
+
+-- Puts on a modelled body: at once when it is loaded, otherwise as soon as it is.
+function RobotRig:_wear(id: string)
+	local body = MeshRobots.Get(id)
+	if body == nil then
+		task.spawn(function()
+			if MeshRobots.Load(id) and not self._destroyed then
+				self:_wear(id)
+			end
+		end)
+		return
+	end
+	for name, joint in body.Joints do
+		self._byName[name].Joint = joint * self.Scale
+	end
+	for _, piece in body.Pieces do
+		local part = piece.Part:Clone()
+		part.Size = piece.Size * self.Scale
+		part.Parent = self.Model
+		table.insert(self._decor, { Parent = piece.Joint, Local = CFrame.new(piece.Centre * self.Scale), Part = part })
+		table.insert(self._parts, part)
+		if part.Material == Enum.Material.Neon then
+			table.insert(self._glow, part)
+			self._ownGlow[part] = part.Color
+		end
+	end
+	self.GlowColor = body.Glow
+	self._boots = true
+end
+
+-- Some fighting stances crouch lower than the legs bend, which would push a modelled boot through the floor.
+function RobotRig:_ground(base: CFrame, count: number)
+	local lift = 0
+	for _, shin in { "ShinL", "ShinR" } do
+		for _, point in SOLE do
+			lift = math.max(lift, -base:PointToObjectSpace(self._world[shin] * (point * self.Scale)).Y)
+		end
+	end
+	if lift <= 0 then
+		return
+	end
+	local up = base.UpVector * lift
+	for name, cf in self._world do
+		self._world[name] = cf + up
+	end
+	for i = 1, count do
+		self._cframes[i] += up
+	end
 end
 
 -- Fixes an extra piece (gloves, a belt...) to a body part; `offset` is from that part's middle, in studs.
@@ -581,6 +642,9 @@ function RobotRig:_draw()
 		i += 1
 		cframes[i] = cf * CFrame.new(j.Offset)
 	end
+	if self._boots and not (self._current and self._current.FullBody) then
+		self:_ground(base, i)
+	end
 	for _, d in self._decor do
 		i += 1
 		cframes[i] = world[d.Parent] * (if d.Orbit then d.Centre * turn * d.Orbit else d.Local or CFrame.new(d.Offset))
@@ -595,6 +659,7 @@ function RobotRig:_draw()
 end
 
 function RobotRig:Destroy()
+	self._destroyed = true
 	self.Model:Destroy()
 	self._current = nil
 end

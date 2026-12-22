@@ -184,7 +184,7 @@ Combat follows two of Core's existing settings (`Config.Settings`, on Person 3's
 ## Known limitations
 
 - Sound ids are empty, so everything is silent until Person 3 fills `CombatConfig.Presentation.Sounds` and `CombatConfig.AbilitySounds`.
-- Robots are placeholder block models in each component's rarity colours. Person 3's final part models can replace the boxes in `RobotRig`; joints and animations stay the same.
+- Practice Dummy, Neon Viper and Block Boss have modelled bodies (documentation/ROBOT_MODELS.md). Other robots are placeholder block models in each component's rarity colours. Person 3's final part models can replace the boxes in `RobotRig`; joints and animations stay the same.
 - Rewards are only declared. Nothing is granted until Person 4 connects `CombatServices.Battles:SetOnFinished`.
 - Fight length is on target: a player with parts as good as a Training bot's wins about 92% of those fights, in 10 s on average. Stronger players finish faster.
 - The HUD and challenge prompt are functional but basic. Person 3 owns the final UI style and can restyle them freely. There is no menu yet for starting fights; menus call `CombatNet`.
