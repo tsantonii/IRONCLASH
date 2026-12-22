@@ -35,6 +35,7 @@ local ClickService = require(script.Parent.ClickService)
 local AutoScavengeService = require(script.Parent.AutoScavengeService)
 local SettingsService = require(script.Parent.SettingsService)
 local StationService = require(script.Parent.StationService)
+local PartShopService = require(script.Parent.PartShopService)
 local SeasonState = require(script.Parent.SeasonState)
 local AdminService = require(script.Parent.AdminService)
 local CoreRemotes = require(script.Parent.CoreRemotes)
@@ -125,8 +126,20 @@ function CoreRoot.build(deps: BuildDeps)
 		season = s.season,
 		log = deps.log,
 	})
+	s.shop = PartShopService.new({
+		data = deps.data,
+		factory = s.factory,
+		inventory = s.inventory,
+		currency = s.currency,
+		events = s.events,
+		season = s.season,
+		now = deps.now,
+		rng = deps.rng,
+		uid = deps.uid,
+		log = deps.log,
+	})
 	s.settings = SettingsService.new({ data = deps.data })
-	s.station = StationService.new({ data = deps.data, currency = s.currency, now = deps.now })
+	s.station = StationService.new({ data = deps.data, currency = s.currency })
 	s.modifiers:RegisterSource("Station", function(player, kind)
 		return if kind == "ClickScrap" then s.station:GetBonus(player) else 0
 	end)
@@ -187,7 +200,7 @@ function CoreRoot.build(deps: BuildDeps)
 	deps.data.Loaded:Connect(function(player)
 		s.loadouts:Repair(player)
 		s.inventory:ValidateAll(player)
-		s.station:Settle(player) -- an upgrade that finished while they were away
+		s.station:Settle(player) -- an upgrade from when they still took time
 		s.auto:GrantOffline(player)
 		local grants = deps.testerGrants and deps.testerGrants[player.UserId]
 		if grants then
@@ -295,6 +308,19 @@ function CoreRoot.start()
 		while true do
 			task.wait(interval)
 			s.auto:Tick(Players:GetPlayers())
+		end
+	end)
+
+	-- The parts shop's restocks (Config.PartShop), announced to everyone.
+	task.spawn(function()
+		while true do
+			local ok, stock = pcall(s.shop.Tick, s.shop)
+			if not ok then
+				warn("[Core] parts shop: " .. tostring(stock))
+			elseif stock then
+				s.remoteGuard:FireAll("Core_ShopRestocked", stock)
+			end
+			task.wait(1)
 		end
 	end)
 

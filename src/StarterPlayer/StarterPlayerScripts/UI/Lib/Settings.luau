@@ -20,6 +20,8 @@ local values: { [string]: any } = {
 	MusicVolume = 0.5, -- 0..1
 	SoundEffects = true,
 	EffectsVolume = 0.8, -- 0..1
+	Crowd = true,
+	CrowdVolume = 0.5, -- 0..1
 }
 
 -- Here -> Core's saved setting.
@@ -29,6 +31,8 @@ local SAVED = {
 	MusicVolume = "MusicVolume",
 	SoundEffects = "SoundEffects",
 	EffectsVolume = "EffectsVolume",
+	Crowd = "Crowd",
+	CrowdVolume = "CrowdVolume",
 }
 Settings.SAVED = SAVED
 
@@ -44,10 +48,11 @@ function Settings.Get(key: string): any
 end
 
 -- The volumes the player hears: a switched-off kind is silent whatever its slider says.
-function Settings.Volumes(): { Music: number, Effects: number }
+function Settings.Volumes(): { Music: number, Effects: number, Crowd: number }
 	return {
 		Music = if values.Music then values.MusicVolume else 0,
 		Effects = if values.SoundEffects then values.EffectsVolume else 0,
+		Crowd = if values.Crowd then values.CrowdVolume else 0,
 	}
 end
 

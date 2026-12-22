@@ -180,8 +180,9 @@ Hooks for other owners:
 
 ### Welding stations, drones and live billboards
 
-- `WorldBuilder` makes ten `WeldSlots` around the spawn and the station models in `ServerStorage.IRONCLASH_WeldStations` (four looks). `Services/WeldStations` gives each player a slot, the hood and the torch; `World/WeldFx` draws the arc, sparks and sign on each client.
+- `WorldBuilder` makes ten `WeldSlots` around the spawn and the station models in `ServerStorage.IRONCLASH_WeldStations` (four basic stations; `Services/StationLooks` dresses them so all twelve levels look different). `Services/WeldStations` gives each player a slot, the hood and the torch; `World/WeldFx` draws the arc, sparks and sign on each client.
 - `World/RingFights` replays nearby fights in their rings and flies two drones per ring (`Shared/Combat/DroneCam`, springs only, stays above the ropes). `World/LiveBoard` shows the active drone's picture on both billboards; with no fight on, the champion warms up.
+- `Services/ShopStall` builds the parts shop between Trading and Showcase; `World/ShopStall` shows the stock, the dealer and the countdown. `World/CrowdSound` plays the crowd.
 - `World/ChampionStatue`: any part tagged `ChampionStatue` (attribute `Scale`) gets the shadow-boxing champion.
 - Everything calms down with "Reduce effects".
 

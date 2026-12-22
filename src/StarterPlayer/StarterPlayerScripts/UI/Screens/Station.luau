@@ -3,8 +3,7 @@
 	Station screen: your welding station's level, the next upgrade and the whole ladder
 	Owner: Person 3 (World, UI and Events)
 
-	Levels, prices and build times are Config.Weld's; the server checks and charges every upgrade.
-	A build keeps going while the player is away, so the countdown comes from the server's end time.
+	Levels and prices are Config.Weld's; the server checks and charges every upgrade, which is done at once.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,8 +20,7 @@ local Screen = { Title = "Welding Station" }
 
 local card: Frame
 local ladder: ScrollingFrame
-local barFill: Frame?
-local barText: TextLabel?
+
 local message = ""
 local shownLevel = 0
 
@@ -39,26 +37,11 @@ local function clear(parent: Instance)
 	end
 end
 
-local function left(station: any): number
-	return math.max(0, (station.UpgradeEndsAt or 0) - Ui.serverNow())
-end
-
-local function tick()
-	local station = GameData.GetStation()
-	local fill, text = barFill, barText
-	local nextLevel = Weld.Levels[station.Level + 1]
-	if fill and text and station.Building and nextLevel then
-		local seconds = left(station)
-		fill.Size = UDim2.fromScale(math.clamp(1 - seconds / nextLevel.Seconds :: number, 0.001, 1), 1)
-		text.Text = "Building " .. nextLevel.Name .. " · " .. Ui.formatDuration(seconds)
-	end
-end
 
 local render: () -> ()
 
 local function renderCard(station: any)
 	clear(card)
-	barFill, barText = nil, nil
 	local now = Weld.Levels[station.Level]
 	Ui.label({ Text = "LEVEL " .. station.Level .. " OF " .. Weld.MaxLevel, Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, LayoutOrder = 1, Parent = card })
 	Ui.label({ Text = now.Name, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Title, TextColor3 = P.NeonOrange, LayoutOrder = 2, Parent = card })
@@ -74,17 +57,8 @@ local function renderCard(station: any)
 	Ui.padding(box, 12)
 	Ui.list(box, Enum.FillDirection.Vertical, 8)
 	Ui.label({ Text = "Next: " .. nextLevel.Name, Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Heading, LayoutOrder = 1, Parent = box })
-	Ui.label({ Text = Screen.BonusText(station.Level + 1) .. "  ·  takes " .. Ui.formatDuration(nextLevel.Seconds :: number) .. " to build", TextSize = Theme.TextSize.Small, LayoutOrder = 2, Parent = box })
-	if station.Building then
-		local track = Ui.make("Frame", { BackgroundColor3 = P.Steel900, Size = UDim2.new(1, 0, 0, 36), LayoutOrder = 3, Parent = box })
-		Ui.corner(track, 8)
-		local fill = Ui.make("Frame", { BackgroundColor3 = P.NeonOrange, BorderSizePixel = 0, Size = UDim2.fromScale(0.001, 1), Parent = track })
-		Ui.corner(fill, 8)
-		local text = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, Size = UDim2.fromScale(1, 1), AutomaticSize = Enum.AutomaticSize.None, TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 3, Parent = track })
-		barFill, barText = fill, text
-		Ui.label({ Text = "It keeps building while you play or are away.", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, LayoutOrder = 4, Parent = box })
-		tick()
-	else
+	Ui.label({ Text = Screen.BonusText(station.Level + 1) .. "\nNew look: " .. nextLevel.New, TextSize = Theme.TextSize.Small, LayoutOrder = 2, Parent = box })
+	do
 		local cost = nextLevel.Cost :: number
 		local have = GameData.GetCurrencies()[Weld.Currency] or 0
 		local btn = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost) .. " ⚙", Font = Theme.Fonts.Display, TextSize = 20, Size = UDim2.new(1, 0, 0, 52), Sound = "", LayoutOrder = 3, Parent = box }, if have >= cost then "Accent" else "Ghost")
@@ -99,7 +73,7 @@ local function renderCard(station: any)
 			busy = false
 			if ok then
 				message = ""
-				SoundKit.Play("BuildStart")
+				SoundKit.Play("Upgrade")
 				render()
 			else
 				SoundKit.Play("Error")
@@ -118,7 +92,7 @@ local function renderLadder(station: any)
 		Ui.label({ Text = if done then "✓" else tostring(i), Font = Theme.Fonts.Display, TextColor3 = color, Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(30, 0), Parent = row })
 		Ui.label({ Text = def.Name, Font = Theme.Fonts.Heading, TextColor3 = if current or done then P.White else P.Steel400, Position = UDim2.fromOffset(46, 4), Size = UDim2.new(0.55, -46, 0, 0), Parent = row })
 		Ui.label({ Text = Screen.BonusText(i), TextSize = Theme.TextSize.Small - 1, TextColor3 = P.Steel400, Position = UDim2.fromOffset(46, 24), Size = UDim2.new(0.6, -46, 0, 0), Parent = row })
-		local price = Ui.label({ Text = if def.Cost then Ui.formatNumber(def.Cost) .. " ⚙\n" .. Ui.formatDuration(def.Seconds :: number) else "Start", TextSize = Theme.TextSize.Small - 1, TextColor3 = color, Position = UDim2.new(0.6, 0, 0, 5), Size = UDim2.new(0.4, -12, 0, 0), Parent = row })
+		local price = Ui.label({ Text = if def.Cost then Ui.formatNumber(def.Cost) .. " ⚙" else "Start", TextSize = Theme.TextSize.Small - 1, TextColor3 = color, Position = UDim2.new(0.6, 0, 0, 5), Size = UDim2.new(0.4, -12, 0, 0), Parent = row })
 		price.TextXAlignment = Enum.TextXAlignment.Right
 	end
 end
@@ -155,10 +129,8 @@ function Screen.Build(container: Frame)
 			task.wait(0.5)
 			if container.Visible then
 				local station = GameData.GetStation()
-				if station.Level ~= shownLevel or station.Building ~= (barFill ~= nil) then
-					render() -- a build finished
-				else
-					tick()
+				if station.Level ~= shownLevel then
+					render()
 				end
 			end
 		end

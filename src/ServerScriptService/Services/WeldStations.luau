@@ -3,13 +3,14 @@
 	Owner: Person 3 (World, UI and Events). Rules, levels and pay: Core.StationService, Config.Weld.
 
 	Puts every player's welding station into the world while they are in the server, and takes it away
-	when they leave. The map (tools/WorldBuilder) holds the places and the four looks:
+	when they leave. Every level looks different: a basic station from the map (tools/WorldBuilder) dressed by
+	StationLooks. The map holds:
 	  Workspace.IRONCLASH_World.WeldSlots      invisible parts with a WeldSlot number (1..Config.Weld.Stations);
 	                                           the frame's -Z looks at the hub's middle
 	  ServerStorage.IRONCLASH_WeldStations     WeldStation_1 .. WeldStation_4 (Config.Weld.tier) and WelderGear
 
 	A station Model is tagged "WeldStation" with attributes the client (World/WeldFx, UI) reads:
-	  OwnerId, OwnerName, Level, UpgradeEndsAt (0 = none), Welding (someone is welding right now)
+	  OwnerId, OwnerName, Level, Welding (someone is welding right now)
 
 	Welding = the owner's character stands in the station's zone (Config.Weld.StandZone). Measured here from
 	the character on the server, so a client can't claim to be welding. While welding, the character wears
@@ -25,9 +26,11 @@ local ServerStorage = game:GetService("ServerStorage")
 local Weld = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Weld"))
 local StationService = require(ServerScriptService:WaitForChild("Core"):WaitForChild("StationService"))
 
+local StationLooks = require(script.Parent:WaitForChild("StationLooks"))
+
 local WeldStations = {}
 
-type Record = { Slot: CFrame, Model: Model?, Tier: number, Welding: boolean, Gear: { Instance } }
+type Record = { Slot: CFrame, Model: Model?, Level: number, Welding: boolean, Gear: { Instance } }
 local records: { [Player]: Record } = {}
 
 -- True if a point (in the station's own space) is inside the stand zone. Pure, for tests.
@@ -142,6 +145,7 @@ local function place(player: Player, record: Record, level: number)
 	end
 	local new = template:Clone() :: Model
 	new.Name = "WeldStation"
+	StationLooks.Apply(new, level)
 	new:PivotTo(record.Slot)
 	-- The owner always has it, so the trail can lead there from anywhere; others get it when near.
 	new.ModelStreamingMode = Enum.ModelStreamingMode.PersistentPerPlayer
@@ -149,7 +153,7 @@ local function place(player: Player, record: Record, level: number)
 	new:SetAttribute("OwnerId", player.UserId)
 	new:SetAttribute("OwnerName", player.DisplayName)
 	new:SetAttribute("Level", level)
-	new:SetAttribute("UpgradeEndsAt", 0)
+
 	new:SetAttribute("Welding", record.Welding)
 	CollectionService:AddTag(new, "WeldStation")
 	local folder = workspace:FindFirstChild("WeldStations")
@@ -163,29 +167,18 @@ local function place(player: Player, record: Record, level: number)
 		record.Model:Destroy()
 	end
 	record.Model = new
-	record.Tier = tier
+
 	if record.Welding then
 		wearGear(player, record) -- the hands must reach for the new bench
 	end
 end
 
 local function sync(player: Player, record: Record)
-	StationService.Settle(player)
 	local level = StationService.GetLevel(player)
-	if record.Model == nil or Weld.tier(level) ~= record.Tier then
+	if level ~= record.Level then
+		record.Level = level
 		place(player, record, level)
 	end
-	local m = record.Model
-	if m then
-		m:SetAttribute("Level", level)
-		m:SetAttribute("UpgradeEndsAt", WeldStations._endsAt(player))
-	end
-end
-
-function WeldStations._endsAt(player: Player): number
-	local PlayerDataService = require(ServerScriptService.Core.PlayerDataService) :: any
-	local saved = PlayerDataService.GetArea(player, "Station")
-	return saved and saved.UpgradeEndsAt or 0
 end
 
 local function standing(player: Player, record: Record): boolean
@@ -208,7 +201,7 @@ local function add(player: Player)
 		warn("[WeldStations] no free station for " .. player.Name)
 		return
 	end
-	local record: Record = { Slot = frame, Model = nil, Tier = 0, Welding = false, Gear = {} }
+	local record: Record = { Slot = frame, Model = nil, Level = 0, Welding = false, Gear = {} }
 	records[player] = record
 	sync(player, record)
 end
@@ -242,11 +235,16 @@ function WeldStations.Start()
 			task.spawn(add, player)
 		end
 	end
-	-- Who is standing at their station. Quick, so the WELD button reacts at once.
+	-- Who is standing at their station, and whose level changed. Quick, so the WELD button and an upgrade
+	-- show at once.
 	task.spawn(function()
 		while true do
 			task.wait(0.15)
 			for player, record in records do
+				local ok, err = pcall(sync, player, record)
+				if not ok then
+					warn("[WeldStations] " .. player.Name .. ": " .. tostring(err))
+				end
 				local on = standing(player, record)
 				if on ~= record.Welding then
 					record.Welding = on
@@ -263,18 +261,7 @@ function WeldStations.Start()
 			end
 		end
 	end)
-	-- Levels, looks and finished upgrades.
-	task.spawn(function()
-		while true do
-			task.wait(1)
-			for player, record in records do
-				local ok, err = pcall(sync, player, record)
-				if not ok then
-					warn("[WeldStations] " .. player.Name .. ": " .. tostring(err))
-				end
-			end
-		end
-	end)
+
 end
 
 return WeldStations

@@ -43,6 +43,8 @@
 	  CoreClient.RepairComponent(uid)                 -> { ok, Component?, err? }  raises Condition for Scrap
 	  CoreClient.OpenMachines(poolId, count)          -> { ok, Results?, err? }    Results may be shorter than count
 	  CoreClient.UpgradeStation(level)                -> { ok, err? }  welding station; progress is in profile.Station
+	  CoreClient.GetShop()                            -> { ok, Stock?, Bought?, err? }  parts shop; new stock: CoreClient.ShopRestocked(stock)
+	  CoreClient.BuyShopPart(window, index)           -> { ok, Component?, err? }
 	  CoreClient.SalvageComponents({ uid, ... })      -> { ok, Scrap?, Count?, err? }
 	  CoreClient.SellComponents({ uid, ... })         -> { ok, Credits?, Count?, err? }
 	      Up to Config.PartEconomy.Value.MaxBatch parts per call; locked or equipped parts
@@ -71,6 +73,7 @@ CoreClient.ClickConfirmed = Signal.new()
 CoreClient.DataChanged = Signal.new()
 CoreClient.InventoryChanged = Signal.new()
 CoreClient.ModifiersChanged = Signal.new()
+CoreClient.ShopRestocked = Signal.new()
 
 local profile: any = nil
 local started = false
@@ -116,6 +119,12 @@ function CoreClient.OpenMachines(poolId: string, count: number)
 end
 function CoreClient.UpgradeStation(level: number)
 	return invoke("Core_UpgradeStation", level)
+end
+function CoreClient.GetShop()
+	return invoke("Core_GetShop")
+end
+function CoreClient.BuyShopPart(window: number, index: number)
+	return invoke("Core_BuyShopPart", window, index)
 end
 function CoreClient.RepairComponent(uid: string)
 	return invoke("Core_RepairComponent", uid)
@@ -214,6 +223,9 @@ function CoreClient.Start()
 			profile.EventModifiers = active
 		end
 		CoreClient.ModifiersChanged:Fire(active)
+	end)
+	;(Net.client("Core_ShopRestocked") :: any).OnClientEvent:Connect(function(stock)
+		CoreClient.ShopRestocked:Fire(stock)
 	end)
 
 	task.spawn(function()

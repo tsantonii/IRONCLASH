@@ -13,7 +13,7 @@ Status at the time of writing (2026-12-18): **not ready to publish.** Open items
 - [ ] Seasonal content has end dates (Christmas decorations remove themselves; Person 3).
 - [ ] CHANGELOG and SHARED_CONTRACTS describe what is shipping.
 
-- [ ] Sounds: upload the five files in `assets/audio` as the owner of the game and paste their ids in `src/ReplicatedStorage/Config/Sounds.luau`. Without them the music is silent and effects are stand-ins.
+- [ ] Sounds: upload the five files in `assets/audio` as the owner of the game and paste their ids in `src/ReplicatedStorage/Config/Sounds.luau`. Until then the music and crowd use free Creator Store tracks (ids in the same file; check they play in the published game) and effects are stand-ins.
 
 ## 2. Tests pass on `main`
 

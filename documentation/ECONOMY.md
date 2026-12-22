@@ -15,7 +15,7 @@ Measured in one scripted Studio session (an automated clicker, so treat it as a 
 | | Comes from | Goes to |
 |---|---|---|
 | **Scrap** | clicks, Auto-Scavenger, PvE, salvage, milestones, daily rewards, season shop | Scrap Heap (250), Scrap upgrades, welding station levels, part repairs |
-| **Credits** | PvE, PvP, tournaments, selling parts, discoveries, milestones, weekly prizes | Foundry (50), Credit upgrades, part upgrades, cup fees |
+| **Credits** | PvE, PvP, tournaments, selling parts, discoveries, milestones, weekly prizes | Foundry (50), Credit upgrades, part upgrades, cup fees, parts shop |
 | **Cores** | first boss clears (26 in total), milestones, weekly prizes, cups, season shop, Robux packs | Core Vault (10), Collection Bonus |
 | **Event Tokens** | battles (150 a day), season quests, Season Cup | season shop, Event Crate (switched off) |
 
@@ -55,6 +55,10 @@ Price of level *L* + 1 = floor(Base × Growth^L). Levels can't be skipped or for
 A new machine (Cyber Forge, Nuclear Reactor, Omega Machine) = an entry in `LootPools` and one in `MachineProgression`. Without the second it stays locked. The production line opens one chosen machine by itself at its normal price; it never uses a paid random machine.
 
 Core rolls everything. Person 4 only adds luck through one modifier source: milestones (+0.2 in all) and the 2x Luck pass. The upgrade, boosts, weather, events and collection luck are Core's. The overview shows each part. Core caps luck at 10. Luck for one machine only is now possible (contracts 15.5 and section 8): a boost or event modifier with a `Pool`, or a source that returns a bonus only for one pool. Nothing in the store uses it yet.
+
+**Parts shop** (`Config.PartShop`): six parts for Credits, new ones every 5 minutes. About one restock in six has a Mythic or better, one in twenty a Divine or better, one in a hundred a Celestial or better. Base prices: Uncommon 100, Rare 190, Epic 500, Legendary 1,800, Exotic 4,500, Mythic 10,000, Divine 40,000, Celestial 130,000, Ascendant 350,000; condition, mutation, look and special parts change them. A test checks that no part sells for more than it costs, first-find reward included.
+
+**Welding station**: twelve levels, instant, 400 Scrap to 9,000,000 Scrap, +25% to +800% Scrap per weld.
 
 ## 5. Tournaments
 

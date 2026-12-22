@@ -115,6 +115,10 @@ local function setParticles(p: any)
 	emitter.Texture = p.Texture or DEFAULT_TEXTURE
 	emitter.Color = ColorSequence.new(p.Color)
 	emitter.Rate = if reduce then p.Rate * 0.3 else p.Rate
+	-- Falling streaks (Rain, Meteors) turn along their path; everything else faces the camera.
+	local streak = p.Kind == "Rain" or p.Kind == "Meteors"
+	emitter.Orientation = if streak then Enum.ParticleOrientation.VelocityParallel else Enum.ParticleOrientation.FacingCamera
+	emitter.Squash = NumberSequence.new(if streak then -3 else 0)
 	if p.Kind == "Snow" then
 		emitter.Lifetime = NumberRange.new(5, 7)
 		emitter.Speed = NumberRange.new(2, 4)
@@ -131,7 +135,31 @@ local function setParticles(p: any)
 		emitter.SpreadAngle = Vector2.new(15, 15)
 		emitter.EmissionDirection = Enum.NormalId.Bottom
 		emitter.LightEmission = 1
-	else -- Motes / Dust: slow floating glow
+	elseif p.Kind == "Rain" then
+		emitter.Lifetime = NumberRange.new(0.7, 0.9)
+		emitter.Speed = NumberRange.new(48, 60)
+		emitter.Acceleration = Vector3.new(3, -20, 0)
+		emitter.Size = NumberSequence.new(0.45)
+		emitter.SpreadAngle = Vector2.new(2, 2)
+		emitter.EmissionDirection = Enum.NormalId.Bottom
+		emitter.LightEmission = 0.7
+	elseif p.Kind == "Meteors" then
+		emitter.Lifetime = NumberRange.new(0.9, 1.3)
+		emitter.Speed = NumberRange.new(34, 52)
+		emitter.Acceleration = Vector3.new(26, -18, 8)
+		emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(1, 0.2) })
+		emitter.SpreadAngle = Vector2.new(8, 8)
+		emitter.EmissionDirection = Enum.NormalId.Bottom
+		emitter.LightEmission = 1
+	elseif p.Kind == "Dust" then -- low and fast, blown sideways
+		emitter.Lifetime = NumberRange.new(2, 3.5)
+		emitter.Speed = NumberRange.new(6, 12)
+		emitter.Acceleration = Vector3.new(12, -4, 3)
+		emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 0.4) })
+		emitter.SpreadAngle = Vector2.new(60, 60)
+		emitter.EmissionDirection = Enum.NormalId.Bottom
+		emitter.LightEmission = 0.1
+	else -- Motes: slow floating glow
 		emitter.Lifetime = NumberRange.new(6, 9)
 		emitter.Speed = NumberRange.new(0.5, 1.5)
 		emitter.Acceleration = Vector3.new(0, -0.5, 0)

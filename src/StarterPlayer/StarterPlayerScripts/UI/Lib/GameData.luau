@@ -35,7 +35,7 @@ local Weld = require(ReplicatedStorage.Config.Weld)
 local GameData = {}
 
 local changed = Instance.new("BindableEvent")
--- what: "Currencies" | "Inventory" | "Robots" | "Collection" | "Station" | "Settings" | "Ready"
+-- what: "Currencies" | "Inventory" | "Robots" | "Collection" | "Station" | "Shop" | "Settings" | "Ready"
 GameData.Changed = changed.Event
 -- Fired with Core's ClickResult { Scrap, Crit, Combo, Auto, ... } once the server has paid a click.
 GameData.ClickConfirmed = CoreClient.ClickConfirmed
@@ -90,7 +90,9 @@ local ERRORS = {
 	locked = "That part is locked",
 	equipped = "Take it off your robot first",
 	max_level = "Already at max level",
-	upgrading = "Already building an upgrade",
+	restocked = "The shop just restocked, take another look",
+	bought = "You already bought that one",
+	bad_offer = "That isn't for sale any more",
 	stale = "That just changed, try again",
 	max_condition = "Repairs can't improve it any further",
 	not_welding = "Stand at your welding station",
@@ -226,13 +228,21 @@ function GameData.GetCurrencies(): { [string]: number }
 	return profile and profile.Currencies or { Scrap = 0, Credits = 0, Cores = 0 }
 end
 
--- The player's welding station: its level now, and whether (and until when) an upgrade is building.
-function GameData.GetStation(): { Level: number, Building: boolean, UpgradeEndsAt: number }
+-- The player's welding station.
+function GameData.GetStation(): { Level: number }
 	local profile = CoreClient.GetProfile()
-	local saved = profile and profile.Station
-	local now = workspace:GetServerTimeNow()
-	local ends = type(saved) == "table" and tonumber(saved.UpgradeEndsAt) or 0
-	return { Level = Weld.level(saved, now), Building = ends > now, UpgradeEndsAt = ends }
+	return { Level = Weld.level(profile and profile.Station) }
+end
+
+-- The parts shop's stock (Core_GetShop), or nil until the server has sent it.
+local shop: any = nil
+local shopBought: { [string]: boolean } = {}
+function GameData.GetShop(): any
+	return shop
+end
+
+function GameData.IsShopBought(index: number): boolean
+	return shopBought[tostring(index)] == true
 end
 
 -- How many capsules the player could open right now: money, free space and the most one request may ask for.
@@ -360,9 +370,19 @@ function GameData.RequestRepair(uid: string): (boolean, string?)
 	return reply.ok == true, reply.err
 end
 
--- Starts building the station's next level. `level` is the one the player is looking at.
+-- Buys the station's next level. `level` is the one the player is looking at.
 function GameData.RequestUpgradeStation(level: number): (boolean, string?)
 	local reply = CoreClient.UpgradeStation(level)
+	return reply.ok == true, reply.err
+end
+
+-- Buys one of the shop's parts. `window` is the stock the player is looking at.
+function GameData.RequestBuyShopPart(window: number, index: number): (boolean, string?)
+	local reply = CoreClient.BuyShopPart(window, index)
+	if (reply.ok or reply.err == "bought") and shop and shop.Window == window then
+		shopBought[tostring(index)] = true
+		changed:Fire("Shop")
+	end
 	return reply.ok == true, reply.err
 end
 
@@ -422,6 +442,22 @@ function GameData.Start()
 	end)
 	CoreClient.ClickConfirmed:Connect(function()
 		changed:Fire("Currencies")
+	end)
+	CoreClient.ShopRestocked:Connect(function(stock)
+		shop, shopBought = stock, {}
+		changed:Fire("Shop")
+		changed:Fire("ShopRestocked")
+	end)
+	task.spawn(function()
+		while shop == nil do
+			local reply = CoreClient.GetShop()
+			if reply.ok and shop == nil then
+				shop, shopBought = reply.Stock, reply.Bought or {}
+				changed:Fire("Shop")
+			elseif not reply.ok then
+				task.wait(3)
+			end
+		end
 	end)
 	CoreClient.InventoryChanged:Connect(function()
 		changed:Fire("Inventory")

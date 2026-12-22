@@ -97,6 +97,12 @@ local MUTATIONS: { [string]: any } = {
 	Corrupted = { all = rgb(44, 16, 54), mix = 0.5, g = rgb(214, 40, 255), extra = "shard" },
 	Prismatic = { prism = true, shine = 0.25 },
 	Glitched = { g = rgb(0, 255, 220), extra = "ghost" },
+	Molten = { all = rgb(58, 26, 18), mix = 0.45, g = rgb(255, 98, 20), extra = "lava" },
+	Cryogenic = { all = rgb(186, 226, 244), mix = 0.4, g = rgb(120, 214, 255), shine = 0.12, extra = "frost" },
+	Voltaic = { g = rgb(255, 232, 60), extra = "coil" },
+	Irradiated = { all = rgb(72, 92, 44), mix = 0.4, g = rgb(150, 255, 40), extra = "barrel" },
+	Voidtouched = { all = rgb(20, 10, 42), mix = 0.6, g = rgb(140, 70, 255), extra = "orb" },
+	Radiant = { all = rgb(255, 238, 190), mix = 0.45, g = rgb(255, 226, 120), shine = 0.3, extra = "ray" },
 }
 
 local RUST = { rgb(112, 62, 38), rgb(138, 78, 44), rgb(84, 58, 46) }
@@ -224,6 +230,12 @@ local EXTRAS: { [string]: { any } } = {
 	vent = { { "v", Vector3.new(0.16, 0.24, 0.16), "t", M.Metal, Vector3.zero }, { "v", Vector3.new(0.1, 0.27, 0.1), "g", M.Neon, Vector3.zero } },
 	bolt = { { "v", Vector3.new(0.18, 0.1, 0.18), rgb(214, 222, 230), M.Metal, Vector3.zero } },
 	shard = { { "w", Vector3.new(0.12, 0.4, 0.14), "g", M.Neon, Vector3.zero, 0.1 } },
+	lava = { { "b", Vector3.new(0.3, 0.07, 0.12), "g", M.Neon, Vector3.zero, 0, 28 }, { "b", Vector3.new(0.2, 0.06, 0.12), rgb(255, 210, 80), M.Neon, Vector3.new(0.12, -0.12, 0), 0, -34 }, { "o", Vector3.new(0.13, 0.13, 0.13), rgb(255, 170, 50), M.Neon, Vector3.new(-0.12, 0.1, 0) } },
+	frost = { { "w", Vector3.new(0.13, 0.5, 0.13), rgb(222, 246, 255), M.Ice, Vector3.zero, 0.15 }, { "w", Vector3.new(0.1, 0.3, 0.1), "g", M.Neon, Vector3.new(0.12, -0.04, 0), 0.35, -22 }, { "w", Vector3.new(0.1, 0.26, 0.1), rgb(236, 250, 255), M.Ice, Vector3.new(-0.12, -0.05, 0), 0.1, 24 } },
+	coil = { { "v", Vector3.new(0.12, 0.44, 0.12), "t", M.Metal, Vector3.zero }, { "v", Vector3.new(0.22, 0.05, 0.22), "g", M.Neon, Vector3.new(0, -0.08, 0) }, { "v", Vector3.new(0.2, 0.05, 0.2), "g", M.Neon, Vector3.new(0, 0.05, 0) }, { "o", Vector3.new(0.17, 0.17, 0.17), "g", M.Neon, Vector3.new(0, 0.22, 0) } },
+	barrel = { { "v", Vector3.new(0.24, 0.34, 0.24), rgb(196, 170, 30), M.Metal, Vector3.zero }, { "v", Vector3.new(0.26, 0.09, 0.26), "g", M.Neon, Vector3.new(0, 0.02, 0) } },
+	orb = { { "o", Vector3.new(0.26, 0.26, 0.26), rgb(8, 2, 20), M.SmoothPlastic, Vector3.new(0, 0.06, 0) }, { "o", Vector3.new(0.36, 0.36, 0.36), "g", M.ForceField, Vector3.new(0, 0.06, 0), 0.1 }, { "o", Vector3.new(0.09, 0.09, 0.09), "g", M.Neon, Vector3.new(0.22, 0.2, 0) } },
+	ray = { { "w", Vector3.new(0.09, 0.52, 0.12), "g", M.Neon, Vector3.zero }, { "w", Vector3.new(0.08, 0.34, 0.1), "g", M.Neon, Vector3.new(0.14, -0.04, 0), 0, -30 }, { "w", Vector3.new(0.08, 0.34, 0.1), "g", M.Neon, Vector3.new(-0.14, -0.04, 0), 0, 30 } },
 	ghost = { { "b", Vector3.new(0.4, 0.05, 0.12), "g", M.Neon, Vector3.new(0.06, 0, 0), 0.3 }, { "b", Vector3.new(0.26, 0.05, 0.12), rgb(255, 40, 170), M.Neon, Vector3.new(-0.08, 0.1, 0), 0.3 } },
 }
 

@@ -7,6 +7,8 @@
 	(UI/RobotInspect). What each robot wears comes from the server in the player attribute "Showcase"
 	(Services/RobotShowcase); how it walks is worked out on each client, so it costs no network traffic.
 
+	They are heavy machines: they plant their feet, stomp, turn slowly and look about with servo stops
+	(RobotRig's Heavy walk).
 	Walking: a robot keeps its place next to a standing player and goes to the back right of a moving one, out of
 	the camera's way. It can never be left behind: the further away it is the faster it runs, it is held
 	within MAX_LAG of its place, and after a teleport it appears next to its player again.
@@ -23,16 +25,20 @@ local RobotRig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 local UI = script.Parent.Parent:WaitForChild("UI")
 local RobotInspect = require(UI:WaitForChild("RobotInspect"))
 local Theme = require(UI:WaitForChild("Lib"):WaitForChild("Ui")).Theme
+local Settings = require(UI.Lib:WaitForChild("Settings")) :: any
+local SoundKit = require(ReplicatedStorage.Shared:WaitForChild("SoundKit"))
 
 local Companions = {}
 
-local SCALE = 0.85
-local SIDE, BEHIND = 4.2, 3.6 -- where it walks next to a moving player
-local NEAR, FAR = 3.6, 8 -- a standing player's robot only moves if it is closer or further than this
-local FOLLOW = 7 -- how firmly it holds its place; at a sprint it trails by about speed / FOLLOW studs
-local MAX_LAG = 6
+-- About 7 studs tall: a good head above its player, but it still fits next to them.
+local SCALE = 1.15
+local SIDE, BEHIND = 5.6, 4.6 -- where it walks next to a moving player
+local NEAR, FAR = 5, 9.5 -- a standing player's robot only moves if it is closer or further than this
+local FOLLOW = 5.5 -- how firmly it holds its place; at a sprint it trails by about speed / FOLLOW studs
+local MAX_LAG = 7
 local TELEPORT = 45 -- further than this from its place: appear there instead of running
-local TURN = 9
+local TURN = 6 -- heavy: it comes round slowly
+local STEP_DISTANCE = 75 -- how far its footsteps are heard and seen
 local STRIDE_SPEED = 8 -- studs a second that count as one normal walk
 local SHOW_DISTANCE, HIDE_DISTANCE = 130, 145
 local MAX_SHOWN = 12
@@ -45,6 +51,7 @@ type Companion = {
 	Rig: any?,
 	Fine: boolean,
 	Hitbox: BasePart?,
+	Dust: ParticleEmitter?,
 	Position: Vector3,
 	Offset: Vector3,
 	Facing: Vector3,
@@ -68,8 +75,24 @@ local function drop(c: Companion)
 	if c.Hitbox then
 		c.Hitbox:Destroy()
 		c.Hitbox = nil
+		c.Dust = nil
 	end
 	c.Placed = false
+end
+
+-- A foot lands: a clank with some weight behind it, and dust.
+local function footstep(player: Player, c: Companion, at: Vector3, strength: number)
+	local camera = workspace.CurrentCamera
+	if not camera or (camera.CFrame.Position - at).Magnitude > STEP_DISTANCE then
+		return
+	end
+	local own = player == Players.LocalPlayer
+	SoundKit.Play("HeavyStep", { Position = at, Volume = strength * (if own then 0.8 else 0.5) })
+	local dust = c.Dust
+	if dust and c.Fine and not Settings.Get("ReduceEffects") then
+		(dust.Parent :: Attachment).WorldPosition = at + Vector3.new(0, 0.15, 0)
+		dust:Emit(math.floor(4 + 5 * strength))
+	end
 end
 
 local function build(player: Player, c: Companion, fine: boolean)
@@ -77,7 +100,10 @@ local function build(player: Player, c: Companion, fine: boolean)
 	drop(c)
 	c.Placed = placed -- a change of detail or parts happens where it stands
 	c.Fine = fine
-	c.Rig = RobotRig.new((c.Show :: any).Parts, { Scale = SCALE, Name = player.Name .. "Robot", Parent = folder, Detail = if fine then 0.8 else 0.35 })
+	c.Rig = RobotRig.new((c.Show :: any).Parts, { Scale = SCALE, Name = player.Name .. "Robot", Parent = folder, Detail = if fine then 0.8 else 0.35, Heavy = true })
+	;(c.Rig :: any).OnStep = function(at: Vector3, strength: number)
+		footstep(player, c, at, strength)
+	end
 
 	-- What is clicked, and what carries the name.
 	local box = Instance.new("Part")
@@ -110,6 +136,22 @@ local function build(player: Player, c: Companion, fine: boolean)
 	text.TextStrokeTransparency = 0.5
 	text.Text = (c.Show :: any).Name or player.DisplayName .. "'s robot"
 	text.Parent = sign
+	local ground = Instance.new("Attachment")
+	ground.Parent = box
+	local dust = Instance.new("ParticleEmitter")
+	dust.Enabled = false
+	dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	dust.Color = ColorSequence.new(Color3.fromRGB(176, 168, 156))
+	dust.LightInfluence = 1
+	dust.Lifetime = NumberRange.new(0.35, 0.7)
+	dust.Speed = NumberRange.new(3, 6)
+	dust.Drag = 5
+	dust.SpreadAngle = Vector2.new(82, 82)
+	dust.Rotation = NumberRange.new(0, 360)
+	dust.Size = NumberSequence.new(0.5, 1.7)
+	dust.Transparency = NumberSequence.new(0.65, 1)
+	dust.Parent = ground
+	c.Dust = dust
 	c.Hitbox = box
 end
 
@@ -169,7 +211,7 @@ local function step(c: Companion, root: BasePart, humanoid: Humanoid, dt: number
 	end
 	local ground = groundAt(c.Position, feet)
 	c.Ground += (ground - c.Ground) * (1 - math.exp(-14 * dt))
-	c.Lean += (math.clamp(pace / 30, 0, 1) * 0.2 - c.Lean) * (1 - math.exp(-6 * dt))
+	c.Lean += (math.clamp(pace / 30, 0, 1) * 0.12 - c.Lean) * (1 - math.exp(-6 * dt))
 
 	local at = Vector3.new(c.Position.X, c.Ground, c.Position.Z)
 	local rig = c.Rig
