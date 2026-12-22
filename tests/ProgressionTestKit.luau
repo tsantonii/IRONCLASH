@@ -68,6 +68,54 @@ local function fakeCombat(kit)
 	return combat
 end
 
+-- The market's shared store, in memory. kit.marketFail.get / .update = true makes those calls error;
+-- .afterWrite = true makes update store the change and then error (the answer is lost on the way back).
+local function fakeMarketStore(self)
+	self.marketRecords, self.marketIndex, self.marketFail = {}, {}, {}
+	local function copy(v)
+		return if type(v) == "table" then TestKit.deepCopy(v) else v
+	end
+	return {
+		get = function(id)
+			assert(not self.marketFail.get, "store down")
+			return copy(self.marketRecords[id])
+		end,
+		update = function(id, fn)
+			assert(not self.marketFail.update, "store down")
+			local new = fn(copy(self.marketRecords[id]))
+			if new ~= nil then
+				self.marketRecords[id] = copy(new)
+			end
+			if self.marketFail.afterWrite then
+				self.marketFail.afterWrite = false -- once: the next request gets its answer
+				error("answer lost")
+			end
+			return copy(self.marketRecords[id])
+		end,
+		indexSet = function(id, entry, price)
+			self.marketIndex[id] = { value = copy(entry), price = price }
+		end,
+		indexRemove = function(id)
+			self.marketIndex[id] = nil
+		end,
+		indexRange = function(count)
+			assert(not self.marketFail.index, "index down")
+			local list = {}
+			for _, item in self.marketIndex do
+				table.insert(list, item)
+			end
+			table.sort(list, function(a, b)
+				return a.price < b.price
+			end)
+			local values = {}
+			for i = 1, math.min(count, #list) do
+				values[i] = copy(list[i].value)
+			end
+			return values
+		end,
+	}
+end
+
 function Kit.new(opts)
 	opts = opts or {}
 	local base = TestKit.new({ seed = opts.seed or 1, getPolicy = opts.getPolicy })
@@ -86,7 +134,7 @@ function Kit.new(opts)
 		methods(base.s.currency, { get = "Get", add = "Add", spend = "Spend", canAfford = "CanAfford", purchase = "Purchase" }),
 		methods(base.s.inventory, {
 			components = "GetComponents", component = "GetComponent", count = "Count", capacity = "Capacity",
-			grantPart = "GrantSpecific", transfer = "TransferComponent",
+			grantPart = "GrantSpecific", transfer = "TransferComponent", takeOut = "TakeOut", putBack = "PutBack",
 		}),
 		methods(base.s.loadouts, { isEquipped = "IsEquipped" }),
 		methods(base.s.boosts, { boosts = "GetActive", addBoost = "AddTimed" }),
@@ -193,6 +241,7 @@ function Kit.new(opts)
 			self.ids += 1
 			return "id" .. self.ids
 		end,
+		marketStore = if opts.noMarket then nil else fakeMarketStore(self),
 	})
 
 	base.s.machines:SetUnlockCheck(function(player, poolId)

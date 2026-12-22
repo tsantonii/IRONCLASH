@@ -38,6 +38,12 @@ ScreenManager.Register("Station", require(UI.Screens.Station))
 ScreenManager.Register("Collection", require(UI.Screens.Collection))
 ScreenManager.Register("Events", require(UI.Screens.Events))
 ScreenManager.Register("Settings", require(UI.Screens.SettingsScreen))
+-- Person 4: the Robux shop, the player market and trading.
+local Market = require(UI.Screens.Market)
+local Trade = require(UI.Screens.Trade)
+ScreenManager.Register("Shop", require(UI.Screens.Shop))
+ScreenManager.Register("Market", Market)
+ScreenManager.Register("Trade", Trade)
 
 Announcer.Init()
 Reveal.Init()
@@ -53,6 +59,13 @@ for name, mod in {
 	RingFights = require(WorldFolder:WaitForChild("RingFights")),
 	Music = require(WorldFolder:WaitForChild("Music")),
 	Companions = require(WorldFolder:WaitForChild("Companions")),
+	Market = Market,
+	Trade = { Init = function()
+		Trade.Init(ScreenManager)
+	end },
+	Offers = { Init = function()
+		require(UI.Offers).Init(ScreenManager)
+	end },
 } :: { [string]: { Init: () -> () } } do
 	local ok, err = pcall(mod.Init)
 	if not ok then
