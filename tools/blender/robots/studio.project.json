@@ -1,0 +1,71 @@
+{
+  "name": "IRONCLASH mesh robots only",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$ignoreUnknownInstances": true,
+      "Remotes": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "CombatDefinitions": { "$path": "../../../src/ReplicatedStorage/Remotes/CombatDefinitions.luau" }
+      },
+      "Shared": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Combat": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "CombatNet": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/CombatNet.luau" },
+          "VersusIntro": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/VersusIntro.luau" },
+          "MeshRobots": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/MeshRobots" },
+          "RobotRig": { "$path": "../../../src/ReplicatedStorage/Shared/Combat/RobotRig.luau" }
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$ignoreUnknownInstances": true,
+      "Combat": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "BodyLibrary": { "$path": "../../../src/ServerScriptService/Combat/BodyLibrary.luau" },
+        "CombatRemotes": { "$path": "../../../src/ServerScriptService/Combat/CombatRemotes.luau" },
+        "RobotBodies": { "$path": "../../../src/ServerScriptService/Combat/RobotBodies" }
+      }
+    },
+    "StarterPlayer": {
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$ignoreUnknownInstances": true,
+        "IRONCLASH": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "UI": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "Components": {
+              "$className": "Folder",
+              "$ignoreUnknownInstances": true,
+              "PartIcon": { "$path": "../../../src/StarterPlayer/StarterPlayerScripts/UI/Components/PartIcon.luau" }
+            }
+          }
+        }
+      }
+    },
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "UnitTest": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Cases": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "Combat": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "Combat_MeshRobots_Test": { "$path": "../../../tests/Cases/Combat/Combat_MeshRobots_Test.luau" }
+          }
+        }
+      }
+    }
+  }
+}

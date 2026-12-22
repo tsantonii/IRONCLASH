@@ -19,3 +19,6 @@ desktop.ini
 # Blender backup copies (the .blend itself is kept)
 *.blend1
 *.blend2
+
+# Robot models for other apps: made on request by tools/blender/robots/build.py --export (the .blend is kept)
+assets/robots/mesh/*.glb

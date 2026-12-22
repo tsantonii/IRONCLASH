@@ -455,6 +455,12 @@ No schema change: the new saved tables in `Progression` are optional.
 - **Versus screen** (Person 2): `Shared.Combat.VersusIntro` replaces `SpiralWipe`. `CombatConfig.Battle.IntroSeconds` is 3.6.
 - **BestParts** (Person 1): `Shared.BestParts`, client side; it equips through `Core_EquipComponent`. No new remotes or save fields.
 
+### 11i. Modelled campaign robots **(Implemented by Person 2, v1.12)**
+
+- `Combat_GetBody(characterId) -> { ok, Value = body, err? }`: a campaign robot's modelled body, about 80 KB, fetched by `Shared.Combat.MeshRobots` when that robot is first shown. Looks only. Others don't call it: `RobotRig.new({ Character = id }, ...)` does everything.
+- `RobotRig.ViewScale` (1 or more): how many times further back a picture's camera must stand to fit this robot. It can change once, when the body arrives. `PartIcon.robot` (Person 3, please review) and `VersusIntro` use it.
+- No change to fights, stats, saves or character ids. See documentation/ROBOT_MODELS.md.
+
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
@@ -741,3 +747,4 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.9 | 2026-12-21 | Section 11f: abilities belong to parts (`Combat_SetAbilities` removed), passives, 60 campaign levels, market filters and listing equipped parts, flying screens. No save change. |
 | 1.10 | 2026-12-21 | Section 11g: ranked removed, eight challenge modes and best of five, timing circles (`Combat_HitCircle`, `Combat_BattleUpdate`, `Combat_FeedUpdate`), smaller collection rewards, Showcase replaced by the parts shop. No schema change. |
 | 1.11 | 2026-12-22 | Section 11h: next fight on the result card, versus screen instead of the spiral, `RobotMath` and `BestParts` shared modules. No new remotes, no schema change. |
+| 1.12 | 2026-12-22 | Section 11i: modelled bodies for all 60 campaign robots, one new remote (`Combat_GetBody`), `RobotRig.ViewScale`. No schema change. |
