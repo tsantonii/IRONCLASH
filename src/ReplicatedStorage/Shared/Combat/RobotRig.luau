@@ -870,8 +870,8 @@ local function sample(anim: any, t: number, pose: any)
 		end
 		local a, b = anim.Up[i], anim.Up[i + 1] or anim.Up[i]
 		local s = if times[i + 1] then math.clamp((t - times[i]) / (times[i + 1] - times[i]), 0, 1) else 0
-		local up = math.max(0, a + (b - a) * s * s * (3 - 2 * s))
-		local much = math.clamp(1 - up / 0.5, 0, 1)
+		local up = math.max(if anim.Loop then -0.15 else 0, a + (b - a) * s * s * (3 - 2 * s)) -- (a kneeling robot settles a little: its knee is rounder than the box)
+		local much = math.clamp(1 - math.max(up, 0) / 0.5, 0, 1)
 		if much > 0 then
 			pose.Root += Vector3.new(0, (up + lift(pose.Rot) - pose.Root.Y) * much, 0)
 		end
