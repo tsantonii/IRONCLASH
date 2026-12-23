@@ -139,12 +139,22 @@ function SoundKit.Play(name: string, options: Options?)
 	local library = Sounds.Library[name]
 	if library then
 		for i, layer in library do
-			local s = Instance.new("Sound")
-			s.Name = name
-			s.SoundId = layer[1]
-			s.PlaybackSpeed = layer[2] * pitch
-			s.Volume = layer[3] * volume
-			start(s, holder, opts, 2.4, i == #library)
+			local function play()
+				if holder.Parent == nil then
+					return
+				end
+				local s = Instance.new("Sound")
+				s.Name = name
+				s.SoundId = layer[1]
+				s.PlaybackSpeed = layer[2] * pitch
+				s.Volume = layer[3] * volume
+				start(s, holder, opts, 2.4, i == #library)
+			end
+			if layer[4] then
+				task.delay(layer[4], play)
+			else
+				play()
+			end
 		end
 		return
 	end

@@ -16,6 +16,7 @@
 	  Build(Data) -> { [id] = RobotRig animation }      Data = RobotAnimations
 	  Compile(Data, moves) -> the same for any list of moves; Mirror, With, Stand: what they are written with
 	  (Shared.Combat.CharacterAnimations)
+	  Ground(Data) -> fn(rotations) -> how much to raise a pose so that it touches the ground
 ]]
 
 local CosmeticAnimations = {}
@@ -443,28 +444,133 @@ end
 ---------------------------------------------------------------- Ready for the rig
 
 local function frame(a: any): CFrame
-	return if typeof(a) == "CFrame" then a else CFrame.Angles(math.rad(a[1]), math.rad(a[2]), math.rad(a[3]))
+	if typeof(a) == "CFrame" then
+		return a
+	end
+	local turned = CFrame.Angles(math.rad(a[1]), math.rad(a[2]), math.rad(a[3]))
+	return if a[4] then CFrame.Angles(0, math.rad(a[4]), 0) * turned else turned -- a fourth number: about the vertical first
 end
 
 CosmeticAnimations.Mirror, CosmeticAnimations.With, CosmeticAnimations.Stand = mirror, with, STAND
 
-function CosmeticAnimations.Build(data: any): { [string]: any }
-	return CosmeticAnimations.Compile(data, MOVES)
+---------------------------------------------------------------- The body behind the moves
+
+-- Dances and victories get what the poses leave out, always at the same times and in the same poses, so every dance stays
+-- itself and on its beat: the hips answer the shoulders, the weight goes over the leg that carries it, the head looks
+-- where it was looking, and a held pose locks with a small recoil and then lives on, instead of standing still.
+local LOCKS = { Emote_Robot = true } -- a hard stop is the whole joke: recoil, but no pulse
+local HOLD = 0.24 -- seconds; the same pose for longer than this is a hold
+
+local function dressed(pose: Pose): Pose
+	local full = with(STAND, pose)
+	for _, v in full do
+		if type(v) ~= "table" then
+			return full -- tumbling: turned as one piece, leave it
+		end
+	end
+	local t = full.T
+	if pose.H == nil then
+		full.H = { 0, -0.3 * t[2], -0.4 * t[3] }
+	end
+	if pose.N == nil then
+		full.N = { -0.35 * t[1], -0.55 * t[2], -0.5 * t[3] }
+	end
+	-- The straighter leg carries. (Thighs: X+ is up; left is -x.)
+	local at = full.At or { 0, 0, 0 }
+	if at[1] == 0 and at[2] < 0.05 then
+		local over = math.clamp((full.TL[1] - full.TR[1]) / 40, -1, 1) * 0.22
+		full.At = { over, at[2], at[3] }
+	end
+	return full
 end
 
-function CosmeticAnimations.Compile(data: any, moves: any): { [string]: any }
-	-- The lowest corner of the body in a pose, with the hips where they are when standing.
+-- From `a` through `b` and `much` beyond.
+local function beyond(a: Pose, b: Pose, much: number): Pose
+	local out = table.clone(b)
+	for joint, to in b do
+		local from = a[joint]
+		if joint ~= "At" and type(to) == "table" and type(from) == "table" then
+			local v = {}
+			for i = 1, 3 do
+				v[i] = to[i] + math.clamp((to[i] - from[i]) * much, -9, 9)
+			end
+			out[joint] = v
+		end
+	end
+	return out
+end
+
+local function sunk(pose: Pose, much: number): Pose
+	local out = table.clone(pose)
+	for _, side in { "L", "R" } do
+		local thigh, shin = pose["T" .. side], pose["S" .. side]
+		if type(thigh) == "table" and type(shin) == "table" then
+			out["T" .. side] = { thigh[1] + 7 * much, thigh[2], thigh[3] }
+			out["S" .. side] = { shin[1] - 13 * much, shin[2], shin[3] }
+		end
+	end
+	if type(pose.T) == "table" and type(pose.N) == "table" then
+		out.T = { pose.T[1] - 3 * much, pose.T[2] * 1.05, pose.T[3] }
+		out.N = { pose.N[1] + 4 * much, pose.N[2], pose.N[3] }
+	end
+	return out
+end
+
+local function alive(id: string, move: any): any
+	local keys: { Key } = {}
+	local before: Pose? = nil
+	local old = move.Keys
+	for i, key in old do
+		local pose = dressed(key[2])
+		table.insert(keys, { key[1], pose, key[3] })
+		local nextKey = old[i + 1]
+		local long = nextKey and nextKey[1] - key[1] or 0
+		if nextKey and nextKey[2] == key[2] and long > HOLD and type(pose.H) == "table" and type(pose.T) == "table" then
+			if before then
+				keys[#keys][2] = beyond(before, pose, 0.07)
+				table.insert(keys, { key[1] + math.min(0.13, long * 0.35), beyond(before, pose, -0.03) })
+			end
+			if not LOCKS[id] then
+				table.insert(keys, { key[1] + long * 0.62, sunk(pose, 0.7) })
+			end
+		else
+			before = pose
+		end
+	end
+	local out = table.clone(move)
+	out.Keys = keys
+	return out
+end
+
+function CosmeticAnimations.Build(data: any): { [string]: any }
+	local moves = {}
+	for id, move in MOVES do
+		local kind = string.sub(id, 1, 4)
+		moves[id] = if kind == "Emot" or kind == "Win_" then alive(id, move) else move
+	end
+	return CosmeticAnimations.Compile(data, moves)
+end
+
+-- fn(rotations) -> how far a pose has to be raised to stand (or lie) on the ground, with the hips where they are when
+-- standing.
+function CosmeticAnimations.Ground(data: any): ({ [string]: CFrame }) -> number
+	local parts = {}
+	for i, part in data.Parts do
+		local o, s = part.Offset, part.Size
+		parts[i] = { Name = part.Name, Parent = part.Parent, Joint = CFrame.new(part.Joint[1], part.Joint[2], part.Joint[3]), Middle = Vector3.new(o[1], o[2], o[3]), Half = Vector3.new(s[1], s[2], s[3]) / 2 }
+	end
+	local world: { [string]: CFrame } = {}
 	local function lowest(rot: { [string]: CFrame }): number
-		local world: { [string]: CFrame } = {}
 		local low = math.huge
-		for _, part in data.Parts do
-			local parent = if part.Parent then world[part.Parent] else CFrame.identity
-			local at = parent * CFrame.new(part.Joint[1], part.Joint[2], part.Joint[3]) * rot[part.Name]
+		for _, part in parts do
+			local at = part.Joint * rot[part.Name]
+			if part.Parent then
+				at = world[part.Parent] * at
+			end
 			world[part.Name] = at
-			local middle = at * CFrame.new(part.Offset[1], part.Offset[2], part.Offset[3])
-			local s = part.Size
-			local reach = (math.abs(middle.RightVector.Y) * s[1] + math.abs(middle.UpVector.Y) * s[2] + math.abs(middle.LookVector.Y) * s[3]) / 2
-			low = math.min(low, middle.Position.Y - reach)
+			local half = part.Half
+			local reach = math.abs(at.RightVector.Y) * half.X + math.abs(at.UpVector.Y) * half.Y + math.abs(at.LookVector.Y) * half.Z
+			low = math.min(low, (at * part.Middle).Y - reach)
 		end
 		return low
 	end
@@ -473,6 +579,13 @@ function CosmeticAnimations.Compile(data: any, moves: any): { [string]: any }
 		still[part.Name] = CFrame.identity
 	end
 	local ground = lowest(still)
+	return function(rot)
+		return ground - lowest(rot)
+	end
+end
+
+function CosmeticAnimations.Compile(data: any, moves: any): { [string]: any }
+	local lift = CosmeticAnimations.Ground(data)
 
 	local anims = {}
 	for id, move in moves do
@@ -491,7 +604,8 @@ function CosmeticAnimations.Compile(data: any, moves: any): { [string]: any }
 				tracks[joint][i] = rot[joint]
 			end
 			local at = pose.At or { 0, 0, 0 }
-			root[i] = Vector3.new(at[1], at[2] + ground - lowest(rot), at[3])
+			-- Fit: put on the ground in every frame, not just in the keys (RobotRig does it).
+			root[i] = Vector3.new(at[1], at[2] + (if move.Fit then 0 else lift(rot)), at[3])
 		end
 		anims[id] = {
 			Name = id, Loop = move.Loop == true, Times = times, Length = times[#times], Tracks = tracks, Root = root, Flow = flow,

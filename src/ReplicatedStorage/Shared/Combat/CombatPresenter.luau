@@ -25,6 +25,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
 local MatchPlayback = require(script.Parent.MatchPlayback) :: any
@@ -34,6 +35,9 @@ local CombatHUD = require(script.Parent.CombatHUD) :: any
 local CutsceneFx = require(script.Parent.CutsceneFx)
 local DroneCam = require(script.Parent.DroneCam) :: any
 local FightMotion = require(script.Parent.FightMotion)
+local FightChoreography = require(script.Parent.FightChoreography)
+local FightDamage = require(script.Parent.FightDamage) :: any
+require(script.Parent.BossScenes)
 local CombatNet = require(script.Parent.CombatNet) :: any
 local BattlePatch = require(script.Parent.BattlePatch) :: any
 local CircleGame = require(script.Parent.CircleGame) :: any
@@ -47,10 +51,11 @@ local CombatPresenter = {}
 CombatPresenter.__index = CombatPresenter
 
 -- The player's comfort settings, from Core's Settings (Config.Settings): ReducedMotion turns off camera
--- shake, slow motion and the banner pop; SoundEffects = false mutes combat sounds. Missing = defaults.
+-- shake, slow motion and the banner pop; SoundEffects = false mutes combat sounds; CameraShake 0..1 = how much of the
+-- shake is left. Missing = defaults.
 function CombatPresenter.ComfortFrom(settings: any?): any
 	local s = if type(settings) == "table" then settings else {}
-	return { ReducedMotion = s.ReducedMotion == true, SoundEffects = s.SoundEffects ~= false }
+	return { ReducedMotion = s.ReducedMotion == true, SoundEffects = s.SoundEffects ~= false, CameraShake = if type(s.CameraShake) == "number" then math.clamp(s.CameraShake, 0, 1) else 1 }
 end
 -- The player's last choice of the 2x button, kept for their next fights this session.
 CombatPresenter.WantFast = false
@@ -210,6 +215,7 @@ function CombatPresenter.new(packet: any, options: any?)
 	self.Effects = CombatEffects.new(workspace)
 	self.ReducedMotion = opts.ReducedMotion == true
 	self.Effects.NoShake = self.ReducedMotion
+	self.Effects.ShakeScale = if type(opts.CameraShake) == "number" then math.clamp(opts.CameraShake, 0, 1) else 1
 	self.Effects.Muted = opts.SoundEffects == false
 	local ignore: { Instance } = { self.Effects.Folder }
 	for _, p in Players:GetPlayers() do
@@ -248,6 +254,8 @@ function CombatPresenter.new(packet: any, options: any?)
 
 	-- Robots.
 	self.Rigs = {}
+	self.Damage = {} -- how battered each robot looks (FightDamage)
+	self._koClips = {} -- how each of them went down
 	for _, side in { "A", "B" } do
 		local f = packet.Fighters[side]
 		local visual = f.Visual
@@ -257,6 +265,19 @@ function CombatPresenter.new(packet: any, options: any?)
 		local rig = RobotRig.new(visual, { Scale = scale, Tint = tint, Name = "Robot" .. side, Parent = self.Effects.Folder })
 		self.Rigs[side] = rig
 		table.insert(ignore, rig.Model)
+		self.Damage[side] = FightDamage.new(rig, {
+			Folder = self.Effects.Folder, Calm = self.ReducedMotion,
+			Sound = function(name: string, position: Vector3, volume: number)
+				self.Effects:Sound(name, position, volume)
+			end,
+		})
+		-- Every foot that comes down is heard, and a heavy one raises dust.
+		rig.OnFoot = function(position: Vector3, strength: number)
+			self.Effects:Sound(P.Sounds.Step, position, (if f.Boss then 1.1 else 0.7) * strength)
+			if strength * rig.Scale > 0.9 then
+				self.Effects:Dust(position, 0.12 * strength, rig.Scale)
+			end
+		end
 	end
 	self:_placeAt("A", self._startPos.A)
 	self:_placeAt("B", self._startPos.B)
@@ -435,12 +456,6 @@ function CombatPresenter:_intro()
 	local walk = math.max(packet.Intro - from_ - (if own then 0.7 else 0.9), 0.3)
 	for _, side in { "A", "B" } do
 		local rig = self.Rigs[side]
-		local floats = rig.Character ~= nil and rig.Character.Float
-		for s = 0, if floats then -1 else math.floor(walk / 0.42) do
-			self:_later(from_ + s * 0.42 + (if side == "B" then 0.2 else 0), function()
-				self.Effects:Sound(P.Sounds.Step, rig:GetChest(), if packet.Fighters[side].Boss then 1.6 else 0.9)
-			end)
-		end
 		local from, to = self._startPos[side], self._fightPos[side]
 		local function enter()
 			rig:Play("Walk")
@@ -498,10 +513,17 @@ function CombatPresenter:_jumpIn()
 	local state = self.Playback:GetState()
 	for _, side in { "A", "B" } do
 		if state.Health[side] <= 0 then
-			self.Rigs[side]:Play(self:_koAnim(other(side)), { Fade = 0 })
-			self.Rigs[side]:Step(10)
+			self:_lieDown(side)
 		end
 	end
+end
+
+-- Straight to how it ends: on the floor, lights out.
+function CombatPresenter:_lieDown(side: string)
+	self.Rigs[side]:Play(self._koClips[side] or self:_koAnim(side, nil), { Fade = 0 })
+	self.Rigs[side]:Step(10)
+	self.Damage[side]:Set(0)
+	self.Damage[side]:PowerDown(0, 0.05)
 end
 
 -- Runs fn(alpha) every frame for `seconds` of battle time (follows slow motion), then done().
@@ -553,9 +575,7 @@ function CombatPresenter:_update(dt: number)
 	-- Start wind-ups before their impact.
 	local w = self._windups[self._windupIndex]
 	while w and w.At <= time do
-		self.Rigs[w.Side]:Play(w.Anim, { Fade = 0.05 })
-		self._swing[w.Event] = w.Anim
-		self.Effects:Sound(if w.Anim == "Titan" then "SwingTitan" elseif w.Anim == "Heavy" then "SwingHeavy" else "Swing", self.Rigs[w.Side]:GetChest())
+		self:_swingAt(w)
 		self._windupIndex += 1
 		w = self._windups[self._windupIndex]
 	end
@@ -590,14 +610,88 @@ function CombatPresenter:_update(dt: number)
 	for side, rig in self.Rigs do
 		self._knock[side] *= math.exp(-dt * speed * 5)
 		rig.Offset = Vector3.new(0, 0, self._knock[side])
+		local watching = not rig:IsDown() and self._hero ~= side
+		rig:LookAt(if watching then self.Rigs[other(side)]:GetHead() - Vector3.new(0, 0.7 * rig.Scale, 0) else nil)
 		rig:Step(dt * speed)
+		self.Damage[side]:Step(dt * speed)
 	end
+	self:_thud(dt * speed)
 	for _, scene in self._scenes do
-		scene:Step(dt * speed)
+		scene:Step(dt * speed * (scene.Speed or 1))
 	end
 	self:_syncBars()
 	self.HUD:Step(dt * speed)
 	self:_updateCamera(dt)
+end
+
+-- The moment a falling body meets the floor: heard, felt, and dust. Read off the robot itself, so it fits every way of
+-- going down, in slow motion too.
+function CombatPresenter:_thud(dt: number)
+	local fall = self._fall
+	if fall == nil or dt <= 0 then
+		return
+	end
+	local rig = self.Rigs[fall.Side]
+	local torso = rig:GetPart("Torso")
+	if not rig:IsDown() or torso == nil then
+		self._fall = nil
+		return
+	end
+	local height = (torso.Position.Y - rig.Base.Position.Y) / rig.Scale
+	local speed = (height - (fall.Height or height)) / dt
+	fall.Height = height
+	if speed < -3 then
+		fall.Falling = math.min(fall.Falling or 0, speed)
+	elseif fall.Falling and speed > -1 then
+		local hard = math.clamp(-fall.Falling / 9, 0.3, 1)
+		fall.Falling = nil
+		fall.Count = (fall.Count or 0) + 1
+		local at = Vector3.new(torso.Position.X, rig.Base.Position.Y, torso.Position.Z)
+		self.Effects:Sound("BodyFall", at, hard)
+		self.Effects:Dust(at, hard * (if height < 1.6 then 1 else 0.45), rig.Scale)
+		self.Effects:Shake(0.55 * hard)
+		self.Effects:Kick(Vector3.new(0, -1, 0), 0.35 * hard)
+		if height < 1.6 or fall.Count >= 4 then
+			self._fall = nil
+		end
+	end
+end
+
+-- A blow starts: the robot drives in as far as its own reach needs, so the fist ends on the armour.
+function CombatPresenter:_swingAt(w: any)
+	local rig, target = self.Rigs[w.Side], self.Rigs[other(w.Side)]
+	rig:Play(w.Anim, { Fade = 0.05 })
+	self._swing[w.Event] = w.Anim
+	local contact = CONTACT[w.Anim]
+	local missing = self._motion.Gap - rig:ReachOf(w.Anim) - 0.75 * target.Scale
+	rig:Lunge(math.clamp(missing, 0, 1.9 * rig.Scale), contact, if contact > 0.3 then 0.4 else 0.24)
+	local chest = rig:GetChest()
+	self.Effects:Sound(if w.Anim == "Titan" then "SwingTitan" elseif w.Anim == "Heavy" then "SwingHeavy" else "Swing", chest)
+	if contact > 0.3 then -- the machine winding up, and the picture drawing back with it
+		self.Effects:Sound("Servo", chest, 0.6 * rig.Scale / P.RigScale)
+		self._brace = 1
+	end
+end
+
+-- Where a blow lands on the other robot, and which way it drives: from the fist itself when that is close, as it is for
+-- all blows that were seen coming.
+function CombatPresenter:_impact(e: any): (Vector3, Vector3, string)
+	local attacker, target = self.Rigs[e.Actor], self.Rigs[e.Target]
+	local chest = target:GetChest()
+	local across = (chest - attacker:GetChest()) * Vector3.new(1, 0, 1)
+	across = if across.Magnitude > 0.1 then across.Unit else attacker.Base.LookVector
+	local fist, velocity = attacker:Fist(self._swing[e] or "Jab")
+	local at, way = chest, across
+	if (fist - chest).Magnitude < 3.2 * target.Scale then
+		-- no deeper than the front of the armour
+		local depth = (fist - chest):Dot(across)
+		at = fist - across * math.max(depth, -0.4 * target.Scale)
+		if velocity.Magnitude > 1 then
+			way = (across + velocity.Unit * 0.7).Unit
+		end
+	end
+	local where = if at.Y > chest.Y + 0.75 * target.Scale then "Head" else "Body"
+	return at, way, where
 end
 
 function CombatPresenter:_syncBars()
@@ -606,6 +700,9 @@ function CombatPresenter:_syncBars()
 	for _, side in { "A", "B" } do
 		local maxEnergy = game.MaxEnergy and game.MaxEnergy[side] or 100
 		self.HUD:SetBars(side, state.Health[side], game.StartHealth[side], state.Energy[side], maxEnergy)
+		if state.Phase == "Fighting" then
+			self.Damage[side]:Set(state.Health[side] / math.max(game.StartHealth[side], 1))
+		end
 	end
 	local start = self.Packet.Intro
 	for g = 1, state.Game - 1 do
@@ -662,6 +759,9 @@ function CombatPresenter:_updateCamera(dt: number)
 		self._orbit += turn * (1 - math.exp(-dt * 1.4))
 	end
 	self._punchIn *= math.exp(-dt * 3.5)
+	-- A big blow being wound up: the picture draws back a touch before it lands.
+	self._brace = math.max(0, (self._brace or 0) - dt / 0.45)
+	self._drawn = (self._drawn or 0) + ((if calm then 0 else self._brace) - (self._drawn or 0)) * (1 - math.exp(-dt * 7))
 	self._cameraTime = (self._cameraTime or 0) + dt
 	local from = self._introFrom or 0
 	local entrance = if calm then 0 else 1 - math.clamp((time - from) / math.max(self.Packet.Intro - from, 0.1), 0, 1)
@@ -669,7 +769,7 @@ function CombatPresenter:_updateCamera(dt: number)
 	-- The entrance: the camera swings in from one side, down to the ring.
 	local orbit = self._orbit + entrance * 1.1 + (if calm then 0 else 0.2 * math.sin(self._cameraTime * 0.33))
 	local out = self.Axis * -math.sin(orbit) + self._side * math.cos(orbit)
-	local distance = P.CameraDistance + math.max(0, between.Magnitude - 9) * 0.45 + entrance * 16
+	local distance = P.CameraDistance + math.max(0, between.Magnitude - 9) * 0.45 + entrance * 16 + 1.3 * self._drawn
 	local height = P.CameraHeight + entrance * 9 + (if calm then 0 else 1.6 * math.sin(self._cameraTime * 0.21))
 	local target = mid + Vector3.new(0, 2.7 * P.RigScale, 0)
 	if self._hero and not calm then
@@ -690,16 +790,32 @@ function CombatPresenter:_updateCamera(dt: number)
 			distance, height = away * rig.Scale / P.RigScale, up * rig.Scale / P.RigScale
 		end
 	elseif self._focus then
-		target = target:Lerp(self.Rigs[self._focus]:GetChest(), 0.65)
-		distance *= 0.66
-		height = 3.2
+		-- Low and close, and slowly on round the one who is going down.
+		target = target:Lerp(self.Rigs[self._focus]:GetChest(), 0.7)
+		distance *= 0.7
+		height = 2.6
+		if not calm then
+			self._orbit += dt * 0.22 * (if self._focus == "A" then 1 else -1)
+			local angle, away, up = nil, nil, nil
+			if self._koScene then
+				angle, away, up = self._koScene:Camera()
+			end
+			if angle then
+				-- From the side the camera was on, never through the one who stands in front.
+				local rig = self.Rigs[self._focus]
+				local side = if out:Dot(rig.Base.RightVector) > 0 then -1 else 1
+				out = rig.Base:VectorToWorldSpace(CFrame.Angles(0, math.rad((62 + 0.45 * angle) * side), 0).LookVector)
+				target = rig:GetChest()
+				distance, height = away * rig.Scale / P.RigScale, (up + 2) * rig.Scale / P.RigScale
+			end
+		end
 	end
 	local wanted = target + out * distance + Vector3.new(0, height, 0)
 	local desired = CFrame.lookAt(self:_unblocked(target, wanted), target)
 	local current = self._cameraCFrame or desired
 	current = current:Lerp(desired, 1 - math.exp(-dt * 5))
 	self._cameraCFrame = current
-	camera.CFrame = current * CFrame.new(self.Effects:ShakeOffset(dt, P.MaxShake))
+	camera.CFrame = (current + self.Effects:KickOffset(dt)) * CFrame.new(self.Effects:ShakeOffset(dt, P.MaxShake))
 	camera.FieldOfView = P.FieldOfView - 9 * self._punchIn
 end
 
@@ -868,7 +984,10 @@ function CombatPresenter:_gameStart(g: number)
 		self._knock[side] = 0
 		self:_clearAuras(side)
 		self.Rigs[side]:Play("Idle", { Fade = 0.4 })
+		self.Damage[side]:Reset() -- a whole robot for every game
 	end
+	self._koClips = {}
+	self._fall = nil
 	self._focus = nil
 	self.HUD:ResetCooldowns()
 	self.HUD:SetSeries(self._winners, g)
@@ -891,6 +1010,7 @@ function CombatPresenter:_attack(e: any)
 	local playing = target:Playing()
 	local busy = playing ~= nil and ATTACK_ANIMS[playing] == true
 	local ko = e.Health[e.Target] <= 0
+	local at, way, where = chest, Vector3.zAxis, "Body"
 
 	if e.Result == "Hit" or e.Result == "Block" then
 		local color = if e.Result == "Block" then COLORS.Block
@@ -898,14 +1018,24 @@ function CombatPresenter:_attack(e: any)
 			elseif e.Crit then COLORS.Crit else Color3.fromRGB(255, 235, 200)
 		-- How hard it landed decides how much flies off; what it looks like is different every time.
 		local power = math.clamp(0.15 + share * 4 + (if e.Heavy then 0.2 else 0) + (if e.Crit then 0.35 else 0) + (if e.Kind == "Titan" or e.Kind == "Inferno" then 0.5 else 0), 0, 1)
-		local from = attacker:GetChest()
-		self.Effects:HitSparks(chest:Lerp(from, 0.08), chest - from, if e.Result == "Block" then power * 0.5 else power, if e.Result == "Block" or e.Crit or e.Kind == "Inferno" then color else nil, target.Scale)
+		at, way, where = self:_impact(e)
+		local blocked = e.Result == "Block"
+		self.Effects:HitSparks(at, way, if blocked then power * 0.5 else power, if blocked or e.Crit or e.Kind == "Inferno" then color else nil, target.Scale, true)
+		-- The part that was struck gives, the way it was struck; the fist that struck feels it too.
+		target:Push(at, way, if blocked then 0.35 + 0.5 * power else 0.3 + 0.7 * power, if blocked then "Guard" else where)
+		attacker:Jolt(0.25 + 0.4 * power)
+		self.Damage[e.Target]:Set(e.Health[e.Target] / math.max(maxHealth, 1), at, way)
+		if not blocked and power > 0.62 then
+			self.Damage[e.Target]:Break(at, way, power)
+		end
+		-- The camera goes with the blow: hardly at all for a jab, a short sharp knock for a heavy one.
+		self.Effects:Kick(way, if blocked then 0.12 * power else 0.05 + 0.4 * power * power)
 		if P.DamageNumbers and (e.Damage or 0) > 0 then
 			self.Effects:Number(chest + Vector3.new(0, 2, 0), tostring(math.floor(e.Damage + 0.5)) .. (if e.Crit then "!" else ""), color, e.Crit)
 		end
 	end
 	if ko then
-		self:_ko(e.Target, e.Actor)
+		self:_ko(e.Target, e.Actor, attacker:ClipOf(self._swing[e] or "Jab"), way)
 		return
 	end
 	if e.Result == "Hit" then
@@ -916,7 +1046,7 @@ function CombatPresenter:_attack(e: any)
 		elseif not busy then
 			target:Play("Hit", { Fade = 0.04 })
 		end
-		self.Effects:Shake(math.clamp(share * 4 + (if e.Crit then 0.3 else 0) + (if e.Kind == "Titan" then 0.5 else 0), 0.08, 1))
+		self.Effects:Shake(math.clamp(share * 2.6 + (if e.Crit then 0.25 else 0) + (if e.Kind == "Titan" then 0.5 else 0), 0.04, 1))
 		self.Effects:Sound(CombatPresenter.HitSound(e, self._swing[e] or "Jab"), chest)
 		if e.Stagger then
 			self.Effects:Sound(P.Sounds.Stagger, chest)
@@ -937,7 +1067,10 @@ function CombatPresenter:_attack(e: any)
 		end
 		CombatPresenter.Moment:Fire("Hit", { Side = e.Actor, Target = e.Target, Damage = e.Damage, Kind = e.Kind })
 	elseif e.Result == "Dodge" then
-		target:Play("Dodge", { Fade = 0.04 })
+		-- Back from the big ones, under the quick ones; now and then the other way round.
+		local big = CONTACT[self._swing[e] or "Jab"] > 0.3
+		self._dodges = (self._dodges or 0) + 1
+		target:Play(if big ~= (self._dodges % 4 == 0) then "DodgeBack" else "Dodge", { Fade = 0.04 })
 		self.Effects:Number(chest + Vector3.new(0, 2, 0), "DODGE", Color3.fromRGB(180, 255, 180))
 		self.Effects:Sound(P.Sounds.Dodge, chest)
 		CombatPresenter.Moment:Fire("Dodge", { Side = e.Target })
@@ -953,10 +1086,15 @@ function CombatPresenter:_attack(e: any)
 	end
 end
 
--- How the winner's knock-outs look (Config.Cosmetics; their choice, only for show).
-function CombatPresenter:_koAnim(winner: string): string
-	local look = self.Packet.Fighters[winner].Look
-	return CutsceneFx.KoAnim(type(look) == "table" and look.KO)
+-- How a robot goes down (FightChoreography): the winner's own finisher, a boss's own end, or what the last blow does to it.
+function CombatPresenter:_koAnim(loser: string, swing: string?): string
+	local fighters = self.Packet.Fighters
+	local look = fighters[other(loser)].Look
+	local rig = self.Rigs[loser]
+	return FightChoreography.Ko({
+		Look = type(look) == "table" and look.KO, Own = rig:ClipOf("KO") ~= "KO", Boss = fighters[loser].Boss, Swing = swing,
+		Heavy = rig.Scale > 1.62, Seed = self.Packet.BattleId,
+	})
 end
 
 function CombatPresenter:_scene(id: any, rig: any): any?
@@ -964,6 +1102,18 @@ function CombatPresenter:_scene(id: any, rig: any): any?
 		Parent = self.Effects.Folder, Rig = rig, Calm = self.ReducedMotion,
 		Shake = function(amount: number)
 			self.Effects:Shake(amount)
+		end,
+		Sound = function(name: string, volume: number)
+			self.Effects:Sound(name, rig:GetChest(), volume)
+		end,
+		Grade = function(color: Color3, seconds: number)
+			local grade = self:_colour()
+			if grade then
+				TweenService:Create(grade, TweenInfo.new(0.35), { TintColor = color }):Play()
+				self:_later(seconds, function()
+					TweenService:Create(grade, TweenInfo.new(0.7), { TintColor = Color3.new(1, 1, 1) }):Play()
+				end)
+			end
 		end,
 	})
 	if scene then
@@ -978,16 +1128,36 @@ function CombatPresenter:_clearScenes()
 	end
 	table.clear(self._scenes)
 	self._victory = nil
+	self._koScene = nil
 end
 
-function CombatPresenter:_ko(loser: string, winner: string)
+function CombatPresenter:_ko(loser: string, winner: string, swing: string?, way: Vector3?)
 	local rig = self.Rigs[loser]
 	local look = self.Packet.Fighters[winner].Look
 	local id = type(look) == "table" and look.KO or nil
-	rig:Play(self:_koAnim(winner), { Fade = 0.03 })
-	-- The finisher has its own way of moving the loser; only the classic one is knocked back.
-	self._knock[loser] += (if self:_koAnim(winner) == "KO" then 2 else 0.4) * rig.Scale
-	self:_scene(id, rig)
+	local clip = self:_koAnim(loser, swing)
+	self._koClips[loser] = clip
+	local bought = clip == id -- a finisher of Config.Cosmetics, with its own scene and pace
+	rig:Play(clip, { Fade = 0.03, Speed = if bought then 1 else FightChoreography.KoSpeed })
+	self._knock[loser] += 0.5 * rig.Scale
+	local scene = self:_scene(if bought then id else rig:ClipOf(clip), rig)
+	self._koScene = nil
+	if scene and not bought then
+		scene.Speed = FightChoreography.KoSpeed
+		self._koScene = scene -- a boss has its own camera, too
+	end
+	self._fall = { Side = loser }
+	local damage = self.Damage[loser]
+	damage:Set(0)
+	damage:Break(rig:GetChest(), way or Vector3.yAxis, 1)
+	damage:PowerDown(1.45, 0.85)
+	self:_later(1.4, function()
+		if rig:IsDown() then
+			self.Effects:Sound("PowerDown", rig:GetChest())
+		end
+	end)
+	self.Effects:Kick(way or Vector3.yAxis, 0.75)
+	self:_flash()
 	self._focus = loser
 	self.Effects:Sparks(rig:GetChest(), COLORS.Crit, 40)
 	self.Effects:Shockwave(rig.Base.Position + Vector3.new(0, 0.3, 0), Color3.new(1, 1, 1), 22 * rig.Scale)
@@ -999,6 +1169,30 @@ function CombatPresenter:_ko(loser: string, winner: string)
 	self.HUD:Banner("K.O.!", Color3.fromRGB(255, 70, 60), 1.6)
 	CombatPresenter.Crowd:Fire("Roar", 1)
 	CombatPresenter.Moment:Fire("KO", { Winner = winner, Loser = loser })
+end
+
+-- The knock-out blow: for a moment the arena loses its colour and the contrast jumps. Never white, never with Reduced Motion.
+function CombatPresenter:_colour(): any?
+	if self.ReducedMotion or self._camera == nil or not P.TakeCamera then
+		return nil
+	end
+	local grade = self._grade
+	if grade == nil then
+		grade = Instance.new("ColorCorrectionEffect")
+		grade.Name = "FightGrade"
+		grade.Parent = self._camera
+		self._grade = grade
+	end
+	return grade
+end
+
+function CombatPresenter:_flash()
+	local grade = self:_colour()
+	if grade == nil then
+		return
+	end
+	grade.Saturation, grade.Contrast = -0.55, 0.22
+	TweenService:Create(grade, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Saturation = 0, Contrast = 0 }):Play()
 end
 
 function CombatPresenter:_ability(e: any)
@@ -1072,7 +1266,7 @@ function CombatPresenter:_burn(e: any)
 		self.Effects:Number(target:GetChest() + Vector3.new(0, 1, 0), tostring(math.max(1, math.floor(e.Damage + 0.5))), if passive then passive.Color else COLORS.Burn)
 	end
 	if e.Health[e.Target] <= 0 then
-		self:_ko(e.Target, e.Actor)
+		self:_ko(e.Target, e.Actor, "Burn")
 	end
 end
 
@@ -1125,8 +1319,9 @@ function CombatPresenter:_gameEnd(g: number, result: any)
 	if g < #self.Packet.Games then
 		-- Whoever is down gets up before they walk back to the middle.
 		self:_later(self.Packet.Gap - 1.3, function()
-			for _, rig in self.Rigs do
+			for side, rig in self.Rigs do
 				rig:Play("Idle", { Fade = 0.35 })
+				self.Damage[side]:PowerUp()
 			end
 			self._focus = nil
 		end)
@@ -1145,7 +1340,7 @@ end
 function CombatPresenter:_outro(winner: string)
 	local last = self.Packet.Games[#self.Packet.Games]
 	if winner ~= "Draw" and last.EndReason == "KO" and self.Rigs[other(winner)]:IsDown() and not self._skipped then
-		self:_later(CombatConfig.Battle.KoSeconds, function()
+		self:_later(FightChoreography.KoSeconds, function()
 			self:_celebrate(winner)
 		end)
 	else
@@ -1170,8 +1365,13 @@ function CombatPresenter:_celebrate(winner: string)
 			local facing = (out + away * 0.35) * Vector3.new(1, 0, 1)
 			self._turned = { Side = side, Look = facing.Unit, At = self.Playback:GetTime() }
 			rig:SetBase(CFrame.lookAt(at, at + facing)) -- the cutscene's props are placed by this
-			rig:Play(CutsceneFx.VictoryAnim(id), { Fade = 0.2 })
-			self._victory = self:_scene(id, rig)
+			local clip = FightChoreography.Win({ Look = id, Character = rig.Character and rig.Character.Id, Seed = self.Packet.BattleId })
+			local pace = FightChoreography.Speed(RobotRig.Length(clip))
+			rig:Play(clip, { Fade = 0.24, Speed = pace })
+			self._victory = self:_scene(if rig.Character and CutsceneFx.Ids[clip] then clip else id, rig)
+			if self._victory then
+				self._victory.Speed = pace
+			end
 			if self._victory then
 				self.HUD:ShowTimer(false)
 			end
@@ -1219,8 +1419,7 @@ function CombatPresenter:Skip()
 	for _, side in { "A", "B" } do
 		self._knock[side] = 0
 		if last.FinalHealth[side] <= 0 then
-			self.Rigs[side]:Play(self:_koAnim(other(side)), { Fade = 0 })
-			self.Rigs[side]:Step(10)
+			self:_lieDown(side)
 		end
 	end
 	self.HUD:SetSeries(self._winners, #self.Packet.Games)
@@ -1375,8 +1574,12 @@ function CombatPresenter:Destroy()
 	for _, c in self._connections do
 		c:Disconnect()
 	end
+	if self._grade then
+		self._grade:Destroy()
+	end
 	for _, side in { "A", "B" } do
 		self:_clearAuras(side)
+		self.Damage[side]:Destroy()
 		self.Rigs[side]:Destroy()
 	end
 	-- Give the arena screens back.

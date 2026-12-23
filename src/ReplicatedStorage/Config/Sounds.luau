@@ -69,6 +69,14 @@ Sounds.Crowd = {
 
 -- Single effects from that library, by name: { Id, Speed, Volume } layers, all played together.
 Sounds.Library = {
+	-- The machine itself (fights): motors, armour coming off, a robot falling and running down. The fourth number
+	-- is a delay in seconds.
+	Servo = { { "rbxasset://sounds/volume_slider.ogg", 0.42, 0.55 }, { "rbxasset://sounds/volume_slider.ogg", 0.62, 0.4, 0.12 } },
+	ArmorChip = { { "rbxasset://sounds/action_footsteps_plastic.mp3", 2.3, 1.3 }, { "rbxasset://sounds/volume_slider.ogg", 1.3, 0.7 }, { "rbxasset://sounds/impact_explosion_03.mp3", 3, 0.12 } },
+	Debris = { { "rbxasset://sounds/action_footsteps_plastic.mp3", 2.6, 0.8 } },
+	Zap = { { "rbxasset://sounds/volume_slider.ogg", 2.6, 0.7 }, { "rbxasset://sounds/volume_slider.ogg", 2.1, 0.5, 0.04 } },
+	BodyFall = { { "rbxasset://sounds/impact_explosion_03.mp3", 1.15, 0.4 }, { "rbxasset://sounds/action_jump_land.mp3", 0.55, 2.6 }, { "rbxasset://sounds/action_footsteps_plastic.mp3", 0.7, 1.2, 0.09 } },
+	PowerDown = { { "rbxasset://sounds/volume_slider.ogg", 0.9, 0.7 }, { "rbxasset://sounds/volume_slider.ogg", 0.62, 0.7, 0.14 }, { "rbxasset://sounds/volume_slider.ogg", 0.4, 0.7, 0.32 }, { "rbxasset://sounds/volume_slider.ogg", 0.26, 0.6, 0.56 } },
 	HeavyStep = { { "rbxassetid://9118209272", 0.72, 0.9 }, { "rbxassetid://9116887596", 0.6, 0.28 } },
 	TeaserRise = { { "rbxassetid://1837834257", 1.5, 0.6 } }, -- before a Mythic or rarer reveal
 	TeaserHit = { { "rbxassetid://9043340576", 1, 0.8 } },

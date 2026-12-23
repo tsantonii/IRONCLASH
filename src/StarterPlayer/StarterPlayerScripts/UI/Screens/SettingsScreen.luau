@@ -136,13 +136,18 @@ function Screen.Build(container: Frame)
 		{ Label = "Off", Value = false },
 		{ Label = "On", Value = true },
 	})
-	choice(row("Weather particles", "Snow, sparks and motes during weather.", 3), "WeatherParticles", {
+	choice(row("Camera shake", "How much big hits shake the fight camera.", 3), "CameraShake", {
+		{ Label = "Off", Value = 0 },
+		{ Label = "Low", Value = 0.5 },
+		{ Label = "Full", Value = 1 },
+	})
+	choice(row("Weather particles", "Snow, sparks and motes during weather.", 4), "WeatherParticles", {
 		{ Label = "Off", Value = false },
 		{ Label = "On", Value = true },
 	})
-	volume(row("Music", "The workshop and fight music.", 4), "Music", "MusicVolume")
-	volume(row("Sound effects", "Buttons, welding and fights.", 5), "SoundEffects", "EffectsVolume", "Jab")
-	volume(row("Crowd", "The fans' murmur and cheering in the background.", 6), "Crowd", "CrowdVolume")
+	volume(row("Music", "The workshop and fight music.", 5), "Music", "MusicVolume")
+	volume(row("Sound effects", "Buttons, welding and fights.", 6), "SoundEffects", "EffectsVolume", "Jab")
+	volume(row("Crowd", "The fans' murmur and cheering in the background.", 7), "Crowd", "CrowdVolume")
 	Ui.label({
 		Text = "Sound and effect settings are saved. Text size and weather particles last until you leave.",
 		TextSize = Theme.TextSize.Small,

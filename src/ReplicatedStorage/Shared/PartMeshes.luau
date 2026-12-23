@@ -23,7 +23,7 @@
 	  PartMeshes.pieces(set) -> { Piece }     fresh clones; only when ready
 	  PartMeshes.preload(looks, lite)
 	  PartMeshes.Rest[joint] -> Vector3       where a joint is when the robot stands still, studs at scale 1
-	  Piece = { Joint, Offset: CFrame from the joint, Part, Glow: boolean, Category? }
+	  Piece = { Joint, Offset: CFrame from the joint, Part, Glow: boolean, Category?, Mesh and its Grow (scale) }
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,7 +32,7 @@ local Components = require(ReplicatedStorage.Config.Components) :: any
 local MeshRobots = require(script.Parent.Combat.MeshRobots)
 local PartModels = require(script.Parent.PartModels) :: any
 
-export type Piece = { Joint: string, Offset: CFrame, Part: MeshPart, Glow: boolean, Category: string? }
+export type Piece = { Joint: string, Offset: CFrame, Part: MeshPart, Glow: boolean, Category: string?, Mesh: any, Grow: number }
 export type Set = { Looks: { [string]: any }, Lite: boolean, Picture: boolean, Bodies: { any }, Ids: { string } }
 
 local PartMeshes = {}
@@ -388,7 +388,7 @@ function PartMeshes.pieces(set: Set): { Piece }
 				first = part
 				MeshRobots.Hold(b.Id, part) -- in use until this robot's copy is gone
 			end
-			table.insert(list, { Joint = joint, Offset = offset, Part = part, Glow = p.Material == M.Neon and piece.Group ~= "lit", Category = b.Category })
+			table.insert(list, { Joint = joint, Offset = offset, Part = part, Glow = p.Material == M.Neon and piece.Group ~= "lit", Category = b.Category, Mesh = piece.Mesh, Grow = scale })
 		end
 		if b.First then -- things that grow
 			local anchors = MeshRobots.Anchors(ids[b.Category])

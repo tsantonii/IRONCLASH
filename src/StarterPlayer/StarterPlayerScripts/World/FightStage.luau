@@ -23,6 +23,8 @@ local RobotRig = require(Combat:WaitForChild("RobotRig")) :: any
 local HitSparks = require(Combat:WaitForChild("HitSparks")) :: any
 local FightMotion = require(Combat:WaitForChild("FightMotion"))
 local CutsceneFx = require(Combat:WaitForChild("CutsceneFx"))
+local FightChoreography = require(Combat:WaitForChild("FightChoreography"))
+local FightDamage = require(Combat:WaitForChild("FightDamage")) :: any
 local CombatPresenter = require(Combat:WaitForChild("CombatPresenter")) :: any
 local SoundKit = require(ReplicatedStorage.Shared:WaitForChild("SoundKit"))
 local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
@@ -64,6 +66,7 @@ function FightStage.new(packet: any, elapsed: number, opts: any)
 	self._folder.Name = "FightStage"
 	self._folder.Parent = opts.Parent
 	self.Rigs = {}
+	self.Damage = {}
 	self._knock = { A = 0, B = 0 }
 	self._walking = false
 	self.Down = nil :: string?
@@ -72,6 +75,7 @@ function FightStage.new(packet: any, elapsed: number, opts: any)
 		local visual = f.Visual
 		local tint = if type(visual) == "table" and typeof(visual.Tint) == "Color3" then visual.Tint elseif visual == nil and typeof(f.Color) == "Color3" then f.Color else nil
 		self.Rigs[side] = RobotRig.new(visual, { Scale = P.RigScale * (if f.Boss then 1.25 else 1), Tint = tint, Name = "Robot" .. side, Parent = self._folder, Direct = opts.Direct, Detail = opts.Detail or 0.5 })
+		self.Damage[side] = FightDamage.new(self.Rigs[side], { Folder = self._folder, Few = true })
 	end
 	self._motion = FightMotion.new(packet, P.FightGap * P.RigScale)
 	self._at = { A = Vector3.new(-CORNER, 0, 0), B = Vector3.new(CORNER, 0, 0) }
@@ -103,8 +107,12 @@ function FightStage:_look(side: string): any
 	return if type(look) == "table" then look else {}
 end
 
-function FightStage:_koAnim(loser: string): string
-	return CutsceneFx.KoAnim(self:_look(if loser == "A" then "B" else "A").KO)
+function FightStage:_koAnim(loser: string, swing: string?): string
+	local rig = self.Rigs[loser]
+	return FightChoreography.Ko({
+		Look = self:_look(if loser == "A" then "B" else "A").KO, Own = rig:ClipOf("KO") ~= "KO", Boss = self.Packet.Fighters[loser].Boss,
+		Swing = swing, Heavy = rig.Scale > 1.62, Seed = self.Packet.BattleId,
+	})
 end
 
 function FightStage:_scene(id: any, rig: any)
@@ -128,7 +136,8 @@ function FightStage:_celebrate(winner: string)
 			-- Turns to the side of the ring, not over the one on the floor.
 			self._turned = { Side = side, Look = Vector3.new(if side == "A" then -0.35 else 0.35, 0, 1) }
 			self:_place()
-			rig:Play(CutsceneFx.VictoryAnim(id), { Fade = 0.2 })
+			local clip = FightChoreography.Win({ Look = id, Character = rig.Character and rig.Character.Id, Seed = self.Packet.BattleId })
+			rig:Play(clip, { Fade = 0.24, Speed = FightChoreography.Speed(RobotRig.Length(clip)) })
 			self:_scene(id, rig)
 		elseif winner ~= "Draw" and not rig:IsDown() then
 			rig:Play("Defeat", { Fade = 0.2 })
@@ -194,11 +203,19 @@ function FightStage:_event(e: any)
 		return
 	end
 	local chest = rig:GetChest()
+	local state = self.Playback:GetState()
+	self.Damage[e.Target]:Set(e.Health[e.Target] / math.max(self.Packet.Games[state.Game].StartHealth[e.Target], 1))
+	if (e.Result == "Hit" or e.Result == "Block") and self.Rigs[e.Actor] then
+		rig:Push(chest, chest - self.Rigs[e.Actor]:GetChest(), if e.Heavy or e.Crit or e.Kind == "Titan" then 0.8 else 0.4, if e.Result == "Block" then "Guard" else "Body")
+	end
 	if e.Health[e.Target] <= 0 then
-		local anim = self:_koAnim(e.Target)
-		rig:Play(anim, { Fade = 0.03 })
+		local swing = if e.Type == "Burn" then "Burn" else self.Rigs[e.Actor]:ClipOf(CombatPresenter.AttackAnim(e, self.Packet.Fighters[e.Actor], false))
+		local anim = self:_koAnim(e.Target, swing)
+		local bought = anim == self:_look(if e.Target == "A" then "B" else "A").KO
+		rig:Play(anim, { Fade = 0.03, Speed = if bought then 1 else FightChoreography.KoSpeed })
 		self.Down = e.Target
-		self._knock[e.Target] += (if anim == "KO" then 2 else 0.4) * rig.Scale
+		self._knock[e.Target] += 0.5 * rig.Scale
+		self.Damage[e.Target]:PowerDown(1.45, 0.85)
 		self:_scene(self:_look(if e.Target == "A" then "B" else "A").KO, rig)
 		self:_sound("KO", chest)
 	elseif e.Type == "Burn" then
@@ -262,7 +279,10 @@ function FightStage:Step(dt: number)
 	local w = self._windups[self._next]
 	while w and w.At <= time do
 		if time - w.At < 0.5 then -- after a pause, old punches are skipped
-			self.Rigs[w.Side]:Play(w.Anim, { Fade = 0.05 })
+			local rig, target = self.Rigs[w.Side], self.Rigs[if w.Side == "A" then "B" else "A"]
+			rig:Play(w.Anim, { Fade = 0.05 })
+			local contact = RobotRig.Strikes[w.Anim]
+			rig:Lunge(math.clamp(self._motion.Gap - rig:ReachOf(w.Anim) - 0.75 * target.Scale, 0, 1.9 * rig.Scale), contact, if contact > 0.3 then 0.4 else 0.24)
 		end
 		self._next += 1
 		w = self._windups[self._next]
@@ -273,8 +293,9 @@ function FightStage:Step(dt: number)
 			self.Down = nil
 			self._turned = nil
 			self:_clearScenes()
-			for _, rig in self.Rigs do
+			for side, rig in self.Rigs do
 				rig:Play("Idle", { Fade = 0.4 })
+				self.Damage[side]:Reset()
 			end
 			self:_sound("Bell", self.Frame.Position)
 		elseif step.Kind == "Event" and (not late or step.Event.Health.A <= 0 or step.Event.Health.B <= 0) then
@@ -282,7 +303,7 @@ function FightStage:Step(dt: number)
 		elseif step.Kind == "Outro" then
 			-- First the knock-out, then the one who won.
 			local down = self.Down ~= nil and self.Down ~= step.Winner
-			self._party = { Winner = step.Winner, At = time + (if down then CombatConfig.Battle.KoSeconds else 0) }
+			self._party = { Winner = step.Winner, At = time + (if down then FightChoreography.KoSeconds else 0) }
 		end
 	end
 	if self._party and time >= self._party.At then
@@ -294,6 +315,7 @@ function FightStage:Step(dt: number)
 		self._knock[side] *= math.exp(-dt * 5)
 		rig.Offset = Vector3.new(0, 0, self._knock[side])
 		rig:Step(math.min(dt, 0.25))
+		self.Damage[side]:Step(math.min(dt, 0.25))
 	end
 	for _, scene in self._scenes do
 		scene:Step(math.min(dt, 0.25))
@@ -333,7 +355,8 @@ end
 
 function FightStage:Destroy()
 	self:_clearScenes()
-	for _, rig in self.Rigs do
+	for side, rig in self.Rigs do
+		self.Damage[side]:Destroy()
 		rig:Destroy()
 	end
 	self._folder:Destroy()

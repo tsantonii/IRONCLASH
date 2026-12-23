@@ -42,6 +42,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Data = require(script.Parent.RobotAnimations) :: any
 local CharacterAnimations = require(script.Parent.CharacterAnimations)
 local CosmeticAnimations = require(script.Parent.CosmeticAnimations)
+local FightAnimations = require(script.Parent.FightAnimations) :: any
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
 local Characters = require(script.Parent.Characters)
 local MeshRobots = require(script.Parent.MeshRobots)
@@ -100,6 +101,14 @@ end
 for name, anim in CharacterAnimations.Build(Data) do
 	ANIMS[name] = anim
 end
+-- The fight's own moves, knock-outs and victories (tools/blender/combat), over the first versions in RobotAnimations.
+for name, anim in CosmeticAnimations.Compile(Data, FightAnimations) do
+	local move = FightAnimations[name]
+	anim.Hold, anim.FullBody, anim.Cosmetic = move.Hold == true, move.Full == true, false
+	anim.Fit, anim.Kind = move.Fit == true, move.Kind
+	ANIMS[name] = anim
+end
+local lift = CosmeticAnimations.Ground(Data)
 -- When each kind of blow lands, in seconds: these are the fight's own times (CombatPresenter's CONTACT) and must not move.
 local STRIKES = { Jab = 4 / 30, Cross = 5 / 30, Heavy = 12 / 30, Titan = 16 / 30 }
 local SHARP = { Emote_Robot = true, RustJabber_Idle = true, Chronos_Idle = true, Chronos_Taunt = true, Chronos_Victory = true } -- meant to stop dead
@@ -125,6 +134,9 @@ for id, character in Characters.List do
 	local moves = table.clone(character.Moves)
 	for move, name in CharacterAnimations.Moves[id] or {} do
 		moves[move] = name
+	end
+	if ANIMS[id .. "_KO"] then -- a boss goes down its own way
+		moves.KO = id .. "_KO"
 	end
 	OWN[id] = moves
 end
@@ -256,6 +268,8 @@ function RobotRig.new(visual: any, options: any?)
 	self.Model.Name = opts.Name or "CombatRobot"
 	local colors, glow = palette(visual, opts.Tint)
 	self.GlowColor = glow
+	self.ArmourColor = if character then character.Accent else colors.Shell -- what breaks off it (FightDamage)
+	self._skin = {} -- the worn meshes, for Surface: { Joint, Mesh, Offset, Grow, Part }
 
 	self._joints = {} -- ordered (parents first): { Name, Parent, Joint, Offset, Part }
 	self._byName = {}
@@ -465,7 +479,7 @@ function RobotRig:_become(other: any)
 	for _, part in self._parts do
 		part:Destroy()
 	end
-	for _, field in { "_joints", "_byName", "_parts", "_glow", "_ownGlow", "_decor", "_cframes", "_boots", "GlowColor", "ViewScale" } do
+	for _, field in { "_joints", "_byName", "_parts", "_glow", "_ownGlow", "_decor", "_skin", "_cframes", "_boots", "GlowColor", "ViewScale" } do
 		self[field] = other[field]
 	end
 	for _, part in self._parts do
@@ -495,6 +509,7 @@ function RobotRig:_wear(id: string)
 		part.Parent = self.Model
 		table.insert(self._decor, { Parent = piece.Joint, Local = CFrame.new(piece.Centre * self.Scale), Part = part })
 		table.insert(self._parts, part)
+		table.insert(self._skin, { Joint = piece.Joint, Mesh = piece.Mesh, Offset = CFrame.new(piece.Centre), Grow = 1, Part = part })
 		if part.Material == Enum.Material.Neon then
 			table.insert(self._glow, part)
 			self._ownGlow[part] = part.Color
@@ -518,6 +533,7 @@ function RobotRig:_wearParts(set: any)
 		top = math.max(top, PartMeshes.Rest[piece.Joint].Y + offset.Position.Y + part.Size.Y / 2)
 		part.Size *= self.Scale
 		part.Parent = self.Model
+		table.insert(self._skin, { Joint = piece.Joint, Mesh = piece.Mesh, Offset = offset, Grow = piece.Grow, Part = part })
 		table.insert(self._decor, { Parent = piece.Joint, Local = offset.Rotation + offset.Position * self.Scale, Part = part })
 		table.insert(self._parts, part)
 		if piece.Glow then
@@ -584,9 +600,128 @@ function RobotRig:GetHead(): Vector3
 end
 
 function RobotRig:SetGlow(color: Color3?)
+	self._tone = color
+	local light = self._light or 1
 	for _, part in self._glow do
-		part.Color = color or self._ownGlow[part] or self.GlowColor
+		local c = color or self._ownGlow[part] or self.GlowColor
+		part.Color = if light < 1 then Color3.new(0.05, 0.05, 0.06):Lerp(c, light) else c
 	end
+end
+
+-- How bright its lights burn, 1 = as always, 0 = out. Keeps whatever colour SetGlow gave them.
+function RobotRig:SetLight(light: number)
+	if self._light ~= light then
+		self._light = light
+		self:SetGlow(self._tone)
+	end
+end
+
+-- The clip this robot plays for a move ("Heavy" -> "HeavySpin").
+function RobotRig:ClipOf(move: string): string
+	return self._moves[move] or move
+end
+
+local function boxHit(half: Vector3, from: Vector3, direction: Vector3): number?
+	local near, far = 0, math.huge
+	for _, axis in { "X", "Y", "Z" } do
+		local o, d, h = (from :: any)[axis], (direction :: any)[axis], (half :: any)[axis]
+		if math.abs(d) < 1e-5 then
+			if math.abs(o) > h then
+				return nil
+			end
+		else
+			local a, b = (-h - o) / d, (h - o) / d
+			near, far = math.max(near, math.min(a, b)), math.min(far, math.max(a, b))
+		end
+	end
+	return if near <= far then near else nil
+end
+
+-- Where a line meets what the robot wears: `from` and `direction` in the joint's space, in studs at scale 1. Gives the
+-- point, the way the surface faces there, and its colour.
+function RobotRig:Surface(jointName: string, from: Vector3, direction: Vector3): (Vector3?, Vector3?, Color3?)
+	local best: number, point: Vector3?, normal: Vector3?, color: Color3? = math.huge, nil, nil, nil
+	for _, skin in self._skin do
+		if skin.Joint == jointName and skin.Mesh then
+			pcall(function() -- (the mesh may be gone)
+				local offset: CFrame, grow = skin.Offset, skin.Grow or 1
+				local o, d = offset:PointToObjectSpace(from) / grow, offset:VectorToObjectSpace(direction) / grow
+				local face, at = skin.Mesh:RaycastLocal(o, d)
+				if face and at then
+					local world = offset * (at * grow)
+					local far = (world - from).Magnitude
+					if far < best then
+						local v = skin.Mesh:GetFaceVertices(face)
+						local a, b, c = skin.Mesh:GetPosition(v[1]), skin.Mesh:GetPosition(v[2]), skin.Mesh:GetPosition(v[3])
+						local n = (b - a):Cross(c - a)
+						n = if n.Magnitude > 1e-8 then offset:VectorToWorldSpace(n.Unit) else -direction.Unit
+						best, point, normal = far, world, if n:Dot(direction) > 0 then -n else n
+						local ids = skin.Mesh:GetFaceColors(face)
+						local paint, tint = if ids[1] then skin.Mesh:GetColor(ids[1]) else nil, skin.Part.Color
+						color = if paint then Color3.new(paint.R * tint.R, paint.G * tint.G, paint.B * tint.B) else tint
+					end
+				end
+			end)
+		end
+	end
+	if point then
+		return point, normal, color
+	end
+	if next(self._skin) == nil then -- built from blocks
+		local joint = self._byName[jointName]
+		local function try(part: BasePart, at: CFrame)
+			if part.Transparency >= 0.9 then
+				return
+			end
+			local t = boxHit(part.Size / 2, at:PointToObjectSpace(from * self.Scale), at:VectorToObjectSpace(direction * self.Scale))
+			if t and t * direction.Magnitude < best then
+				best, point, normal, color = t * direction.Magnitude, from + direction * t, -direction.Unit, part.Color
+			end
+		end
+		try(joint.Part, CFrame.new(joint.Offset))
+		for _, d in self._decor do
+			if d.Parent == jointName and not d.Orbit and not d.Loose then
+				try(d.Part, d.Local or CFrame.new(d.Offset))
+			end
+		end
+	end
+	return point, normal, color
+end
+
+-- Puts a small piece on a joint, in the joint's space (studs at scale 1), until TakeOff(part).
+function RobotRig:PutOn(jointName: string, part: BasePart, at: CFrame)
+	part.Size *= self.Scale
+	part.Parent = self.Model
+	table.insert(self._decor, { Parent = jointName, Local = at.Rotation + at.Position * self.Scale, Part = part, Loose = true })
+	table.insert(self._parts, part)
+end
+
+function RobotRig:TakeOff(part: BasePart)
+	for i, d in self._decor do
+		if d.Part == part then
+			table.remove(self._decor, i)
+			break
+		end
+	end
+	local at = table.find(self._parts, part)
+	if at then
+		table.remove(self._parts, at)
+		table.clear(self._cframes)
+	end
+	part:Destroy()
+end
+
+-- Small loose-looking pieces of the block-built look that can break off: { Part }.
+function RobotRig:SmallPieces(): { BasePart }
+	local list = {}
+	local limit = 0.85 * self.Scale
+	for _, d in self._decor do
+		local size = d.Part.Size
+		if not d.Loose and not d.Part:IsA("MeshPart") and d.Part.Material ~= Enum.Material.Neon and math.max(size.X, size.Y, size.Z) < limit and d.Part.Transparency < 0.5 then
+			table.insert(list, d.Part)
+		end
+	end
+	return list
 end
 
 function RobotRig:Playing(): string?
@@ -606,7 +741,7 @@ function RobotRig:Lunge(studs: number, contact: number, seconds: number)
 end
 
 function RobotRig:Push(position: Vector3, direction: Vector3, power: number, where: string)
-	local base = self.Base * CFrame.new(self.Offset)
+	local base = self.Base * CFrame.new(self.Offset + Vector3.new(0, 0, self._stepIn or 0))
 	self._motion:Push(base:PointToObjectSpace(position) / self.Scale, base:VectorToObjectSpace(direction), power, where)
 end
 
@@ -689,6 +824,13 @@ function RobotRig:Play(name: string, options: any?)
 	self:_begin(anim, name, opts.Fade or DEFAULT_FADE, opts.Speed or 1)
 end
 
+local function sample(anim: any, t: number, pose: any)
+	RobotMotion.Sample(anim, t, pose)
+	if anim.Fit then
+		pose.Root += Vector3.new(0, lift(pose.Rot), 0)
+	end
+end
+
 -- Starts a move. It plays from its first moment on; only what was left of the last one fades, with the speed it had. A
 -- blow must be itself by the time it lands, so its fade ends before that.
 function RobotRig:_begin(anim: any, name: string, seconds: number, speed: number)
@@ -703,7 +845,7 @@ function RobotRig:_begin(anim: any, name: string, seconds: number, speed: number
 		else
 			seconds = math.max(seconds, if resting then 0.26 elseif anim.Down then 0.2 else 0.13)
 		end
-		RobotMotion.Sample(anim, self._time, self._first)
+		sample(anim, self._time, self._first)
 	end
 	self._motion:Blend(self._first, seconds)
 end
@@ -720,8 +862,6 @@ local function smooth(a: number): number
 	return b * b * (3 - 2 * b)
 end
 
-local sample = RobotMotion.Sample
-
 -- Fills pose = { Rot = {}, Root = Vector3 } with an animation at a time (looping ones go round).
 function RobotRig.Sample(name: string, t: number, pose: any): boolean
 	local anim = ANIMS[name]
@@ -733,7 +873,7 @@ function RobotRig.Sample(name: string, t: number, pose: any): boolean
 end
 
 -- How much the head follows LookAt, by what the robot is doing. Taunts and scenes look where they were made to.
-local WATCH = { Idle = 0.6, Walk = 0.6, Jab = 0.75, Cross = 0.75, Heavy = 0.6, Titan = 0.35, Dodge = 0.8, Block = 0.75, Hit = 0.25, Stagger = 0.2, Charge = 0.4 }
+local WATCH = { Idle = 0.6, Walk = 0.6, Jab = 0.75, Cross = 0.75, Heavy = 0.6, Titan = 0.35, Dodge = 0.8, DodgeBack = 0.8, Block = 0.75, Hit = 0.25, Stagger = 0.2, Charge = 0.4 }
 
 function RobotRig:Step(dt: number)
 	local anim = self._current
@@ -777,7 +917,10 @@ function RobotRig:Step(dt: number)
 				self._lunge = nil
 			end
 		end
-		pose.Root -= Vector3.new(0, 0, lunge.Far * k)
+		pose.Root -= Vector3.new(0, 0, lunge.Far * k * 0.45)
+		self._stepIn = -lunge.Far * k * 0.55 * self.Scale
+	else
+		self._stepIn = 0
 	end
 	local floats = self.Character ~= nil and self.Character.Float
 	local plant = 0
@@ -791,7 +934,7 @@ function RobotRig:Step(dt: number)
 		plant = 1
 	end
 	motion:Layers(pose, dt, if still then 0 elseif self._name == "Idle" then 1 else 0.35)
-	local base = self.Base * CFrame.new(self.Offset)
+	local base = self.Base * CFrame.new(self.Offset + Vector3.new(0, 0, self._stepIn or 0))
 	if motion.LookAt or motion.Look > 0.02 then
 		local hips = base * CFrame.new(self._byName.Hips.Joint + pose.Root * self.Scale) * pose.Rot.Hips
 		local torso = hips * CFrame.new(self._byName.Torso.Joint) * pose.Rot.Torso
@@ -903,7 +1046,7 @@ function RobotRig:_heavyStride(dt: number)
 end
 
 function RobotRig:_draw()
-	local base = self.Base * CFrame.new(self.Offset)
+	local base = self.Base * CFrame.new(self.Offset + Vector3.new(0, 0, self._stepIn or 0))
 	local world = self._world
 	local rootOffset = (self._pose.Root + Vector3.new(0, self._hover, 0)) * self.Scale
 	local turn = CFrame.Angles(0, self._orbit, 0)

@@ -11,6 +11,9 @@
 --   Aura(rig, color, seconds)            glow around a robot (abilities, mechanics)
 --   Fire(rig, seconds)                   burning (Inferno Drive)
 --   Shake(intensity) / ShakeOffset(dt)   camera shake, read by the presenter's camera
+--   Kick(direction, studs) / KickOffset(dt)   the camera is knocked one way and swings back (world space)
+--   ShakeScale                           0..1, the player's own setting for both
+--   Dust(position, amount, scale?)       off the floor: a heavy foot, a falling robot
 --   Sound(id, position?)                 plays a Config/Sounds name or a sound id (nothing if it is empty)
 --   Destroy()
 
@@ -104,6 +107,21 @@ function CombatEffects.new(parent: Instance?)
 	end
 	self._numberNext = 1
 
+	local dustPart = anchoredPart("Dust", self.Folder)
+	local dust = Instance.new("ParticleEmitter")
+	dust.Enabled = false
+	dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	dust.Color = ColorSequence.new(Color3.fromRGB(190, 184, 172))
+	dust.Lifetime = NumberRange.new(0.4, 0.9)
+	dust.Drag = 3
+	dust.SpreadAngle = Vector2.new(82, 82)
+	dust.Rotation = NumberRange.new(0, 360)
+	dust.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 1) })
+	dust.Parent = dustPart
+	self._dustPart, self._dust = dustPart, dust
+	self.ShakeScale = 1
+	self._kick, self._kickV = Vector3.zero, Vector3.zero
+
 	self._hits = HitSparks.new(self.Folder)
 	self._shake = 0
 	self._shakeTime = 0
@@ -120,12 +138,20 @@ function CombatEffects:Sparks(position: Vector3, color: Color3, amount: number?)
 	TweenService:Create(self._flash, TweenInfo.new(0.15), { Brightness = 0 }):Play()
 end
 
-function CombatEffects:HitSparks(position: Vector3, direction: Vector3, power: number, tint: Color3?, scale: number?)
+function CombatEffects:HitSparks(position: Vector3, direction: Vector3, power: number, tint: Color3?, scale: number?, exact: boolean?)
 	self._hits.Scale = scale or 1
 	self._hits.Calm = self.NoShake == true
 	-- Never the same spot on the armour.
-	local off = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 0.9 * (scale or 1)
+	local off = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * (if exact then 0.25 else 0.9) * (scale or 1)
 	self._hits:Hit(position + off, direction, power, tint)
+end
+
+function CombatEffects:Dust(position: Vector3, amount: number, scale: number?)
+	local k = scale or 1
+	self._dustPart.Position = position + Vector3.new(0, 0.15, 0)
+	self._dust.Speed = NumberRange.new((2 + 4 * amount) * k, (4 + 9 * amount) * k)
+	self._dust.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.4 * k), NumberSequenceKeypoint.new(1, (1 + 1.6 * amount) * k) })
+	self._dust:Emit(math.max(1, math.floor((2 + 16 * amount) * (if self.NoShake then 0.5 else 1))))
 end
 
 function CombatEffects:Shockwave(position: Vector3, color: Color3, size: number?)
@@ -223,10 +249,32 @@ function CombatEffects:ShakeOffset(dt: number, max: number): Vector3
 		return Vector3.zero
 	end
 	self._shakeTime += dt
-	local s = math.min(self._shake, 1) * max
+	local s = math.min(self._shake, 1) * max * self.ShakeScale
 	self._shake *= math.exp(-dt * 7)
 	local t = self._shakeTime * 40
 	return Vector3.new(math.noise(t, 0.3) * s, math.noise(0.7, t) * s, math.noise(t, t, 0.1) * s * 0.5)
+end
+
+function CombatEffects:Kick(direction: Vector3, studs: number)
+	if self.NoShake or direction.Magnitude < 1e-3 then
+		return
+	end
+	self._kickV += direction.Unit * studs * 34
+	if self._kickV.Magnitude > 40 then
+		self._kickV = self._kickV.Unit * 40
+	end
+end
+
+-- A stiff spring, a little under critical: out, back, and one small swing past. In small steps, so a slow frame can't upset it.
+function CombatEffects:KickOffset(dt: number): Vector3
+	local left = math.min(dt, 0.1)
+	while left > 0 do
+		local step = math.min(left, 1 / 120)
+		self._kickV += (self._kick * -190 - self._kickV * 17) * step
+		self._kick += self._kickV * step
+		left -= step
+	end
+	return self._kick * self.ShakeScale
 end
 
 function CombatEffects:Sound(id: string?, position: Vector3?, volume: number?)
