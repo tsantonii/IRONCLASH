@@ -205,7 +205,7 @@ do
 	local strumA = with(hold, { UR = { 12, 0, 12 }, FR = { 74, 0, -48 }, T = { 6, -10, 0 }, N = { 14, 0, 0 } })
 	local strumB = with(hold, { UR = { 2, 0, 18 }, FR = { 46, 0, -24 }, T = { -4, -10, 0 }, N = { -14, 0, 0 } })
 	local mill = with(hold, { UR = { 172, 0, 10 }, FR = { 0, 0, 0 }, T = { 12, -10, 0 }, N = { 20, 0, 0 } })
-	local knees = with(hold, { UR = { 12, 0, 12 }, FR = { 74, 0, -48 }, T = { 30, 0, 0 }, N = { 26, 0, 0 }, TL = { 0, 0, -16 }, TR = { 0, 0, 16 }, SL = { -113, 0, 0 }, SR = { -113, 0, 0 } })
+	local knees = with(hold, { UR = { 12, 0, 12 }, FR = { 74, 0, -48 }, T = { 30, 0, 0 }, N = { 26, 0, 0 }, TL = { 0, 0, -16 }, TR = { 0, 0, 16 }, SL = { -113, 0, 0 }, SR = { -113, 0, 0 }, At = { 0, -0.12, 0 } })
 	local kneesB = with(knees, { UR = { 2, 0, 18 }, FR = { 46, 0, -24 }, T = { 38, 0, 0 } })
 	MOVES.Emote_AirGuitar = { Loop = true, Keys = {
 		{ 0, strumA }, { 0.18, strumB }, { 0.36, strumA }, { 0.54, strumB }, { 0.72, strumA }, { 0.95, mill, "flow" }, { 1.15, strumB }, { 1.4, mill, "flow" }, { 1.6, strumB },

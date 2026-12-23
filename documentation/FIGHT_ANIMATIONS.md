@@ -49,7 +49,7 @@ server's `OutroSeconds` of 6.4. `Combat_FightMoves_Test` checks all of this.
 | 10 % (critical) | the chest is wide open with the drive showing, a second cable, dripping oil, arcs |
 
 A wound takes the paint of the plate it sits on and the robot's own light. Frozen armour also shatters. The 15 small models
-(161 to 935 triangles) are loaded once and shared by all robots; at most 14 splinters per robot are in play. Until they
+(28 to 935 triangles) are loaded once and shared by all robots; at most 14 splinters per robot are in play. Until they
 have loaded, plain parts stand in. To change one: edit `damage.py`, then
 `blender -b --factory-startup --python tools/blender/robots/player/build.py -- Extra_NAME --export --index`.
 

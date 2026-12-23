@@ -204,17 +204,17 @@ def breach(r):
 def ruin(r):
     """Wide open, with the drive inside."""
     r.joint("Torso")
-    rnd = tear(r, 33, .74, 1.12, .95, n=28, lip=.24, open_=.7, cracks=3, buckle=.035, plates=7)
-    drum(r, .6, .19, (0, .06, .07), (0, 0, 14), 3)
-    r.cyl("brass", .1, .1, (.36, .17, .08), (0, 90, 14), n=10, bevel=0)
+    rnd = tear(r, 33, .74, 1.12, .95, n=28, lip=.13, open_=.74, cracks=3, buckle=.03, plates=7)
+    drum(r, .62, .13, (0, .06, .0), (0, 0, 14), 3)
+    r.cyl("brass", .08, .1, (.37, .17, .03), (0, 90, 14), n=10, bevel=0)
     r.rod("st", (-.42, -.2, .05), (.36, -.27, .07), .035, n=6, bevel=0)
     r.rod("cr", (-.3, -.33, .05), (.2, -.36, .05), .022, n=5, bevel=0)
-    r.tube("rub", [(-.44, .1, .02), (-.3, .32, .12), (.04, .36, .13), (.38, .3, .03)], .034, n=5, steps=3)
+    r.tube("rub", [(-.44, .1, .02), (-.3, .32, .08), (.04, .36, .08), (.38, .3, .03)], .034, n=5, steps=3)
     r.tube("copper", [(.4, -.1, .04), (.34, -.24, .16), (.24, -.36, .13)], .014, n=4, steps=2)
     r.tube("copper", [(.4, -.1, .04), (.42, -.26, .19), (.38, -.4, .2)], .014, n=4, steps=2)
     # a slab of plate bent right back
-    raw(r, [("p", [Vector(p) for p in f]) for f in (((-.62, .1, .1), (-.42, .32, .3), (-.72, .5, .42), (-.86, .22, .24)),)])
-    raw(r, [("torn", [Vector((p[0], p[1], p[2] - .035)) for p in f][::-1]) for f in (((-.62, .1, .1), (-.42, .32, .3), (-.72, .5, .42), (-.86, .22, .24)),)])
+    raw(r, [("p", [Vector(p) for p in f]) for f in (((-.6, .1, .08), (-.42, .34, .13), (-.62, .46, .17), (-.74, .24, .12)),)])
+    raw(r, [("torn", [Vector((p[0], p[1], p[2] - .035)) for p in f][::-1]) for f in (((-.6, .1, .08), (-.42, .34, .13), (-.62, .46, .17), (-.74, .24, .12)),)])
     bend(r, 2.6, .07)  # lifted, so that the dark inside stays above the plate
 
 
