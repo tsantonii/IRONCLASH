@@ -162,14 +162,112 @@ local function hue(p: Vector3): number
 	return (p.X * 0.34 + p.Y * 0.42 + p.Z * 0.3 + 0.12 * math.sin(p.Y * 4 + p.X * 2)) % 1
 end
 
+-- A boot is modelled onto its shin, but as shells of its own. Finds the triangles of those, so that the boot becomes a
+-- piece that turns at the ankle ("FootL", "FootR"; its places stay measured from the knee, like the shin's).
+-- verts in studs from the knee. Returns which triangles, and how many. Pure, for tests.
+local BOOT_LOW, BOOT_HIGH = -0.83, -0.7 -- a shell that reaches below the one and stays below the other
+function MeshRobots.Boot(verts: { Vector3 }, faces: { { number } }): ({ boolean }, number)
+	local group = table.create(#verts)
+	local at: { [Vector3]: number } = {}
+	local function find(a: number): number
+		while group[a] ~= a do
+			group[a] = group[group[a]]
+			a = group[a]
+		end
+		return a
+	end
+	for i, v in verts do
+		local same = at[v]
+		group[i] = if same then find(same) else i
+		at[v] = at[v] or i
+	end
+	for _, f in faces do
+		local a = find(f[1])
+		group[find(f[2])] = a
+		group[find(f[3])] = a
+	end
+	local low, high = {}, {}
+	for i, v in verts do
+		local g = find(i)
+		low[g] = math.min(low[g] or math.huge, v.Y)
+		high[g] = math.max(high[g] or -math.huge, v.Y)
+	end
+	local list, count = table.create(#faces, false), 0
+	for i, f in faces do
+		local g = find(f[1])
+		if low[g] < BOOT_LOW and high[g] < BOOT_HIGH then
+			list[i] = true
+			count += 1
+		end
+	end
+	return list, count
+end
+
+type Cut = { Boot: boolean, Of: { [number]: { boolean } } } -- take only the boot, or everything but
+
+-- A shin's mesh as one or two pieces: { { Joint, Centre, Size, Cut? } }.
+local function cut(data: buffer, chunks: { any }, spec: any): { any }
+	local side = string.match(spec.Joint, "^Shin([LR])$")
+	if side == nil then
+		return { { Joint = spec.Joint, Centre = spec.Centre, Size = spec.Size } }
+	end
+	local of: { [number]: { boolean } } = {}
+	local boot, all = 0, 0
+	local box: { [boolean]: { Vector3 } } = { [true] = { Vector3.one * 99, Vector3.one * -99 }, [false] = { Vector3.one * 99, Vector3.one * -99 } }
+	for _, use in spec.Use do
+		local chunk = chunks[math.abs(use)]
+		local verts, _, _, faces = MeshRobots.Decode(data, chunk.At)
+		local half = chunk.Size / 2
+		local flip = Vector3.new(if use < 0 then -1 else 1, 1, 1)
+		for i, v in verts do
+			verts[i] = (chunk.Centre + v * half) * flip
+		end
+		local list, count = MeshRobots.Boot(verts, faces)
+		of[math.abs(use)] = list
+		boot += count
+		all += #faces
+		for i, f in faces do
+			local b = box[list[i]]
+			for k = 1, 3 do
+				b[1], b[2] = b[1]:Min(verts[f[k]]), b[2]:Max(verts[f[k]])
+			end
+		end
+		breathe()
+	end
+	if boot == 0 or boot == all then
+		return { { Joint = if boot == 0 then spec.Joint else "Foot" .. side, Centre = spec.Centre, Size = spec.Size } }
+	end
+	local out = {}
+	for _, foot in { false, true } do
+		local b = box[foot]
+		table.insert(out, { Joint = if foot then "Foot" .. side else spec.Joint, Centre = (b[1] + b[2]) / 2, Size = b[2] - b[1], Cut = { Boot = foot, Of = of } })
+	end
+	return out
+end
+
 -- Adds one chunk to a mesh; mirrored: the same thing for the other side of the body.
-local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: boolean, centre: Vector3, prism: boolean)
+local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: boolean, centre: Vector3, prism: boolean, only: { boolean }?, boot: boolean?)
 	local verts, normals, colors, faces = MeshRobots.Decode(data, chunk.At)
+	local used: { boolean }? = nil
+	if only then -- the vertices of the other half would count towards this one's size
+		local mine, kept = table.create(#verts, false), {}
+		for i, f in faces do
+			if only[i] == boot then
+				table.insert(kept, f)
+				mine[f[1]], mine[f[2]], mine[f[3]] = true, true, true
+			end
+		end
+		faces, used = kept, mine
+	end
 	local flip = Vector3.new(if mirrored then -1 else 1, 1, 1)
 	local half = chunk.Size / 2
 	local v, n, c = table.create(#verts), table.create(#normals), table.create(#colors)
-	local hues = if prism then table.create(#verts) else nil
+	local hues = if prism then table.create(#verts, 0) else nil
 	for i, p in verts do
+		if used and not used[i] then
+			v[i] = 0
+			continue
+		end
 		local at = (chunk.Centre + p * half) * flip
 		v[i] = mesh:AddVertex(at - centre)
 		if hues then
@@ -216,7 +314,7 @@ local function learn()
 	MeshRobots.Limit = math.clamp(MeshRobots.Triangles() + made, 12000, MeshRobots.Limit)
 end
 
-local function buildPart(data: buffer, chunks: { any }, spec: any, prism: boolean): (MeshPart, any)
+local function buildPart(data: buffer, chunks: { any }, spec: any, half: any, prism: boolean): (MeshPart, any)
 	local mesh = AssetService:CreateEditableMesh()
 	if mesh == nil then
 		learn()
@@ -226,7 +324,8 @@ local function buildPart(data: buffer, chunks: { any }, spec: any, prism: boolea
 	local fixed: any = nil
 	local ok, result = pcall(function()
 		for _, use in spec.Use do
-			addChunk(mesh, data, chunks[math.abs(use)], use < 0, spec.Centre, prism)
+			local by: Cut? = half.Cut
+			addChunk(mesh, data, chunks[math.abs(use)], use < 0, half.Centre, prism, if by then by.Of[math.abs(use)] else nil, if by then by.Boot else nil)
 		end
 		fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(mesh), { FixedSize = true })
 		if fixed == nil then
@@ -332,22 +431,24 @@ local function build(id: string): Body
 			local look = if own then nil else source.Looks[m.Group] -- PartMeshes paints the parts
 			local glows = typeof(look) == "Color3"
 			local finish = if own then FINISHES.Painted elseif glows then nil else FINISHES[look]
-			local part, mesh = buildPart(data, source.Chunks, m, prismatic and (m.Group == "paint" or m.Group == "base" or m.Group == "accent"))
 			for _, use in m.Use do
 				made += source.Chunks[math.abs(use)].Triangles
 			end
-			breathe()
-			table.insert(pieces, { Joint = m.Joint, Group = m.Group, Centre = m.Centre, Size = m.Size, Part = part, Mesh = mesh })
-			part.Name = m.Joint .. "_" .. m.Group
-			part.Size = m.Size
-			part.Material = if finish then finish.Material else Enum.Material.Neon
-			part.Reflectance = if finish then finish.Reflectance else 0
-			part.CastShadow = not glows
-			part.Color = if glows then look else Color3.new(1, 1, 1)
-			part.Anchored = true
-			part.CanCollide = false
-			part.CanQuery = false
-			part.CanTouch = false
+			for _, half in cut(data, source.Chunks, m) do
+				local part, mesh = buildPart(data, source.Chunks, m, half, prismatic and (m.Group == "paint" or m.Group == "base" or m.Group == "accent"))
+				breathe()
+				table.insert(pieces, { Joint = half.Joint, Group = m.Group, Centre = half.Centre, Size = half.Size, Part = part, Mesh = mesh })
+				part.Name = half.Joint .. "_" .. m.Group
+				part.Size = half.Size
+				part.Material = if finish then finish.Material else Enum.Material.Neon
+				part.Reflectance = if finish then finish.Reflectance else 0
+				part.CastShadow = not glows
+				part.Color = if glows then look else Color3.new(1, 1, 1)
+				part.Anchored = true
+				part.CanCollide = false
+				part.CanQuery = false
+				part.CanTouch = false
+			end
 		end
 	end)
 	if not ok then

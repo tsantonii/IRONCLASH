@@ -19,6 +19,8 @@
 	  Ground(Data) -> fn(rotations) -> how much to raise a pose so that it touches the ground
 ]]
 
+local RobotMotion = require(script.Parent.RobotMotion)
+
 local CosmeticAnimations = {}
 
 type Pose = { [string]: any }
@@ -91,14 +93,16 @@ do
 end
 
 do
+	-- Both arms on one line, up to the left: the straight one out, the other forearm beside it, across the face. The head
+	-- goes down into that elbow, the chest leans away from the raised hand and the weight sits on the bent leg.
 	local dab = {
-		UL = { 8, 0, -128 }, FL = { 0, 0, -4 }, UR = { 118, 0, -42 }, FR = { 88, 0, -20 },
-		N = { -34, 26, 0 }, T = { -12, 14, 8 }, H = { 0, 8, 0 }, TL = { 10, 0, -16 }, TR = { 22, 0, 12 }, SL = { -14, 0, 8 }, SR = { -34, 0, -6 },
+		UL = { 8, 0, -122 }, FL = { 2, 0, 0 }, UR = { 153, 40, -49 }, FR = { 41, 0, 0 },
+		N = { -34, -38, -8 }, T = { -9, -10, -7 }, H = { 0, -6, 3 }, TL = { 12, 0, -19 }, TR = { 34, 0, 13 }, SL = { -16, 0, 9 }, SR = { -56, 0, -6 },
 	}
 	local ready = { UL = { 40, 0, -20 }, UR = { 40, 0, 20 }, FL = { 80, 0, 0 }, FR = { 80, 0, 0 }, TL = { 22, 0, -8 }, TR = { 22, 0, 8 }, SL = { -40, 0, 4 }, SR = { -40, 0, -4 }, T = { -8, 0, 0 } }
 	MOVES.Emote_Dab = { Loop = true, Keys = {
 		{ 0, ready }, { 0.26, dab }, { 0.95, dab }, { 1.2, ready }, { 1.46, mirror(dab) }, { 2.15, mirror(dab) }, { 2.4, ready },
-		{ 2.62, dab }, { 2.95, mirror(dab) }, { 3.28, dab }, { 4.0, dab }, { 4.3, ready },
+		{ 2.62, dab }, { 3.02, mirror(dab) }, { 3.42, dab }, { 4.0, dab }, { 4.3, ready },
 	} }
 end
 
@@ -115,9 +119,9 @@ do
 end
 
 sway("Emote_Twist", 0.24, {
-	{ H = { 0, 34, 0 }, T = { -6, -52, 0 }, UL = { 55, 0, -28 }, UR = { 20, 0, 30 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 34, 0, -10 }, TR = { 34, 0, 10 }, SL = { -62, 0, 4 }, SR = { -62, 0, -4 }, N = { 0, 18, 0 } },
+	{ H = { 0, 21, 0 }, T = { -6, -42, 0 }, UL = { 55, 0, -28 }, UR = { 20, 0, 30 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 34, 0, -10 }, TR = { 34, 0, 10 }, SL = { -62, 0, 4 }, SR = { -62, 0, -4 }, N = { 0, 18, 0 } },
 	{ H = { 0, 0, 0 }, T = { -4, 0, 0 }, UL = { 38, 0, -28 }, UR = { 38, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 22, 0, -10 }, TR = { 22, 0, 10 }, SL = { -40, 0, 4 }, SR = { -40, 0, -4 } },
-	{ H = { 0, -34, 0 }, T = { -8, 52, 0 }, UL = { 20, 0, -30 }, UR = { 55, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 48, 0, -10 }, TR = { 48, 0, 10 }, SL = { -86, 0, 4 }, SR = { -86, 0, -4 }, N = { 0, -18, 0 } },
+	{ H = { 0, -21, 0 }, T = { -8, 42, 0 }, UL = { 20, 0, -30 }, UR = { 55, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 48, 0, -10 }, TR = { 48, 0, 10 }, SL = { -86, 0, 4 }, SR = { -86, 0, -4 }, N = { 0, -18, 0 } },
 	{ H = { 0, 0, 0 }, T = { -4, 0, 0 }, UL = { 38, 0, -28 }, UR = { 38, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 36, 0, -10 }, TR = { 36, 0, 10 }, SL = { -64, 0, 4 }, SR = { -64, 0, -4 } },
 })
 
@@ -201,7 +205,7 @@ do
 	local strumA = with(hold, { UR = { 34, 0, 8 }, FR = { 88, 0, -52 }, T = { 6, -10, 0 }, N = { 14, 0, 0 } })
 	local strumB = with(hold, { UR = { 20, 0, 14 }, FR = { 60, 0, -24 }, T = { -4, -10, 0 }, N = { -14, 0, 0 } })
 	local mill = with(hold, { UR = { 172, 0, 10 }, FR = { 0, 0, 0 }, T = { 12, -10, 0 }, N = { 20, 0, 0 } })
-	local knees = with(hold, { UR = { 34, 0, 8 }, FR = { 88, 0, -52 }, T = { 30, 0, 0 }, N = { 26, 0, 0 }, TL = { 0, 0, -16 }, TR = { 0, 0, 16 }, SL = { -92, 0, 0 }, SR = { -92, 0, 0 } })
+	local knees = with(hold, { UR = { 34, 0, 8 }, FR = { 88, 0, -52 }, T = { 30, 0, 0 }, N = { 26, 0, 0 }, TL = { 0, 0, -16 }, TR = { 0, 0, 16 }, SL = { -113, 0, 0 }, SR = { -113, 0, 0 } })
 	local kneesB = with(knees, { UR = { 20, 0, 14 }, FR = { 60, 0, -24 }, T = { 38, 0, 0 } })
 	MOVES.Emote_AirGuitar = { Loop = true, Keys = {
 		{ 0, strumA }, { 0.18, strumB }, { 0.36, strumA }, { 0.54, strumB }, { 0.72, strumA }, { 0.95, mill, "flow" }, { 1.15, strumB }, { 1.4, mill, "flow" }, { 1.6, strumB },
@@ -557,7 +561,7 @@ function CosmeticAnimations.Ground(data: any): ({ [string]: CFrame }) -> number
 	local parts = {}
 	for i, part in data.Parts do
 		local o, s = part.Offset, part.Size
-		parts[i] = { Name = part.Name, Parent = part.Parent, Joint = CFrame.new(part.Joint[1], part.Joint[2], part.Joint[3]), Middle = Vector3.new(o[1], o[2], o[3]), Half = Vector3.new(s[1], s[2], s[3]) / 2 }
+		parts[i] = { Name = part.Name, Boot = string.sub(part.Name, 1, 4) == "Shin", Parent = part.Parent, Joint = CFrame.new(part.Joint[1], part.Joint[2], part.Joint[3]), Middle = Vector3.new(o[1], o[2], o[3]), Half = Vector3.new(s[1], s[2], s[3]) / 2 }
 	end
 	local world: { [string]: CFrame } = {}
 	local function lowest(rot: { [string]: CFrame }): number
@@ -570,7 +574,12 @@ function CosmeticAnimations.Ground(data: any): ({ [string]: CFrame }) -> number
 			world[part.Name] = at
 			local half = part.Half
 			local reach = math.abs(at.RightVector.Y) * half.X + math.abs(at.UpVector.Y) * half.Y + math.abs(at.LookVector.Y) * half.Z
-			low = math.min(low, (at * part.Middle).Y - reach)
+			local bottom = (at * part.Middle).Y - reach
+			if part.Boot then -- under an upright shin the boot lies flat, whatever the knee does (RobotRig)
+				local flat = RobotMotion.Flat(at.UpVector.Y, 0)
+				bottom += ((at * Vector3.new(0, RobotMotion.AnkleY, 0)).Y - RobotMotion.Boot - bottom) * flat
+			end
+			low = math.min(low, bottom)
 		end
 		return low
 	end
@@ -589,7 +598,7 @@ function CosmeticAnimations.Compile(data: any, moves: any): { [string]: any }
 
 	local anims = {}
 	for id, move in moves do
-		local times, root, flow = {}, {}, {}
+		local times, root, flow, up = {}, {}, {}, {}
 		local tracks: { [string]: { CFrame } } = {}
 		for _, joint in JOINTS do
 			tracks[joint] = {}
@@ -605,10 +614,11 @@ function CosmeticAnimations.Compile(data: any, moves: any): { [string]: any }
 			end
 			local at = pose.At or { 0, 0, 0 }
 			-- Fit: put on the ground in every frame, not just in the keys (RobotRig does it).
+			up[i] = at[2]
 			root[i] = Vector3.new(at[1], at[2] + (if move.Fit then 0 else lift(rot)), at[3])
 		end
 		anims[id] = {
-			Name = id, Loop = move.Loop == true, Times = times, Length = times[#times], Tracks = tracks, Root = root, Flow = flow,
+			Name = id, Loop = move.Loop == true, Times = times, Length = times[#times], Tracks = tracks, Root = root, Flow = flow, Up = up,
 			Hold = move.Loop ~= true, FullBody = true, Down = move.Down == true, Cosmetic = true,
 		}
 	end

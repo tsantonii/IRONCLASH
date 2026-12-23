@@ -133,5 +133,5 @@ LINES = {"Skeleton_Ivy": "Overgrowth", "Wiring_Ivy": "Overgrowth", "Neuroptics_T
 
 
 def load():
-    from . import frame, skeletons, systems, neuroptics, wiring, shells, extras  # noqa: F401
+    from . import frame, skeletons, systems, neuroptics, wiring, shells, extras, damage  # noqa: F401
     return PARTS

@@ -64,6 +64,7 @@ for _, side in { "L", "R" } do
 	rest["Forearm" .. side] = rest["UpperArm" .. side] + J["Forearm" .. side]
 	rest["Thigh" .. side] = rest.Hips + J["Thigh" .. side]
 	rest["Shin" .. side] = rest["Thigh" .. side] + J["Shin" .. side]
+	rest["Foot" .. side] = rest["Shin" .. side] -- boots are measured from the knee too (MeshRobots.Boot)
 end
 PartMeshes.Rest = rest
 
@@ -206,8 +207,8 @@ local ORDER = { "Skeleton", "Systems", "Wiring", "Shell", "Neuroptics" }
 local COVERED = { Skeleton = true, Systems = true, Shell = true, Neuroptics = true } -- wiring has no plates to crack
 -- In a picture of one part: the joints of the frame that it hangs on.
 local HOLDERS: { [string]: { [string]: boolean } } = {
-	Skeleton = { Hips = true, ThighL = true, ThighR = true, ShinL = true, ShinR = true, UpperArmL = true, UpperArmR = true },
-	Wiring = { UpperArmL = true, UpperArmR = true, ForearmL = true, ForearmR = true, Hips = true, ThighL = true, ThighR = true, ShinL = true, ShinR = true },
+	Skeleton = { Hips = true, ThighL = true, ThighR = true, ShinL = true, ShinR = true, FootL = true, FootR = true, UpperArmL = true, UpperArmR = true },
+	Wiring = { UpperArmL = true, UpperArmR = true, ForearmL = true, ForearmR = true, Hips = true, ThighL = true, ThighR = true, ShinL = true, ShinR = true, FootL = true, FootR = true },
 }
 
 -- The id whose model to use: its own, or its category's Mk1.

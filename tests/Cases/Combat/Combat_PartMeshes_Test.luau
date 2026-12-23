@@ -18,8 +18,9 @@ return function(t)
 	for _, spec in Data.Parts do
 		JOINTS[spec.Name] = true
 	end
+	JOINTS.FootL, JOINTS.FootR = true, true -- the boots, cut from their shins
 	local GROUPS = { paint = true, base = true, fixed = true, accent = true, glow = true, ice = true, lit = true, patch = true }
-	local LIMIT = { Skeleton = 6500, Systems = 3200, Neuroptics = 1800, Wiring = 5200, Shell = 4600, Frame = 5200, WiringStand = 1000, Extra = 400 }
+	local LIMIT = { Skeleton = 6500, Systems = 3200, Neuroptics = 1800, Wiring = 5200, Shell = 4600, Frame = 5200, WiringStand = 1000, Extra = 960 } -- (the wounds of FightDamage are the big ones)
 	local CATEGORIES = { "Skeleton", "Systems", "Neuroptics", "Wiring", "Shell" }
 	local COUNT = { Skeleton = 18, Systems = 12, Neuroptics = 11, Wiring = 9, Shell = 24 }
 

@@ -6,6 +6,7 @@ local Combat = ReplicatedStorage.Shared.Combat
 local RobotRig = require(Combat.RobotRig) :: any
 local FightChoreography = require(Combat.FightChoreography) :: any
 local FightDamage = require(Combat.FightDamage) :: any
+local MeshRobots = require(Combat.MeshRobots) :: any
 local CutsceneFx = require(Combat.CutsceneFx) :: any
 require(Combat.BossScenes)
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
@@ -106,6 +107,67 @@ return function(t: any)
 		damage:Destroy()
 		rig:Destroy()
 		expect.equal(#folder:GetChildren(), 0)
+		folder:Destroy()
+	end)
+
+	t.test("a boot is found on its shin: shells of its own, low down", function()
+		-- a plate from the knee to the ankle, and a boot below it
+		local verts = {
+			Vector3.new(0, -0.1, 0), Vector3.new(1, -0.1, 0), Vector3.new(0, -0.9, 0),
+			Vector3.new(0, -0.8, 0), Vector3.new(1, -0.8, 0), Vector3.new(0, -1.2, 0), Vector3.new(1, -1.2, 0),
+		}
+		local list, count = MeshRobots.Boot(verts, { { 1, 2, 3 }, { 4, 5, 6 }, { 5, 7, 6 } })
+		expect.equal(count, 2)
+		expect.falsy(list[1])
+		expect.truthy(list[2] and list[3])
+	end)
+
+	t.test("a walking robot puts its feet on the ground and never through it", function()
+		local folder = Instance.new("Folder")
+		for _, speed in { 5, 12, 20 } do
+			local rig = RobotRig.new({ Character = "BlockBoss" }, { Parent = folder, Detail = 1, Heavy = true })
+			local highest, lowest = 0, 0
+			for i = 1, 180 do
+				rig:SetBase(CFrame.new(0, 0, -speed * i / 60))
+				rig:Step(1 / 60)
+				if i > 60 then
+					local low = math.huge
+					for _, side in { "L", "R" } do
+						for _, z in { -0.6, 0.45 } do
+							low = math.min(low, (rig._world["Foot" .. side] * (Vector3.new(0, -1.2, z) * rig.Scale)).Y / rig.Scale)
+						end
+					end
+					highest, lowest = math.max(highest, low), math.min(lowest, low)
+				end
+			end
+			expect.truthy(lowest > -0.22, `{speed}: through the floor {lowest}`)
+			expect.truthy(highest < 0.16, `{speed}: in the air {highest}`)
+			rig:Destroy()
+		end
+		folder:Destroy()
+	end)
+
+	t.test("every wound has a model, and grows on its place", function()
+		for _, stage in FightDamage.Stages do
+			for _, mark in stage.Marks do
+				expect.truthy(MeshRobots.IsPart("Extra_" .. mark.Kind), mark.Kind)
+			end
+		end
+		local folder = Instance.new("Folder")
+		local rig = RobotRig.new({ Character = "BlockBoss" }, { Parent = folder, Detail = 1 })
+		local damage = FightDamage.new(rig, { Folder = folder })
+		local seen = {}
+		for _, share in { 0.75, 0.4, 0.05 } do
+			damage:Set(share)
+			for _ = 1, 30 do
+				rig:Step(1 / 30)
+				damage:Step(1 / 30)
+			end
+			table.insert(seen, if damage._marks.Chest then damage._marks.Chest.Kind else "none")
+		end
+		expect.equal(table.concat(seen, " "), "dent breach ruin")
+		damage:Destroy()
+		rig:Destroy()
 		folder:Destroy()
 	end)
 

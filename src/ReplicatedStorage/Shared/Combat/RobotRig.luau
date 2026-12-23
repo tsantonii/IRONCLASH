@@ -15,13 +15,13 @@
 --   local rig = RobotRig.new(visual, { Scale = 1.5, Tint = color?, Name = "...", Detail = 1 })
 --     Detail 0..1: below 1 the light models, and fewer pieces of a block-built look (background robots); from 0.5 up a
 --     robot in the world also shows its parts' effects (Shared.PartAura)
---     Heavy = true: walks like a heavy machine (planted feet, servo moves) and calls rig.OnStep(position, strength)
---     each time a foot lands
+--     Heavy = true: walks and runs like a heavy machine (RobotMotion's Gait), looks about when it stands, and calls
+--     rig.OnStep(position, strength) each time a foot lands
 --     Plain = true: a player's robot keeps the look built from blocks. Humble = true: it never takes another robot's
 --     mesh memory; rig.Short says that it had to stay plain.
 --     Wait = true: a modelled robot stays unseen until its body has arrived (rig.Ready), instead of
 --     showing its block-built look first. For pictures; if there is no body to be had, that look appears after all.
---   rig:SetStride(speed)             0..1: how fast a Heavy robot walks. The others step by themselves when they are moved
+--   rig:SetStride(speed)             not needed any more: a robot steps by itself when its base is moved
 --   rig:SetMass(0..1)                how heavily it moves (a campaign character's own unless set)
 --   rig:LookAt(position?)            the head follows this point while the move allows it
 --   rig:Lunge(studs, contact, seconds)   steps into a punch: this much closer at `contact`, then back
@@ -55,17 +55,18 @@ local PartModels = require(script.Parent.Parent.PartModels)
 local P = CombatConfig.Presentation
 local DEFAULT_FADE = 0.16
 local SLIM = Vector3.new(0.58, 1, 0.58)
-local STRIDE_RESPONSE = 9 -- how fast the legs pick up or stop walking
 local HOVERS = { Idle = true, Walk = true, Victory = true } -- a floating character's own versions already float
 local HOVER_HEIGHT = 0.6
 local ORBIT_SPEED = 1.1 -- radians a second
 
--- The heavy walk. Angles in radians, positive = forward (thighs) or bent back (knees).
-local THIGH, SHIN = 1.1, 1.2 -- leg lengths in the rig's units, so the lowest foot always touches the ground
-local STEPS_PER_SECOND = { Min = 1.5, Max = 3.1 } -- it takes longer steps rather than quicker ones
 local SERVO_SPEED = 1.5 -- how fast the head and waist motors turn; they start and stop dead
 local LOOKS = { 0, 0.55, -0.55, 0.28, -0.28 } -- where a standing robot looks, one after the other
 local SOLE = { Vector3.new(0, -1.2, -0.75), Vector3.new(0, -1.2, 0.45) } -- toe and heel of a modelled boot, from the knee
+local ANKLE = Vector3.new(0, RobotMotion.AnkleY, 0)
+local SIDES = { "L", "R" }
+local ANKLE_MOST = 0.95 -- radians a boot turns against its shin
+-- Dances whose feet glide over the floor. In the others every foot stays where it was put until it steps.
+local SLIDES = { Emote_Moonwalk = true, Emote_RunningMan = true, Emote_Worm = true, Emote_Breakdance = true }
 
 -- Precompute key poses as CFrames (rotation only) and root offsets as Vector3.
 local function quatCFrame(q: { number }): CFrame
@@ -210,6 +211,7 @@ local RobotRig = {}
 RobotRig.__index = RobotRig
 RobotRig.Animations = ANIMS
 RobotRig.Strikes = STRIKES
+RobotRig.Slides = SLIDES
 
 local function newPart(name: string, size: Vector3, color: Color3, material: Enum.Material, parent: Instance): BasePart
 	local part = Instance.new("Part")
@@ -328,7 +330,10 @@ function RobotRig.new(visual: any, options: any?)
 				part.Color = part.Color:Lerp(character.Paint, 0.8)
 			end
 			part.Parent = self.Model
-			table.insert(self._decor, { Parent = piece.Joint, Local = CFrame.new(joint.Offset) * offset, Part = part })
+			local at = CFrame.new(joint.Offset) * offset
+			local side = string.match(piece.Joint, "^Shin([LR])$")
+			local boot = side and at.Y / scale < -0.9 and part.Size.Y / scale < 0.7
+			table.insert(self._decor, { Parent = if boot then "Foot" .. side else piece.Joint, Local = at, Part = part })
 			if piece.Role == "g" then
 				table.insert(self._glow, part)
 				self._ownGlow[part] = part.Color
@@ -403,9 +408,18 @@ function RobotRig.new(visual: any, options: any?)
 	self._motion.Mass = math.clamp((self._size - 0.94) / 0.24 * 0.9 + 0.12, 0, 1)
 	local walk = ANIMS[self._moves.Walk or "Walk"]
 	self._motion.LiftStyle = if walk and walk.Name == "WalkStomp" then 1.8 else 1
-	self._strideTarget, self._strideNow = 0, 0
 	self.OnFoot = nil :: ((Vector3, number) -> ())?
-	self._heavy = if opts.Heavy then { Phase = 0, Side = 1, Impact = 0, Look = 0, Want = 0, Wait = 1 } else nil
+	self._heavy = if opts.Heavy then { Look = 0, Want = 0, Wait = 1 } else nil
+	self._motion.Ankles = self._boots == true
+	for _, d in self._decor do
+		if string.sub(d.Parent, 1, 4) == "Foot" then
+			self._motion.Ankles = true
+		end
+	end
+	self._motion.Heavy = opts.Heavy == true
+	if self._motion.Heavy and character == nil then
+		self._motion.Mass = 0.75
+	end
 	self.OnStep = nil :: ((Vector3, number) -> ())?
 	self:Play("Idle", { Fade = 0 })
 	self.Model.Parent = parent
@@ -486,6 +500,7 @@ function RobotRig:_become(other: any)
 		part.Parent = self.Model
 	end
 	self.Model.PrimaryPart = self._byName.Torso.Part
+	self._motion.Ankles = other._motion.Ankles
 	other:Destroy()
 	self:_draw()
 	self.Ready = true
@@ -519,6 +534,9 @@ function RobotRig:_wear(id: string)
 	local float = if self.Character and self.Character.Float then 1 else 0 -- room above a robot that hangs in the air
 	self.ViewScale = math.max(1, self._size * (body.Height + float) / VIEW_HEIGHT)
 	self._boots = true
+	if self._motion then
+		self._motion.Ankles = true
+	end
 end
 
 -- Puts on a player's modelled parts, which are loaded.
@@ -544,14 +562,17 @@ function RobotRig:_wearParts(set: any)
 	self.GlowColor = PartMeshes.glow(set) or self.GlowColor
 	self.ViewScale = math.max(1, self._size * (top + 0.2) / VIEW_HEIGHT)
 	self._boots = true
+	if self._motion then
+		self._motion.Ankles = true
+	end
 end
 
 -- Some fighting stances crouch lower than the legs bend, which would push a modelled boot through the floor.
 function RobotRig:_ground(base: CFrame, count: number)
 	local lift = 0
-	for _, shin in { "ShinL", "ShinR" } do
+	for _, foot in { "FootL", "FootR" } do
 		for _, point in SOLE do
-			lift = math.max(lift, -base:PointToObjectSpace(self._world[shin] * (point * self.Scale)).Y)
+			lift = math.max(lift, -base:PointToObjectSpace(self._world[foot] * (point * self.Scale)).Y)
 		end
 	end
 	if lift <= 0 then
@@ -658,7 +679,8 @@ function RobotRig:Surface(jointName: string, from: Vector3, direction: Vector3):
 						best, point, normal = far, world, if n:Dot(direction) > 0 then -n else n
 						local ids = skin.Mesh:GetFaceColors(face)
 						local paint, tint = if ids[1] then skin.Mesh:GetColor(ids[1]) else nil, skin.Part.Color
-						color = if paint then Color3.new(paint.R * tint.R, paint.G * tint.G, paint.B * tint.B) else tint
+						color = if skin.Part.Material == Enum.Material.Neon then nil -- a light has no paint
+							elseif paint then Color3.new(paint.R * tint.R, paint.G * tint.G, paint.B * tint.B) else tint
 					end
 				end
 			end)
@@ -689,11 +711,20 @@ function RobotRig:Surface(jointName: string, from: Vector3, direction: Vector3):
 end
 
 -- Puts a small piece on a joint, in the joint's space (studs at scale 1), until TakeOff(part).
-function RobotRig:PutOn(jointName: string, part: BasePart, at: CFrame)
+function RobotRig:PutOn(jointName: string, part: BasePart, at: CFrame, glows: boolean?): any
 	part.Size *= self.Scale
 	part.Parent = self.Model
-	table.insert(self._decor, { Parent = jointName, Local = at.Rotation + at.Position * self.Scale, Part = part, Loose = true })
+	local entry = { Parent = jointName, Local = at.Rotation + at.Position * self.Scale, Part = part, Loose = true }
+	table.insert(self._decor, entry)
 	table.insert(self._parts, part)
+	if glows then -- burns and goes out with the robot's own lights
+		self._ownGlow[part] = part.Color
+		table.insert(self._glow, part)
+		if self._light and self._light ~= 1 then
+			self:SetGlow(self._tone)
+		end
+	end
+	return entry
 end
 
 function RobotRig:TakeOff(part: BasePart)
@@ -703,11 +734,14 @@ function RobotRig:TakeOff(part: BasePart)
 			break
 		end
 	end
-	local at = table.find(self._parts, part)
-	if at then
-		table.remove(self._parts, at)
-		table.clear(self._cframes)
+	for _, list in { self._parts, self._glow } do
+		local at = table.find(list, part)
+		if at then
+			table.remove(list, at)
+		end
 	end
+	table.clear(self._cframes)
+	self._ownGlow[part] = nil
 	part:Destroy()
 end
 
@@ -828,6 +862,19 @@ local function sample(anim: any, t: number, pose: any)
 	RobotMotion.Sample(anim, t, pose)
 	if anim.Fit then
 		pose.Root += Vector3.new(0, lift(pose.Rot), 0)
+	elseif anim.Up and not anim.Down then
+		-- Its keys stand on the ground; so does everything in between. In the air it follows the keys alone.
+		local times, i = anim.Times, 1
+		while i < #times - 1 and times[i + 1] <= t do
+			i += 1
+		end
+		local a, b = anim.Up[i], anim.Up[i + 1] or anim.Up[i]
+		local s = if times[i + 1] then math.clamp((t - times[i]) / (times[i + 1] - times[i]), 0, 1) else 0
+		local up = math.max(0, a + (b - a) * s * s * (3 - 2 * s))
+		local much = math.clamp(1 - up / 0.5, 0, 1)
+		if much > 0 then
+			pose.Root += Vector3.new(0, (up + lift(pose.Rot) - pose.Root.Y) * much, 0)
+		end
 	end
 end
 
@@ -854,12 +901,6 @@ end
 function RobotRig.Length(name: string): number
 	local anim = ANIMS[name]
 	return if anim then anim.Length else 0
-end
-
--- The heavy walk's motors: there early, then still until the next one.
-local function smooth(a: number): number
-	local b = math.min(1, a / 0.82)
-	return b * b * (3 - 2 * b)
 end
 
 -- Fills pose = { Rot = {}, Root = Vector3 } with an animation at a time (looping ones go round).
@@ -925,22 +966,26 @@ function RobotRig:Step(dt: number)
 	local floats = self.Character ~= nil and self.Character.Float
 	local plant = 0
 	local still = anim ~= nil and (anim.Down or anim.Cosmetic or anim.Hold)
+	local dance: string? = if anim and anim.Cosmetic and not anim.Down then (if SLIDES[anim.Name] then "slide" else "step") else nil
 	if floats then
 		local up = if HOVERS[self._name] or (anim and anim.Hold) then 0 else HOVER_HEIGHT
 		self._hover += (up - self._hover) * (1 - math.exp(-12 * dt))
-	elseif self._heavy then
-		self:_heavyStride(dt)
-	elseif not still then
+	elseif not still or dance then
 		plant = 1
 	end
-	motion:Layers(pose, dt, if still then 0 elseif self._name == "Idle" then 1 else 0.35)
 	local base = self.Base * CFrame.new(self.Offset + Vector3.new(0, 0, self._stepIn or 0))
+	motion:Track(base, dt)
+	if self._heavy and not floats then
+		motion:Gait(pose, base, self.Scale, dt, not still)
+		self:_lookAbout(dt)
+	end
+	motion:Layers(pose, dt, if still then 0 elseif self._name == "Idle" then 1 else 0.35)
 	if motion.LookAt or motion.Look > 0.02 then
 		local hips = base * CFrame.new(self._byName.Hips.Joint + pose.Root * self.Scale) * pose.Rot.Hips
 		local torso = hips * CFrame.new(self._byName.Torso.Joint) * pose.Rot.Torso
 		motion:Watch(pose, torso, self._byName.Head.Joint, WATCH[self._name] or 0, dt)
 	end
-	if not floats and not self._heavy then
+	if not floats then
 		local neutral = nil
 		if self._name == "Walk" then
 			neutral = self._stance
@@ -950,9 +995,10 @@ function RobotRig:Step(dt: number)
 				self._stance = neutral
 			end
 		end
-		motion:Feet(pose, self._byName, base, self.Scale, dt, plant, neutral)
-		if motion.Landed and self.OnFoot then
-			self.OnFoot(motion.Landed.Position, motion.Landed.Strength)
+		motion:Feet(pose, self._byName, base, self.Scale, dt, plant, neutral, dance)
+		local heard = self.OnStep or self.OnFoot
+		if motion.Landed and heard then
+			heard(motion.Landed.Position, motion.Landed.Strength)
 		end
 	end
 	self._orbit = (self._orbit + ORBIT_SPEED * dt) % (2 * math.pi)
@@ -963,85 +1009,57 @@ function RobotRig:Step(dt: number)
 	self:_draw()
 end
 
--- How fast the robot is moving over the ground, 0 (standing) .. 1 (walking) .. more (running).
-function RobotRig:SetStride(speed: number)
-	self._strideTarget = math.max(0, speed)
-end
+function RobotRig:SetStride(_speed: number) end
 
--- One leg through a step. `a` 0..1 is the swing (lift, swing through, stomp), 1..2 the time it carries the
--- robot. Returns the thigh and knee angles. Pure, for tests.
-function RobotRig.HeavyLeg(a: number, reach: number): (number, number)
-	if a >= 1 then
-		return reach - 2 * reach * (a - 1), 0.06 -- straight, pushing the ground back at an even speed
-	end
-	if a < 0.42 then
-		local up = smooth(a / 0.42)
-		return -reach + (reach * 1.55 + 0.3) * up, 0.06 + 0.95 * up -- lift the knee
-	elseif a < 0.62 then
-		return reach * 0.55 + 0.3, 1.01 - 0.35 * (a - 0.42) / 0.2 -- held in the air a moment
-	end
-	local down = (a - 0.62) / 0.38
-	down *= down -- faster and faster: it drops its weight on the foot
-	return reach * 0.55 + 0.3 + (reach * 0.45 - 0.3) * down, 0.66 - 0.6 * down
-end
-
-function RobotRig:_heavyStride(dt: number)
+-- Standing: the head motor turns to look somewhere, stops dead, waits.
+function RobotRig:_lookAbout(dt: number)
 	local h = self._heavy
-	local s = self._strideNow + (self._strideTarget - self._strideNow) * (1 - math.exp(-STRIDE_RESPONSE * dt))
-	self._strideNow = s
-	h.Impact *= math.exp(-9 * dt)
-	local name = self._name
-	if self._current and self._current.FullBody then
+	if self._name ~= "Idle" or self._motion._gait then
+		h.Look *= math.exp(-6 * dt)
 		return
 	end
-	local rot = self._pose.Rot
-	local function turn(part: string, cf: CFrame, w: number?)
-		local now = rot[part]
-		if now then
-			rot[part] = if w then now:Lerp(cf, w) else now * cf
-		end
+	h.Wait -= dt
+	if h.Wait <= 0 then
+		h.Wait = 1.6 + math.random() * 2.6
+		h.Want = LOOKS[math.random(#LOOKS)]
 	end
-	local w = math.clamp(s * 1.6, 0, 1)
-	if w > 0.03 then
-		local reach = 0.3 + 0.24 * math.clamp(s / 2, 0, 1)
-		local before = math.floor(h.Phase)
-		h.Phase += dt * math.clamp(0.9 + s * 1.05, STEPS_PER_SECOND.Min, STEPS_PER_SECOND.Max)
-		local landed = math.floor(h.Phase) ~= before
-		h.Phase %= 2
-		local lowest = 0
-		for i, side in { "L", "R" } do
-			local thigh, knee = RobotRig.HeavyLeg((h.Phase + i - 1) % 2, reach)
-			lowest = math.max(lowest, THIGH * math.cos(thigh) + SHIN * math.cos(thigh - knee))
-			turn("Thigh" .. side, CFrame.Angles(thigh, 0, 0), w)
-			turn("Shin" .. side, CFrame.Angles(-knee, 0, 0), w)
+	h.Look += math.clamp(h.Want - h.Look, -SERVO_SPEED * dt, SERVO_SPEED * dt)
+	local rot = self._pose.Rot
+	rot.Head *= CFrame.Angles(0, h.Look, 0)
+	rot.Torso *= CFrame.Angles(0, h.Look * 0.25, 0)
+end
+
+-- The boots. Where RobotMotion planted one it says how that lies; otherwise a boot lies flat under an upright leg near the
+-- floor and hangs from the shin in the air.
+function RobotRig:_feet(base: CFrame)
+	local world, s = self._world, self.Scale
+	local planted = self._pose.Foot
+	local floor = base.Position.Y
+	for _, side in SIDES do
+		local shin: CFrame = world["Shin" .. side]
+		if not self._motion.Ankles then
+			world["Foot" .. side] = shin
+			continue
 		end
-		-- The body rides on whichever foot is down, leans over it and turns with the step.
-		local over = if h.Phase < 1 then -1 else 1
-		h.Side += (over - h.Side) * (1 - math.exp(-11 * dt))
-		self._pose.Root = self._pose.Root:Lerp(Vector3.new(-0.13 * h.Side, lowest - THIGH - SHIN, 0), w)
-		turn("Torso", CFrame.Angles(-0.05 - 0.1 * h.Impact * w, 0.11 * h.Side * w, 0.05 * h.Side * w))
-		turn("Head", CFrame.Angles(0.07 * h.Impact * w, -0.11 * h.Side * w, 0))
-		turn("UpperArmL", CFrame.Angles(0.2 * h.Side * w - 0.12 * h.Impact * w, 0, 0))
-		turn("UpperArmR", CFrame.Angles(-0.2 * h.Side * w - 0.12 * h.Impact * w, 0, 0))
-		h.Look = 0
-		if landed then
-			h.Impact = 1
-			local foot = self._world[if h.Phase < 1 then "ShinR" else "ShinL"]
-			if self.OnStep and foot and dt > 0 then
-				local p = (foot * CFrame.new(0, -SHIN * self.Scale, 0)).Position
-				self.OnStep(Vector3.new(p.X, self.Base.Position.Y, p.Z), math.clamp(0.55 + s * 0.25, 0.55, 1))
+		local ankle = shin * (ANKLE * s)
+		local rot = shin.Rotation
+		local flat = RobotMotion.Flat(shin.UpVector.Y, (ankle.Y - floor) / s - RobotMotion.Boot)
+		if flat > 0 then
+			local look = shin.LookVector
+			look = Vector3.new(look.X, 0, look.Z)
+			if look.Magnitude > 0.05 then
+				rot = rot:Lerp(CFrame.lookAlong(Vector3.zero, look), flat)
 			end
 		end
-	elseif name == "Idle" then
-		-- Standing: the head motor turns to look somewhere, stops dead, waits.
-		h.Wait -= dt
-		if h.Wait <= 0 then
-			h.Wait = 1.6 + math.random() * 2.6
-			h.Want = LOOKS[math.random(#LOOKS)]
+		local own = planted and planted[side]
+		if own then
+			rot = rot:Lerp(base.Rotation * own[1], own[2])
 		end
-		h.Look += math.clamp(h.Want - h.Look, -SERVO_SPEED * dt, SERVO_SPEED * dt)
-		turn("Head", CFrame.Angles(0, h.Look, 0))
-		turn("Torso", CFrame.Angles(-0.05 * h.Impact, h.Look * 0.25, 0))
+		local axis, angle = shin.Rotation:ToObjectSpace(rot):ToAxisAngle()
+		if angle > ANKLE_MOST then
+			rot = shin.Rotation * CFrame.fromAxisAngle(axis, ANKLE_MOST)
+		end
+		world["Foot" .. side] = rot + ankle - rot * (ANKLE * s)
 	end
 end
 
@@ -1060,6 +1078,7 @@ function RobotRig:_draw()
 		i += 1
 		cframes[i] = cf * CFrame.new(j.Offset)
 	end
+	self:_feet(base)
 	if self._boots and self._motion._feetWeight < 0.5 and not (self._current and self._current.Down) then
 		self:_ground(base, i)
 	end

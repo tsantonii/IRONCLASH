@@ -7,8 +7,8 @@
 	(UI/RobotInspect). What each robot wears comes from the server in the player attribute "Showcase"
 	(Services/RobotShowcase); how it walks is worked out on each client, so it costs no network traffic.
 
-	They are heavy machines: they plant their feet, stomp, turn slowly and look about with servo stops
-	(RobotRig's Heavy walk).
+	They are heavy machines: every foot stays where it came down until it leaves the floor again, the knees take the weight,
+	they turn slowly and look about with servo stops (RobotRig's Heavy, RobotMotion's Gait).
 	Walking: a robot keeps its place next to a standing player and goes to the back right of a moving one, out of
 	the camera's way. Its name shines in the colours of its rarest part. It can never be left behind: the further away it is the faster it runs, it is held
 	within MAX_LAG of its place, and after a teleport it appears next to its player again.
@@ -43,7 +43,6 @@ local MAX_LAG = 7
 local TELEPORT = 45 -- further than this from its place: appear there instead of running
 local TURN = 6 -- heavy: it comes round slowly
 local STEP_DISTANCE = 75 -- how far its footsteps are heard and seen
-local STRIDE_SPEED = 8 -- studs a second that count as one normal walk
 local SHOW_DISTANCE, HIDE_DISTANCE = 130, 145
 local MAX_SHOWN = 12
 local RETRY_SECONDS = 12 -- a robot that gave way tries again
@@ -68,7 +67,6 @@ type Companion = {
 	Offset: Vector3,
 	Facing: Vector3,
 	Ground: number,
-	Lean: number,
 	NextTrick: number,
 	Placed: boolean,
 	Emote: string?, -- the dance its player does
@@ -122,11 +120,11 @@ local function footstep(player: Player, c: Companion, at: Vector3, strength: num
 		return
 	end
 	local own = player == Players.LocalPlayer
-	SoundKit.Play("HeavyStep", { Position = at, Volume = strength * (if own then 0.8 else 0.4) })
+	SoundKit.Play("HeavyStep", { Position = at, Volume = strength * (if own then 1.25 else 0.6) })
 	local dust = c.Dust
 	if dust and c.Fine and not Settings.Get("ReduceEffects") then
 		(dust.Parent :: Attachment).WorldPosition = at + Vector3.new(0, 0.15, 0)
-		dust:Emit(math.floor(4 + 5 * strength))
+		dust:Emit(math.floor(7 + 9 * strength))
 	end
 end
 
@@ -195,11 +193,11 @@ local function build(player: Player, c: Companion, fine: boolean)
 	dust.Color = ColorSequence.new(Color3.fromRGB(176, 168, 156))
 	dust.LightInfluence = 1
 	dust.Lifetime = NumberRange.new(0.35, 0.7)
-	dust.Speed = NumberRange.new(3, 6)
+	dust.Speed = NumberRange.new(5, 10)
 	dust.Drag = 5
 	dust.SpreadAngle = Vector2.new(82, 82)
 	dust.Rotation = NumberRange.new(0, 360)
-	dust.Size = NumberSequence.new(0.5, 1.7)
+	dust.Size = NumberSequence.new(0.7, 2.3)
 	dust.Transparency = NumberSequence.new(0.65, 1)
 	dust.Parent = ground
 	c.Dust = dust
@@ -262,12 +260,10 @@ local function step(c: Companion, root: BasePart, humanoid: Humanoid, dt: number
 	end
 	local ground = groundAt(c.Position, feet)
 	c.Ground += (ground - c.Ground) * (1 - math.exp(-14 * dt))
-	c.Lean += (math.clamp(pace / 30, 0, 1) * 0.12 - c.Lean) * (1 - math.exp(-6 * dt))
 
 	local at = Vector3.new(c.Position.X, c.Ground, c.Position.Z)
 	local rig = c.Rig
-	rig:SetBase(CFrame.lookAlong(at, c.Facing) * CFrame.Angles(-c.Lean, 0, 0))
-	rig:SetStride(if pace > 0.6 then pace / STRIDE_SPEED else 0)
+	rig:SetBase(CFrame.lookAlong(at, c.Facing)) -- it walks, runs and leans by itself (RobotMotion's Gait)
 	-- Dances with its player, once it has caught up.
 	local dance = if pace < 1.5 then c.Emote else nil
 	local playing = rig:Playing()
@@ -294,7 +290,7 @@ end
 
 local function track(player: Player)
 	local c: Companion = {
-		Fine = false, Level = 0, Retry = 0, Distance = 0, Position = Vector3.zero, Offset = Vector3.zero, Facing = Vector3.new(0, 0, -1), Ground = 0, Lean = 0,
+		Fine = false, Level = 0, Retry = 0, Distance = 0, Position = Vector3.zero, Offset = Vector3.zero, Facing = Vector3.new(0, 0, -1), Ground = 0,
 		NextTrick = os.clock() + math.random(5, 15), Placed = false,
 	}
 	companions[player] = c

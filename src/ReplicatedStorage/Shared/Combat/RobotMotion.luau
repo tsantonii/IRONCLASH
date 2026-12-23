@@ -12,7 +12,10 @@
 	  Weight      springs on every joint: they trail a little when a limb starts and swing past when it stops
 	  Reactions   Motion:Push: a blow turns head, chest and hips the way it came from, over whatever is playing
 	  Life        breathing, weight shifting, small corrections of the guard, eyes on the opponent
-	  Feet        planted in the world; they step when the body has moved away from them, in any direction
+	  Feet        planted in the world; they step when the body has moved away from them, in any direction. A boot turns at
+	              the ankle: flat while it carries, heel first off the floor
+	  Gait        how a heavy machine covers ground (Heavy): every foot stays where it came down until it leaves again, the
+	              knees take the weight, and faster means longer steps, not quicker ones
 
 	Joint axes: X+ leans the chest back and swings a limb forward, Y+ turns left, Z+ tips to the left (-X).
 ]]
@@ -188,6 +191,15 @@ local STEP_MAX = 1 / 60 -- springs are stepped at least this finely
 local SNAP = 6 -- moved further than this in one frame: put down there, not walked
 local THIGH_BONE = 1.1
 local SOLE_Y, TOE, HEEL = -1.2, -0.62, 0.4 -- of a boot, from the knee
+local ANKLE_Y = -0.92 -- where a boot turns, from the knee
+local BOOT = ANKLE_Y - SOLE_Y -- the ankle above the floor
+RobotMotion.AnkleY, RobotMotion.Boot = ANKLE_Y, BOOT
+
+-- How flat a boot lies: 1 on the floor under an upright shin, 0 in the air or when the robot is lying down.
+-- `up` = the shin's own up, upwards; `clear` = how far a flat sole would be above the floor (studs at scale 1).
+function RobotMotion.Flat(up: number, clear: number): number
+	return math.clamp((up - 0.3) / 0.3, 0, 1) * math.clamp((0.75 - clear) / 0.6, 0, 1)
+end
 
 local function spring(x: Vector3, v: Vector3, w: number, damping: number, dt: number): (Vector3, Vector3)
 	v += (x * (-w * w) - v * (2 * damping * w)) * dt
@@ -204,6 +216,11 @@ function RobotMotion.new(seed: number?)
 	self.Mass = 0.4 -- 0 = a lightweight, 1 = a titan
 	self.Calm = false -- no springs, no life (tests, still pictures)
 	self.LiftStyle = 1
+	self.Ankles = false -- boots of their own; else they are one with the shins
+	self.Ankle, self.Boot = ANKLE_Y, BOOT
+	self.Heavy = false -- covers ground with Gait
+	self._gait = nil :: any
+	self._gaitW, self._run, self._impact = 0, 0, 0
 	self.LookAt = nil :: Vector3?
 	self.Look = 0 -- how much the head follows LookAt right now
 	self._t = (seed or math.random()) * 100
@@ -426,8 +443,8 @@ end
 
 -- Bends one leg so that the middle of its sole is at `foot`. All in the robot's own space. Returns the turns of thigh and
 -- shin against the hips.
-local function solve(hips: CFrame, hip: Vector3, knee: Vector3, foot: Vector3, forward: Vector3, s: number): (CFrame, CFrame)
-	local a, b = knee.Magnitude, -SOLE_Y * s
+local function solve(hips: CFrame, hip: Vector3, knee: Vector3, foot: Vector3, forward: Vector3, s: number, bone: number?): (CFrame, CFrame)
+	local a, b = knee.Magnitude, bone or -SOLE_Y * s
 	local to = foot - hip
 	local d = math.clamp(to.Magnitude, math.abs(a - b) + 0.02 * s, (a + b) * 0.998)
 	local dir = if to.Magnitude > 1e-3 then to.Unit else -Vector3.yAxis
@@ -454,28 +471,204 @@ local function turnTo(from: number, to: number, much: number): number
 	return from + ((to - from + math.pi) % (2 * math.pi) - math.pi) * much
 end
 
---[[
-	Plants the feet. `rig` gives the joints (thigh and shin offsets, scaled), `base` the robot's place in the world.
-	`want` 0..1: whether this move leaves the feet to us. `neutral`: stand on the stance's own spots instead of the clip's
-	(the walk, whose legs swing by themselves).
-]]
-function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: number, want: number, neutral: any?)
-	self.Landed = nil
+-- Where the ankle is over a planted sole whose heel (-) or toe (+) has come up by `roll`; also what it stands on.
+local function ankleOver(sole: Vector3, ahead: Vector3, roll: number, boot: number, s: number): Vector3
+	local pivot = (if roll < 0 then 0.66 else -0.46) * s
+	local a = math.abs(roll)
+	local away = math.abs(pivot)
+	local along, up = away * math.cos(a) - boot * math.sin(a), away * math.sin(a) + boot * math.cos(a)
+	return sole + ahead * (pivot - math.sign(pivot) * along) + Vector3.new(0, up, 0)
+end
+
+-- The least roll that lets a leg reach its foot.
+local function rollFor(hip: Vector3, sole: Vector3, ahead: Vector3, boot: number, reach: number, s: number, most: number): number
+	if (sole + Vector3.new(0, boot, 0) - hip).Magnitude <= reach then
+		return 0
+	end
+	local way = if (sole - hip):Dot(ahead) < 0 then -1 else 1
+	local low, high = 0, if way < 0 then most else math.min(most, 0.38)
+	for _ = 1, 6 do
+		local try = (low + high) / 2
+		if (ankleOver(sole, ahead, way * try, boot, s) - hip).Magnitude > reach then
+			low = try
+		else
+			high = try
+		end
+	end
+	return way * high
+end
+
+-- Keeps up with where the robot is. Called once a frame, before Gait and Feet.
+function Motion:Track(base: CFrame, dt: number)
 	local before = self._base
 	self._base = base
 	local moved = if before then flat(base.Position - before.Position) else ZERO
-	local jump = before == nil or moved.Magnitude > SNAP or dt > 0.3
-	if jump then
-		self._feet, self._velocity = nil, ZERO
+	self._jump = before == nil or moved.Magnitude > SNAP or dt > 0.3
+	if self._jump then
+		self._feet, self._gait, self._velocity = nil, nil, ZERO
 	elseif dt > 0 then
-		self._velocity = self._velocity:Lerp(limit(moved / dt, 30), 1 - math.exp(-14 * dt))
+		self._velocity = self._velocity:Lerp(limit(moved / dt, 40), 1 - math.exp(-14 * dt))
 	end
+end
+
+--[[
+	The heavy walk and run, once the robot is moving: the feet, and what the body does over them. One count of `Phase` is one
+	step: the left foot comes down at 0, the right one at 1. `D` = how long a foot stays down, in steps: over 1 there are
+	moments on both feet (a walk), under 1 moments on none (a run). Feet() bends the legs to match.
+]]
+local STANCE = 2.5 -- how far the body travels over one planted foot, at most
+function Motion:Gait(pose: Pose, base: CFrame, s: number, dt: number, allowed: boolean)
+	local v: Vector3 = self._velocity
+	local u = v.Magnitude / s
+	local feet, g = self._feet, self._gait
+	self.Landed = nil
+	self._impact *= math.exp(-8 * dt)
+	if g and (u < 0.55 or not allowed) then -- comes to a halt: a foot in the air is put down
+		for _, f in feet do
+			if f.Air then
+				f.S, f.From, f.FromYaw, f.Up0, f.Pitch0 = 0, f.P, f.Yaw, f.Up, f.Pitch or 0
+				f.For, f.Lift, f.Far, f.Air = 0.24, 0, 0.7, false
+			end
+		end
+		self._gait, g = nil, nil
+	elseif g == nil and feet and allowed and u > 0.95 then
+		local ahead = v.Unit
+		local leftLast = feet.L.P:Dot(ahead) < feet.R.P:Dot(ahead)
+		g = { Phase = if leftLast then 1.2 else 0.2, D = 1.2 }
+		for _, f in feet do
+			f.S, f.Air = nil, false
+		end
+		self._gait = g
+	end
+	self._gaitW += ((if g then 1 else 0) - self._gaitW) * (1 - math.exp(-(if g then 9 else 6) * dt))
+	if g then
+		local often = math.clamp(1.4 + 0.14 * u, 1.5, 3.3) * (1.05 - 0.12 * self.Mass)
+		local length = u / often
+		g.D += (math.clamp(STANCE / math.max(length, 0.1), 0.36, 1.2) - g.D) * (1 - math.exp(-10 * dt))
+		local D = g.D
+		g.Phase = (g.Phase + dt * often) % 2
+		g.Often = often
+		local ahead = if v.Magnitude > 1e-3 then v.Unit else base.LookVector
+		local run = math.clamp((1.05 - D) / 0.4, 0, 1)
+		self._run += (run - self._run) * (1 - math.exp(-6 * dt))
+		local travel = math.min(D * length, STANCE) * s
+		for side, f in feet do
+			local at = if side == "L" then g.Phase else (g.Phase + 1) % 2
+			if at < D then
+				if f.Air then
+					local strength = math.clamp(0.5 + 0.035 * u, 0.5, 1)
+					f.Air, f.Up, f.Pitch = false, 0, 0
+					self.Landed = { Position = Vector3.new(f.P.X, base.Position.Y, f.P.Z), Strength = strength, Side = side }
+					self._impact = strength
+					if not self.Calm then
+						self._rattle = math.max(self._rattle, 0.55 * strength)
+						self._react.Torso.V += Vector3.new(-1.5, 0, 0) * strength
+						self._react.Head.V += Vector3.new(-1.9, 0, 0) * strength
+					end
+				end
+				f.P = Vector3.new(f.P.X, base.Position.Y, f.P.Z)
+			else
+				local a = (at - D) / (2 - D)
+				if not f.Air then
+					f.Air, f.From, f.FromYaw, f.A0 = true, f.P, f.Yaw, a
+					f.Roll0 = f.Rolled or 0
+				end
+				a = math.clamp((a - f.A0) / math.max(1 - f.A0, 0.05), 0, 1)
+				local left = (2 - at) / often
+				local wide = base.RightVector * ((if side == "L" then -0.44 else 0.44) * s)
+				local to = flat(base.Position) + v * left + ahead * (travel * 0.42) + flat(wide)
+				local e = a * a * (3 - 2 * a)
+				local p = flat(f.From):Lerp(to, e)
+				f.P = Vector3.new(p.X, base.Position.Y, p.Z)
+				f.Yaw = turnTo(f.FromYaw, yawOf(base.LookVector), e)
+				-- A machine this heavy never hangs in the air: the toe leaves late, the boot is held up while the other one
+				-- carries, and it has come down to the floor again by the time that one lets go. A stomp.
+				local gap = math.clamp((1 - D) / (2 - D), 0.08, 0.36) -- the part of a swing with no foot on the floor
+				local top, near = 0.5, 1 - gap
+				local up
+				if a < gap * 0.8 then
+					up = 0.14 * (a / (gap * 0.8)) ^ 1.5
+				elseif a < top then
+					local x = (a - gap * 0.8) / (top - gap * 0.8)
+					up = 0.14 + 0.86 * x * x * (3 - 2 * x)
+				elseif a < near then
+					up = 1 - 0.86 * ((a - top) / (near - top)) ^ 2.2
+				else
+					up = 0.14 * (1 - (a - near) / gap)
+				end
+				f.Up = (0.3 + 0.32 * run) * (0.8 + 0.2 * self.LiftStyle) * s * up
+				f.Pitch = f.Roll0 * (1 - a) ^ 1.6 + 0.3 * math.sin(math.pi * a) * a
+			end
+		end
+	end
+	local w = self._gaitW
+	if w < 0.02 then
+		return
+	end
+	-- The body: rides over the foot that carries, sinks into it, leans the way it goes, turns against the hips.
+	local phase, D, often = 0, 1.2, 2
+	if g then
+		phase, D, often = g.Phase, g.D, g.Often
+		self._phase = phase
+	else
+		phase = self._phase or 0
+	end
+	local run = self._run
+	local q = phase % 1
+	local down = math.min(D, 1)
+	local y = -0.1 - 0.07 * run
+	if q < down then
+		y -= (0.1 + 0.1 * run + 0.05 * self.Mass) * math.sin(math.pi * (q / down) ^ 0.7)
+	else
+		local x = (q - down) / (1 - down)
+		local off = (1 - down) / often
+		y += math.min(0.08, 20 / s * off * off / 8) * 4 * x * (1 - x)
+	end
+	local over = math.sin(math.pi * phase) -- +1: on the left foot
+	local swing = math.cos(math.pi * phase) -- +1: the left leg is in front
+	local arms = math.cos(math.pi * phase - 0.4)
+	pose.Root = pose.Root:Lerp(Vector3.new(-0.13 * (1 - 0.45 * run) * over, y, 0), w)
+	local rot = pose.Rot
+	local lean = 0.05 + 0.011 * math.min(u, 24)
+	local hit = self._impact
+	local function to(joint: string, x: number, y2: number, z: number)
+		rot[joint] = rot[joint]:Lerp(CFrame.Angles(x, y2, z), w)
+	end
+	to("Hips", -0.35 * lean, -0.15 * swing, -0.045 * over)
+	to("Torso", -0.65 * lean - 0.09 * hit, 0.27 * swing, 0.075 * over)
+	to("Head", 0.75 * lean - 0.05 * hit, -0.12 * swing, -0.03 * over)
+	local far = 0.34 + 0.26 * run
+	local bend = 0.5 + 0.65 * run
+	to("UpperArmL", -0.02 - far * arms, 0, -0.2 - 0.05 * hit)
+	to("UpperArmR", -0.02 + far * arms, 0, 0.2 + 0.05 * hit)
+	to("ForearmL", bend - 0.22 * arms - 0.12 * hit, 0, 0.12)
+	to("ForearmR", bend + 0.22 * arms - 0.12 * hit, 0, -0.12)
+end
+
+--[[
+	Plants the feet. `rig` gives the joints (thigh and shin offsets, scaled), `base` the robot's place in the world.
+	`want` 0..1: whether this move leaves the feet to us. `neutral`: stand on the stance's own spots instead of the clip's
+	(the walk, whose legs swing by themselves). `dance`: "step" = small lifts are the clip's own and its feet are followed
+	closely, in quick steps; "slide" = the feet glide where the clip has them, only never through or above the floor.
+	Fills pose.Foot: { [side] = { how the boot is turned (the robot's space), weight } }.
+]]
+function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: number, want: number, neutral: any?, dance: string?)
+	local walking = self._gait ~= nil
+	if not walking then
+		self.Landed = nil
+	end
+	local boots: { [string]: any } = (pose :: any).Foot or {}
+	;(pose :: any).Foot = boots
+	boots.L, boots.R = nil, nil
+	local jump = self._jump
 	self._feetWeight += (want - self._feetWeight) * (if jump then 1 else 1 - math.exp(-16 * dt))
 	local w = self._feetWeight
 	if w < 0.02 then
-		self._feet = nil
+		self._feet, self._gait = nil, nil
 		return
 	end
+	local ankles = self.Ankles
+	local bone, boot = (if ankles then -self.Ankle else -SOLE_Y) * s, (if ankles then self.Boot else 0) * s
 	local rot = pose.Rot
 	local hipsAt = joints.Hips.Joint + pose.Root * s
 	local hips = CFrame.new(hipsAt) * rot.Hips
@@ -486,8 +679,12 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 	local spots = {}
 	for _, side in { "L", "R" } do
 		local shin = pelvis * CFrame.new(joints["Thigh" .. side].Joint) * source["Thigh" .. side] * CFrame.new(joints["Shin" .. side].Joint) * source["Shin" .. side]
-		local p = shin * Vector3.new(0, SOLE_Y * s, 0)
-		spots[side] = { At = p, Yaw = yawOf(shin.LookVector), Free = if neutral then 0 else math.clamp((p.Y / s - 0.34) / 0.3, 0, 1) }
+		local p = shin * Vector3.new(0, -bone, 0) - Vector3.new(0, boot, 0)
+		local free = if neutral or walking then 0 elseif dance then math.clamp((p.Y / s - 0.09) / 0.2, 0, 1) else math.clamp((p.Y / s - 0.34) / 0.3, 0, 1)
+		if dance then
+			free = math.max(free, math.clamp((0.62 - shin.UpVector.Y) / 0.25, 0, 1)) -- lying, kneeling, upside down
+		end
+		spots[side] = { At = p, Yaw = yawOf(shin.LookVector), Free = free }
 	end
 
 	local feet = self._feet
@@ -515,10 +712,10 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 			late = f.S / f.For
 		end
 	end
-	if swinging == nil or (late > 0.7 and pace > 2.2) then
+	if not walking and dance ~= "slide" and (swinging == nil or (late > 0.7 and pace > 2.2) or (dance and late > 0.55)) then
 		local worst, far = nil, 0
 		for side, f in feet do
-			if f.S == nil then
+			if f.S == nil and spots[side].Free < 0.5 then
 				local p, yaw = goal(side)
 				local turned = math.abs((yaw - f.Yaw + math.pi) % (2 * math.pi) - math.pi)
 				local off = (p + velocity * 0.1 - f.P).Magnitude / s + math.max(0, turned - 0.5) * 0.6
@@ -527,21 +724,34 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 				end
 			end
 		end
-		local limitNow = if pace > 0.5 then 0.2 else 0.32
+		local limitNow = if dance then 0.17 elseif pace > 0.5 then 0.2 else 0.32
 		if worst and far > limitNow then
 			local f = feet[worst]
-			f.S, f.From, f.FromYaw = 0, f.P, f.Yaw
+			f.S, f.From, f.FromYaw, f.Up0, f.Pitch0 = 0, f.P, f.Yaw, 0, 0
 			f.For = math.clamp(0.3 - 0.022 * pace - 0.06 * math.max(0, far - 0.8), 0.14, 0.3) * slow
 			f.Lift = (0.13 + 0.12 * math.min(far, 1.4)) * self.LiftStyle
 			f.Far = far
+			if dance then
+				f.For, f.Lift = 0.15, 0.08 + 0.12 * math.min(far, 1)
+			end
 		end
 	end
 
-	local footAt = {}
+	local footAt, pitch = {}, {}
 	local stand, standing = ZERO, 0
 	for side, f in feet do
 		local p, yaw = goal(side)
-		if f.S then
+		pitch[side] = 0
+		if walking then
+			pitch[side] = if f.Air then f.Pitch or 0 else 0
+			if not f.Air then
+				f.Yaw = turnTo(f.Yaw, yawOf(base.LookVector), 1 - math.exp(-2.5 * dt))
+			end
+		elseif dance == "slide" then
+			f.P, f.Yaw, f.Up, f.S = p, yaw, 0, nil
+			stand += f.P
+			standing += 1
+		elseif f.S then
 			f.S += dt
 			local a = math.clamp(f.S / f.For, 0, 1)
 			local remaining = math.max(0, f.For - f.S)
@@ -549,7 +759,8 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 			local e = a * a * (3 - 2 * a)
 			f.P = f.From:Lerp(to, e)
 			f.Yaw = turnTo(f.FromYaw, yaw, e)
-			f.Up = f.Lift * s * math.sin(math.pi * a ^ 0.85)
+			f.Up = f.Lift * s * math.sin(math.pi * a ^ 0.85) + (f.Up0 or 0) * (1 - a * a)
+			pitch[side] = (f.Pitch0 or 0) * (1 - e) - 0.3 * math.min(f.Far, 1) * math.sin(math.pi * a) * (1 - a)
 			if a >= 1 then
 				f.S, f.Up = nil, 0
 				local strength = math.clamp(0.25 + 0.35 * f.Far + 0.12 * pace, 0.2, 1)
@@ -560,7 +771,7 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 				end
 			end
 		else
-			f.Yaw = turnTo(f.Yaw, yaw, 1 - math.exp(-3.5 * dt)) -- turning on the ball of the foot
+			f.Yaw = turnTo(f.Yaw, yaw, 1 - math.exp(-(if dance then 14 else 3.5) * dt)) -- turning on the ball of the foot
 			stand += f.P
 			standing += 1
 		end
@@ -570,24 +781,35 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 			f.S = nil
 			f.Up = math.max(0, (base * spots[side].At).Y - base.Position.Y) * free
 		end
-		footAt[side] = base:PointToObjectSpace(f.P + Vector3.new(0, f.Up, 0))
+		footAt[side] = base:PointToObjectSpace(Vector3.new(f.P.X, base.Position.Y, f.P.Z) + Vector3.new(0, f.Up, 0))
 	end
 
 	-- The weight goes over the foot that stays down; the knees give when a foot is far off.
 	local toward = ZERO
-	if standing == 1 then
+	if standing == 1 and not walking then
 		toward = limit(flat(base:PointToObjectSpace(stand)) * 0.2, 0.16 * s)
 	end
 	self._shift = self._shift:Lerp(toward, 1 - math.exp(-9 * dt))
 	local shift = Vector3.new(self._shift.X, 0, self._shift.Z * 0.5) * w
+	local most = if walking then 0.95 elseif self._gaitW > 0.3 then 0.7 else 0.4
+	local ahead = {}
+	for side, f in feet do
+		ahead[side] = flat(base:VectorToObjectSpace(CFrame.Angles(0, f.Yaw, 0).LookVector)).Unit
+	end
 	local drop = 0
-	for side in feet do
-		local hip = (hips + shift) * joints["Thigh" .. side].Joint
-		local reach = (joints["Shin" .. side].Joint.Magnitude - SOLE_Y * s) * 0.985
-		local to = footAt[side] - hip
-		if to.Magnitude > reach and spots[side].Free < 0.5 then
-			local across = math.min(flat(to).Magnitude, reach * 0.95)
-			drop = math.max(drop, -to.Y - math.sqrt(reach * reach - across * across))
+	for side, f in feet do
+		if spots[side].Free < 0.5 and not (walking and f.Air) then
+			local hip = (hips + shift) * joints["Thigh" .. side].Joint
+			local reach = (joints["Shin" .. side].Joint.Magnitude + bone) * 0.985
+			local target = footAt[side]
+			if ankles then
+				target = ankleOver(target, ahead[side], rollFor(hip, target, ahead[side], boot, reach, s, most), boot, s)
+			end
+			local to = target - hip
+			if to.Magnitude > reach then
+				local across = math.min(flat(to).Magnitude, reach * 0.95)
+				drop = math.max(drop, -to.Y - math.sqrt(reach * reach - across * across))
+			end
 		end
 	end
 	shift -= Vector3.new(0, math.min(math.max(drop, 0), 0.7 * s) * w, 0)
@@ -595,18 +817,30 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 	hips += shift
 
 	for side, f in feet do
-		local forward = base:VectorToObjectSpace(CFrame.Angles(0, f.Yaw, 0).LookVector)
-		forward = (forward + hips.LookVector * 0.5).Unit
+		local forward = (ahead[side] + hips.LookVector * 0.5).Unit
 		local hip = hips * joints["Thigh" .. side].Joint
 		local foot = footAt[side]
-		local thigh, shin = solve(hips, hip, joints["Shin" .. side].Joint, foot, forward, s)
-		-- The boot is stiff: whichever end of it points down has to stay above the floor.
-		local leg = hips.Rotation * thigh * shin
-		local low = math.min(0, leg:VectorToWorldSpace(Vector3.new(0, 0, TOE * s)).Y, leg:VectorToWorldSpace(Vector3.new(0, 0, HEEL * s)).Y)
-		if low < -0.01 and spots[side].Free < 0.5 then
-			thigh, shin = solve(hips, hip, joints["Shin" .. side].Joint, foot - Vector3.new(0, low, 0), forward, s)
-		end
+		local thigh, shin
 		local use = w * (1 - spots[side].Free)
+		if ankles then
+			local roll = pitch[side]
+			local reach = (joints["Shin" .. side].Joint.Magnitude + bone) * 0.985
+			local least = rollFor(hip, foot, ahead[side], boot, reach, s, most)
+			if math.abs(least) > math.abs(roll) then
+				roll = least
+			end
+			f.Rolled = roll
+			thigh, shin = solve(hips, hip, joints["Shin" .. side].Joint, ankleOver(foot, ahead[side], roll, boot, s), forward, s, bone)
+			boots[side] = { CFrame.lookAlong(ZERO, ahead[side]) * CFrame.Angles(roll, 0, 0), use }
+		else
+			thigh, shin = solve(hips, hip, joints["Shin" .. side].Joint, foot, forward, s)
+			-- The boot is stiff: whichever end of it points down has to stay above the floor.
+			local leg = hips.Rotation * thigh * shin
+			local low = math.min(0, leg:VectorToWorldSpace(Vector3.new(0, 0, TOE * s)).Y, leg:VectorToWorldSpace(Vector3.new(0, 0, HEEL * s)).Y)
+			if low < -0.01 and spots[side].Free < 0.5 then
+				thigh, shin = solve(hips, hip, joints["Shin" .. side].Joint, foot - Vector3.new(0, low, 0), forward, s)
+			end
+		end
 		rot["Thigh" .. side] = rot["Thigh" .. side]:Lerp(thigh, use)
 		rot["Shin" .. side] = rot["Shin" .. side]:Lerp(shin, use)
 	end
@@ -615,7 +849,8 @@ end
 -- Forgets everything that was still swinging (a jump in time).
 function Motion:Reset()
 	self._blend = nil
-	self._feet, self._base = nil, nil
+	self._feet, self._base, self._gait = nil, nil, nil
+	self._gaitW, self._impact = 0, 0
 	table.clear(self._last)
 	table.clear(self._speed)
 	self._rootSpeed = ZERO
