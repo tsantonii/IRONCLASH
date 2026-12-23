@@ -22,6 +22,7 @@
 	  isLoaded(p)  area(p, name) -> frozen copy?  update(p, name, fn)  now()  rng  log(message)
 	  get/add/spend/canAfford(p, currency, amount, reason)  purchase(p, currency, cost, reason, area, fn)
 	  components(p)  component(p, uid)  count(p)  capacity(p)  isEquipped(p, uid)
+	  setBonusCapacity(p, source, amount) -> (ok, err?)      live extra space, not saved by Core
 	  grantPart(p, definitionId, rarity, source, opts)  transfer(from, to, uid, reason, opts)
 	  takeOut(p, uid, reason, opts)  putBack(p, component, reason, opts)      (the market; nil = market closed)
 	  boosts(p)  addBoost(p, id, kind, value, seconds, source)  luck(p) -> total, breakdown  clickState(p)
