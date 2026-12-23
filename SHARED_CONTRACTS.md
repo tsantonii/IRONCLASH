@@ -462,6 +462,11 @@ No schema change: the new saved tables in `Progression` are optional.
 - No change to fights, stats, saves or character ids. See documentation/ROBOT_MODELS.md.
 - v1.13: `Combat_GetBody` also takes a component's DefinitionId (players' parts are modelled too) and allows bursts of 60, 15 a second. `PartIcon` (Person 3, please review) and `World/Companions`, `World/ShopStall` show these models; how they are called is unchanged.
 
+### 11k. Bought inventory space **(Implemented by Person 1 for Person 4, v1.14)**
+
+- Reward kind `InventorySpace` (`{ Kind, Amount }`): that much more room for parts, forever. Saved in `Entitlements.InventorySpace`, applied with `InventoryService.SetBonusCapacity(player, "Store:InventorySpace", total)` when data loads and when it is bought. At most `Config.Inventory.MaxBonus.Capacity` in all; past that, buying answers `space_full`.
+- `CoreClient` keeps changes that arrive before the profile and applies them to it. Before, they were lost.
+
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
@@ -750,3 +755,4 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.11 | 2026-12-22 | Section 11h: next fight on the result card, versus screen instead of the spiral, `RobotMath` and `BestParts` shared modules. No new remotes, no schema change. |
 | 1.12 | 2026-12-22 | Section 11i: modelled bodies for all 60 campaign robots, one new remote (`Combat_GetBody`), `RobotRig.ViewScale`. No schema change. |
 | 1.13 | 2026-12-22 | Section 11i: modelled meshes for players' 74 parts, served by `Combat_GetBody`. No new remote, no schema change. |
+| 1.14 | 2026-12-23 | Section 11k: `InventorySpace` rewards (store product), early client updates kept until the profile arrives. New optional field `Entitlements.InventorySpace`, no version change. |

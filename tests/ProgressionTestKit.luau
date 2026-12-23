@@ -133,7 +133,7 @@ function Kit.new(opts)
 		methods(base.data, { isLoaded = "IsLoaded", area = "GetArea", update = "Update" }),
 		methods(base.s.currency, { get = "Get", add = "Add", spend = "Spend", canAfford = "CanAfford", purchase = "Purchase" }),
 		methods(base.s.inventory, {
-			components = "GetComponents", component = "GetComponent", count = "Count", capacity = "Capacity",
+			components = "GetComponents", component = "GetComponent", count = "Count", capacity = "Capacity", setBonusCapacity = "SetBonusCapacity",
 			grantPart = "GrantSpecific", transfer = "TransferComponent", takeOut = "TakeOut", putBack = "PutBack",
 		}),
 		methods(base.s.loadouts, { isEquipped = "IsEquipped" }),

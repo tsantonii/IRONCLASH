@@ -151,6 +151,7 @@ Created on the Creator Dashboard by KirkRevived on 2026-12-21. Prices are set th
 | Vault of Cores (600) | Product | 3749742418 | 449 |
 | Luck Boost (30 min) | Product | 3749742557 | 19 |
 | Scrap Boost (30 min) | Product | 3749742639 | 15 |
+| +50 Inventory Space | Product | not created yet, `Id = 0` in config | 49 |
 
 - **2x Luck stays off sale.** It changes random odds, and an on-sale pass is listed in the experience's public Store tab, where our regional check for paid random items can't run. Developer products aren't listed anywhere, so Luck Boost is fine: the server hides it in restricted regions.
 - **Still to do:** buy each one with a test account on a live server. Check the benefit, rejoin, and check it wasn't paid twice. In Studio without API access `SaveNow` is always false, so test purchases there are never confirmed to Roblox.

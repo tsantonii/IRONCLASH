@@ -4,6 +4,11 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-23 · `core-systems` · The owner's third list, built by Person 1 across the areas (each owner please review your part):
+  - **Robots:** a "+" by the part count opens a pop-up for +50 inventory space (49 Robux; "Coming soon" until the product exists). Bulk sell and salvage pick by any of the 15 rarities.
+  - **World:** a full city round the arena with a giant robot under construction and a moving train.
+  - **Fix:** changes sent while a player's profile was still loading no longer get lost.
+  - SHARED_CONTRACTS v1.14. 743 tests passing.
 - 2026-12-22 · `core-systems` · The owner's second list, built by Person 1 across the areas (each owner please review your part):
   - **Fights:** a versus screen replaces the spiral. After a win: "Next" button and an "Auto next fight" switch (campaign and casual).
   - **Robots:** "Equip best" puts on your strongest parts; what got better pops up in green.

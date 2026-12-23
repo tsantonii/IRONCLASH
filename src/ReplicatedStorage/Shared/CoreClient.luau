@@ -191,6 +191,17 @@ function CoreClient.Start()
 	end
 	started = true
 
+	-- What the server sends while the profile is still on its way is kept and applied to it, in order. (A profile that
+	-- already has a change isn't harmed by getting it again.)
+	local early: { () -> () }? = {}
+	local function whenReady(apply: () -> ())
+		if early then
+			table.insert(early, apply)
+		else
+			apply()
+		end
+	end
+
 	;(Net.client("Core_ClickResult") :: any).OnClientEvent:Connect(function(result)
 		if profile and type(result) == "table" and type(result.Balance) == "number" then
 			local currencies = table.clone(profile.Currencies)
@@ -200,9 +211,9 @@ function CoreClient.Start()
 		CoreClient.ClickConfirmed:Fire(result)
 	end)
 	;(Net.client("Core_DataChanged") :: any).OnClientEvent:Connect(function(area, snapshot)
-		if profile then
+		whenReady(function()
 			if area == "Limits" then
-				-- Not a saved area: updates the profile's MaxLoadouts and Capacity (upgrades, game passes).
+				-- Not a saved area: updates the profile's MaxLoadouts and Capacity (upgrades, game passes, bought space).
 				if type(snapshot) == "table" then
 					profile.MaxLoadouts = snapshot.MaxLoadouts
 					profile.Capacity = snapshot.Capacity
@@ -210,19 +221,21 @@ function CoreClient.Start()
 			else
 				profile[area] = snapshot
 			end
-		end
+		end)
 		CoreClient.DataChanged:Fire(area, snapshot)
 	end)
 	;(Net.client("Core_InventoryChanged") :: any).OnClientEvent:Connect(function(delta)
-		if profile and type(delta) == "table" then
-			local components = table.clone(profile.Components)
-			for _, uid in delta.Removed or {} do
-				components[uid] = nil
-			end
-			for _, component in delta.Added or {} do
-				components[component.Uid] = component
-			end
-			profile.Components = components
+		if type(delta) == "table" then
+			whenReady(function()
+				local components = table.clone(profile.Components)
+				for _, uid in delta.Removed or {} do
+					components[uid] = nil
+				end
+				for _, component in delta.Added or {} do
+					components[component.Uid] = component
+				end
+				profile.Components = components
+			end)
 		end
 		CoreClient.InventoryChanged:Fire(delta)
 	end)
@@ -242,6 +255,11 @@ function CoreClient.Start()
 			local reply = invoke("Core_GetProfile")
 			if reply.ok then
 				profile = reply.Profile
+				local waiting = early or {}
+				early = nil
+				for _, apply in waiting do
+					apply()
+				end
 				CoreClient.Ready:Fire(profile)
 				return
 			end

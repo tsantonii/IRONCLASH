@@ -494,6 +494,8 @@ function GameData.Start()
 	CoreClient.DataChanged:Connect(function(area)
 		if area == "Currencies" then
 			changed:Fire("Currencies")
+		elseif area == "Limits" then
+			changed:Fire("Inventory") -- room for more parts
 		elseif area == "Loadouts" then
 			changed:Fire("Robots")
 		elseif area == "Collection" then

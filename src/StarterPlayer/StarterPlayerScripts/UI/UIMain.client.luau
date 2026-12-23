@@ -74,6 +74,7 @@ end
 for name, mod in {
 	FightScreens = FightScreens,
 	FlyingScreens = require(WorldFolder:WaitForChild("FlyingScreens")),
+	SkyTrain = require(WorldFolder:WaitForChild("SkyTrain")),
 	Crowd = Crowd,
 	Sprint = Sprint,
 	WeldFx = WeldFx,

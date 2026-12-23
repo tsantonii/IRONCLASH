@@ -139,6 +139,7 @@ local core = {
 	component = InventoryService.GetComponent,
 	count = InventoryService.Count,
 	capacity = InventoryService.Capacity,
+	setBonusCapacity = InventoryService.SetBonusCapacity,
 	isEquipped = LoadoutService.IsEquipped,
 	grantPart = InventoryService.GrantSpecific,
 	transfer = InventoryService.TransferComponent,
