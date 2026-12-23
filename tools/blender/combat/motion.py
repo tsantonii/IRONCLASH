@@ -75,6 +75,14 @@ def world(rot, root=(0, 0, 0)):
     return out
 
 
+ANKLE_Y, BOOT = -.92, .28  # RobotMotion.AnkleY, .Boot
+
+
+def flat(up):
+    """RobotMotion.Flat(up, 0)."""
+    return min(1.0, max(0.0, (up - .3) / .3))
+
+
 def lowest(rot):
     low, which = 1e9, None
     w = world(rot)
@@ -83,6 +91,8 @@ def lowest(rot):
         m = q.to_matrix()
         reach = (abs(m[1][0]) * size[0] + abs(m[1][1]) * size[1] + abs(m[1][2]) * size[2]) / 2
         y = (p + q @ Vector(mid)).y - reach
+        if name.startswith("Shin"):  # the boot turns at the ankle and lies flat under a shin that is upright enough
+            y += ((p + q @ Vector((0, ANKLE_Y, 0))).y - BOOT - y) * flat(m[1][1])
         if y < low:
             low, which = y, name
     return low, which

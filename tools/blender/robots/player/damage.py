@@ -82,15 +82,23 @@ def fissure(r, rnd, start, angle, length, wide, slot="hole", lift=.012, edge="sc
     raw(r, faces)
 
 
-def tear(r, seed, R, wide=1, tall=1, n=22, lip=.17, open_=.62, cracks=5, buckle=.07):
+def tear(r, seed, R, wide=1, tall=1, n=24, lip=.17, open_=.62, cracks=3, buckle=.035, plates=6):
     """The plate torn open: a buckled rim, teeth of metal bent outwards, and the dark inside."""
     rnd = random.Random(seed)
-    teeth = [(1.12 if i % 2 else .84) * rnd.uniform(.88, 1.12) for i in range(n)]
-    high = [lip * (rnd.uniform(.75, 1.25) if i % 2 == 0 else rnd.uniform(.25, .6)) for i in range(n)]
+    # a few uneven plates bent out, split from each other down to the rim
+    cuts = sorted(rnd.sample(range(0, n, 2), plates))
+    teeth, high = [], []
+    size = {c: (rnd.uniform(.72, .98), rnd.uniform(.35, 1.35)) for c in cuts}
+    for i in range(n):
+        c = max((c for c in cuts if c <= i), default=cuts[-1])
+        long, up = size[c]
+        seam = i in cuts
+        teeth.append((1.22 if seam else long) * rnd.uniform(.95, 1.05))
+        high.append(lip * (.12 if seam else up * rnd.uniform(.8, 1.1)))
     args = dict(wide=wide, tall=tall, shape=[rnd.uniform(0, 6.28) for _ in range(3)])
     skirt = loop(rnd, n, R * 1.02, SKIRT, rough=.05, **args)
     foot = loop(rnd, n, R, .006, rough=.05, **args)
-    swell = loop(rnd, n, R * .84, buckle, rough=.05, rise=.022, **args)
+    swell = loop(rnd, n, R * .84, buckle, rough=.05, rise=.012, **args)
     edge = loop(rnd, n, R * open_, 0, teeth=teeth, **args)
     for p, h in zip(edge, high):
         p.z = h
@@ -110,7 +118,7 @@ def tear(r, seed, R, wide=1, tall=1, n=22, lip=.17, open_=.62, cracks=5, buckle=
         raw(r, [("scuff", [a + up, a.lerp(b, .55) + side + up * 2, a.lerp(b, .8) + up * 2, a.lerp(b, .5) - side + up * 2][::-1])])
     for _ in range(cracks):
         a = rnd.uniform(0, 6.28)
-        fissure(r, rnd, (math.cos(a) * R * .8 * wide, math.sin(a) * R * .8 * tall, buckle + .012), a, R * rnd.uniform(.45, .85), .04)
+        fissure(r, rnd, (math.cos(a) * R * .8 * wide, math.sin(a) * R * .8 * tall, buckle + .012), a, R * rnd.uniform(.3, .5), .04)
     return rnd
 
 
@@ -140,15 +148,15 @@ def dent(r):
     rnd = random.Random(4)
     n = 20
     o = dict(shape=(.6, 2.1, 4.0))
-    rows = [loop(rnd, n, .5, SKIRT, rough=.04, **o), loop(rnd, n, .49, .002, rough=.05, **o), loop(rnd, n, .36, .055, rough=.08, rise=.016, **o), loop(rnd, n, .26, .04, rough=.1, rise=.012, **o), loop(rnd, n, .12, .008, rough=.15)]
-    raw(r, rings(rows, ["p", "p", "p", "p"]) + [("pd", [rows[-1][i], rows[-1][(i + 1) % n], Vector((0, 0, .004))]) for i in range(n)])
+    rows = [loop(rnd, n, .5, SKIRT, rough=.02, **o), loop(rnd, n, .49, .002, rough=.02, **o), loop(rnd, n, .43, .034, rough=.02, **o), loop(rnd, n, .34, .03, rough=.02, **o), loop(rnd, n, .2, .012, rough=.02)]
+    raw(r, rings(rows, ["p", "p", "p", "pd"]) + [("pd", [rows[-1][i], rows[-1][(i + 1) % n], Vector((0, 0, .004))]) for i in range(n)])
     for i in range(9):  # scraped bright where it was hit
-        a, k = rnd.uniform(0, 6.28), rnd.uniform(.3, .38)
-        p, d = Vector((math.cos(a) * k, math.sin(a) * k, .068)), Vector((math.cos(a + 1.2), math.sin(a + 1.2), 0)) * rnd.uniform(.05, .1)
+        a, k = rnd.uniform(0, 6.28), rnd.uniform(.36, .43)
+        p, d = Vector((math.cos(a) * k, math.sin(a) * k, .044)), Vector((math.cos(a + 1.2), math.sin(a + 1.2), 0)) * rnd.uniform(.05, .1)
         q = Vector((-d.y, d.x, 0)).normalized() * .014
         raw(r, [("bare", [p - d, p - q, p + d, p + q])])
     for a in (.4, 2.3, 3.6, 5.1):
-        fissure(r, rnd, (math.cos(a) * .2, math.sin(a) * .2, .062), a, .34, .03)
+        fissure(r, rnd, (math.cos(a) * .36, math.sin(a) * .36, .042), a, .2, .025)
 
 
 @piece("cracks")
@@ -185,7 +193,7 @@ def glass(r):
 @piece("breach")
 def breach(r):
     r.joint("Torso")
-    rnd = tear(r, 21, .5, 1.12, .92, cracks=4)
+    rnd = tear(r, 21, .5, 1.12, .92, plates=5)
     drum(r, .34, .1, (0, .02, .05), (0, 0, 18), 2)
     r.rod("st", (-.24, -.17, .05), (.2, -.2, .06), .024, n=5, bevel=0)
     r.tube("rub", [(-.26, .1, .02), (-.1, .19, .08), (.1, .18, .07), (.25, .08, .02)], .026, n=5, steps=3)
@@ -195,7 +203,7 @@ def breach(r):
 def ruin(r):
     """Wide open, with the drive inside."""
     r.joint("Torso")
-    rnd = tear(r, 33, .74, 1.12, .95, n=26, lip=.24, open_=.68, cracks=5, buckle=.085)
+    rnd = tear(r, 33, .74, 1.12, .95, n=28, lip=.24, open_=.7, cracks=4, buckle=.04, plates=7)
     drum(r, .6, .19, (0, .06, .07), (0, 0, 14), 3)
     r.cyl("brass", .1, .1, (.36, .17, .08), (0, 90, 14), n=10, bevel=0)
     r.rod("st", (-.42, -.2, .05), (.36, -.27, .07), .035, n=6, bevel=0)
@@ -213,7 +221,7 @@ def ruin(r):
 def gash(r):
     """Split plating with the struts showing."""
     r.joint("Torso")
-    tear(r, 47, .5, 1.45, .56, n=24, lip=.16, open_=.64, cracks=6)
+    tear(r, 47, .5, 1.45, .56, lip=.15, open_=.64, cracks=4)
     for i in range(4):
         x = -.33 + i * .2
         r.rod("st", (x, -.15, .035), (x + .14, .15, .045), .02, n=4, bevel=0)
@@ -225,7 +233,7 @@ def gash(r):
 def piston(r):
     """A leg with its armour gone: the piston that carries it."""
     r.joint("Torso")
-    tear(r, 58, .5, .74, 1.05, n=22, lip=.19, open_=.7, cracks=4)
+    tear(r, 58, .5, .74, 1.05, lip=.17, open_=.74, cracks=2)
     r.rod("inner", (0, .34, .09), (0, .08, .09), .13, n=10, bevel=0)
     r.rod("cr", (0, .1, .09), (0, -.3, .09), .07, n=10, bevel=0)
     r.rod("brass", (0, -.2, .09), (0, -.29, .09), .13, n=10, bevel=0)

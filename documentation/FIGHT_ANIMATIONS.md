@@ -18,8 +18,9 @@ every blow and result, and sends them when it always did.
 | Motion | `RobotMotion`, `RobotRig` | curves through the poses, joints that lead and trail, momentum between moves, springs, planted feet, head tracking, weight by build |
 | Reactions | `RobotRig:Push`, `CombatPresenter:_impact` | the struck part gives, the way the fist was going, from where it really landed |
 | Finishes | `FightChoreography`, `BossScenes` | the fall follows from the last blow; all 12 bosses have their own knock-out and victory with light, sound and camera |
-| Damage | `FightDamage` | scratches, torn armour, splinters, sparks, smoke, flicker, arcs; whole again every game |
-| Dances | `CosmeticAnimations` | same poses, same beat; hips, weight and head move with them, holds lock and pulse |
+| Feet | `MeshRobots.Boot`, `RobotMotion:Gait`, `:Feet` | boots are cut from their shins and turn at the ankle; the walk and run are locked to the ground covered |
+| Damage | `FightDamage`, `tools/blender/robots/player/damage.py` | dents, torn plates, open machinery, cut cables, leaks, sparks, smoke; whole again every game |
+| Dances | `CosmeticAnimations` | same beat, feet planted (robots and players); hips, weight and head move with them, holds lock and pulse |
 
 ## Times that must not move
 
@@ -36,9 +37,27 @@ server's `OutroSeconds` of 6.4. `Combat_FightMoves_Test` checks all of this.
 
 ## Damage by health
 
-86 % and 62 % scratches; 74, 50, 40, 30, 20 and 10 % a piece of armour breaks off and leaves a hole. Below 49 % the holes
-spark, below 24 % they smoke and the lights flicker, at 10 % electricity jumps over the armour. No meshes are made for it,
-and at most 14 splinters per robot are in play.
+| Health | What shows |
+|---|---|
+| 86 % | cracks in a shoulder |
+| 75 % (light) | a dent in the chest, a star in the visor |
+| 62 % | a dented thigh, a cracked belly plate |
+| 50 % | the shoulder is torn open; splinters |
+| 40 % (heavy) | the dent in the chest becomes a hole with a glowing coil; a cable hangs out, sparking |
+| 30 % | the piston of one leg lies bare, oil runs down |
+| 20 % | gashes in head and forearm, smoke, flickering lights |
+| 10 % (critical) | the chest is wide open with the drive showing, a second cable, dripping oil, arcs |
+
+A wound takes the paint of the plate it sits on and the robot's own light. Frozen armour also shatters. The 15 small models
+(161 to 935 triangles) are loaded once and shared by all robots; at most 14 splinters per robot are in play. Until they
+have loaded, plain parts stand in. To change one: edit `damage.py`, then
+`blender -b --factory-startup --python tools/blender/robots/player/build.py -- Extra_NAME --export --index`.
+
+## Walking
+
+One step is one count: a foot comes down flat, stays on its spot while the body passes over it, rolls onto its toe and is
+carried forward. Up to 12 studs a second there is always a foot on the floor; faster than that a stride must have a gap,
+so both boots skim the floor instead of flying (under 0.15 studs at the hub's 18).
 
 ## Settings
 

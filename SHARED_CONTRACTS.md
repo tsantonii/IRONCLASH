@@ -473,6 +473,7 @@ No schema change: the new saved tables in `Progression` are optional.
 - **New saved setting** `CameraShake` (number 0..1, default 1) in `Config.Settings` (Person 1, please review), with a row in the Settings screen (Person 3, please review). Old saves get the default.
 - `Shared.Combat.FightChoreography` picks the knock-out and the victory from the `BattleId`, so the fight, the ring and the billboards show the same one. `World/FightStage` (Person 3, please review) uses it, and `FightDamage`, the armour that breaks off.
 - `RobotRig` gains `Surface`, `PutOn`, `TakeOff`, `SetLight`, `ClipOf`; nothing that was there changed. `CutsceneFx.new` takes `Sound` and `Grade` as well. `Config.Sounds.Library` layers may have a delay as their fourth number (`SoundKit`, Person 3, please review).
+- Later the same day: robots have ankles. Modelled shins are split into `ShinL/R` and `FootL/R` pieces when they are built (`MeshRobots`, `PartMeshes`), and `RobotRig` walks by itself from the way its base moves: `SetStride` stays but does nothing. `World/Companions` and `World/Dances` (Person 3, please review) use this; players' own characters keep their soles on the floor in dances too. Part ids `Extra_*` in `PartBodies` now include the wounds `FightDamage` shows.
 
 ## 12. Proposals awaiting agreement *(Proposed)*
 

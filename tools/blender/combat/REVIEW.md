@@ -7,7 +7,8 @@ Each PNG is one move. Frames run left to right, then down. Every frame has two v
 The number is the time in seconds; "HIT" marks the frame where the blow lands.
 
 What cannot change, so do not report it:
-- The rig: 11 stiff boxes, no hands, ankles or wrists. A boot tilts with its shin; the heel lifts when the knee bends.
+- The rig: 11 stiff boxes, no hands or wrists. In these pictures a boot tilts with its shin; in the game it turns at the
+  ankle and lies flat on the floor (RobotMotion).
 - The moment a blow lands and the length of every fight move.
 - The opponent is not shown. During punches the game also slides the robot forward to reach it, plants the feet with IK,
   adds springs (overshoot, trailing), breathing, and blends between moves. Finishes rest on their last pose while breathing.

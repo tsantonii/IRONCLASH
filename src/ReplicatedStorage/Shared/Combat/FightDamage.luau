@@ -37,9 +37,9 @@ local STAGES: { { At: number, Marks: { Mark } } } = {
 	{ At = 0.62, Marks = { { Kind = "dent", Spot = "Thigh", Size = 0.55, Turn = 3 }, { Kind = "cracks", Spot = "Belly", Size = 0.8, Turn = 3 } } },
 	{ At = 0.5, Marks = { { Kind = "breach", Spot = "Shoulder", Size = 0.68, Turn = 0.5 }, { Kind = "ice", Spot = "Shoulder2", Size = 0.8, Turn = 3 } } },
 	{ At = 0.4, Marks = { { Kind = "breach", Spot = "Chest", Size = 0.92, Turn = 0.4 }, { Kind = "cable", Spot = "Side", Size = 0.95 } } },
-	{ At = 0.3, Marks = { { Kind = "piston", Spot = "Knee", Size = 0.58 }, { Kind = "oil", Spot = "Knee2", Size = 0.62 }, { Kind = "ice", Spot = "Knee3", Size = 0.75, Turn = 3 } } },
+	{ At = 0.3, Marks = { { Kind = "piston", Spot = "Knee", Size = 0.82 }, { Kind = "oil", Spot = "Knee2", Size = 0.62 }, { Kind = "ice", Spot = "Knee3", Size = 0.75, Turn = 3 } } },
 	{ At = 0.2, Marks = { { Kind = "gash", Spot = "Temple", Size = 0.52, Turn = 0.4 }, { Kind = "gash", Spot = "Forearm", Size = 0.5, Turn = 0.3 } } },
-	{ At = 0.1, Marks = { { Kind = "ruin", Spot = "Chest", Size = 0.88, Turn = 0.25 }, { Kind = "oil", Spot = "Belly2", Size = 0.9 }, { Kind = "cable", Spot = "Hip", Size = 0.8 } } },
+	{ At = 0.1, Marks = { { Kind = "ruin", Spot = "Chest", Size = 0.95, Turn = 0.25 }, { Kind = "breach", Spot = "Face", Size = 0.62, Turn = 0.4 }, { Kind = "oil", Spot = "Belly2", Size = 0.9 }, { Kind = "cable", Spot = "Hip", Size = 0.8 } } },
 }
 -- From = a point in front of the joint, Way = towards it (studs at scale 1). Limbs have it on one side.
 local SPOTS: { [string]: { Joint: string, From: Vector3, Way: Vector3 } } = {
@@ -380,7 +380,8 @@ function FightDamage:_mark(what: Mark, roll: number?): any
 			if piece.Group == "ice" then
 				part.Color, part.Material, part.Transparency = Color3.fromRGB(196, 236, 255), Enum.Material.Glass, 0.2
 			elseif glows then
-				part.Color, part.Material = self.Rig.GlowColor, Enum.Material.Neon
+				-- (half as bright deep inside: the machinery must stay readable)
+				part.Color, part.Material = self.Rig.GlowColor:Lerp(DARK, if what.Kind == "cable" then 0 else 0.5), Enum.Material.Neon
 			else
 				part.Material = Enum.Material.Metal
 				part.Color = if piece.Group == "paint" then color else Color3.new(1, 1, 1)
@@ -411,6 +412,9 @@ end
 
 -- The same mark from plain parts, for when there is no model.
 function FightDamage:_stand(mark: any, what: Mark, face: CFrame, paint: Color3)
+	if what.Kind == "cable" or what.Kind == "oil" or what.Kind == "ice" then
+		return -- only as models
+	end
 	local s = what.Size
 	local function put(size: Vector3, offset: CFrame, color: Color3, material: Enum.Material, wedge: boolean?)
 		local part = bit(size, color, material, wedge)

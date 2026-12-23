@@ -626,10 +626,10 @@ function Motion:Gait(pose: Pose, base: CFrame, s: number, dt: number, allowed: b
 	end
 	local over = math.sin(math.pi * phase) -- +1: on the left foot
 	local swing = math.cos(math.pi * phase) -- +1: the left leg is in front
-	local arms = math.cos(math.pi * phase - 0.4)
+	local arms = math.cos(math.pi * phase + 0.2 + 0.35 * run) -- ahead of the legs by as much as the springs hold them back
 	pose.Root = pose.Root:Lerp(Vector3.new(-0.13 * (1 - 0.45 * run) * over, y, 0), w)
 	local rot = pose.Rot
-	local lean = 0.05 + 0.011 * math.min(u, 24)
+	local lean = 0.05 + 0.016 * math.min(u, 22)
 	local hit = self._impact
 	local function to(joint: string, x: number, y2: number, z: number)
 		rot[joint] = rot[joint]:Lerp(CFrame.Angles(x, y2, z), w)
