@@ -39,7 +39,7 @@ local STAGES: { { At: number, Marks: { Mark } } } = {
 	{ At = 0.4, Marks = { { Kind = "breach", Spot = "Chest", Size = 0.92, Turn = 0.4 }, { Kind = "cable", Spot = "Side", Size = 0.95 } } },
 	{ At = 0.3, Marks = { { Kind = "piston", Spot = "Knee", Size = 0.82 }, { Kind = "oil", Spot = "Knee2", Size = 0.62 }, { Kind = "ice", Spot = "Knee3", Size = 0.75, Turn = 3 } } },
 	{ At = 0.2, Marks = { { Kind = "gash", Spot = "Temple", Size = 0.52, Turn = 0.4 }, { Kind = "gash", Spot = "Forearm", Size = 0.5, Turn = 0.3 } } },
-	{ At = 0.1, Marks = { { Kind = "ruin", Spot = "Chest", Size = 0.95, Turn = 0.25 }, { Kind = "breach", Spot = "Face", Size = 0.62, Turn = 0.4 }, { Kind = "oil", Spot = "Belly2", Size = 0.9 }, { Kind = "cable", Spot = "Hip", Size = 0.8 } } },
+	{ At = 0.1, Marks = { { Kind = "ruin", Spot = "Chest", Size = 1.05, Turn = 0.25 }, { Kind = "breach", Spot = "Face", Size = 0.62, Turn = 0.4 }, { Kind = "oil", Spot = "Belly2", Size = 0.9 }, { Kind = "cable", Spot = "Hip", Size = 0.8 } } },
 }
 -- From = a point in front of the joint, Way = towards it (studs at scale 1). Limbs have it on one side.
 local SPOTS: { [string]: { Joint: string, From: Vector3, Way: Vector3 } } = {

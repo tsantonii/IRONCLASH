@@ -96,8 +96,8 @@ do
 	-- Both arms on one line, up to the left: the straight one out, the other forearm beside it, across the face. The head
 	-- goes down into that elbow, the chest leans away from the raised hand and the weight sits on the bent leg.
 	local dab = {
-		UL = { 8, 0, -122 }, FL = { 2, 0, 0 }, UR = { 156, 25, -54 }, FR = { 32, 0, 0 },
-		N = { -40, -30, -10 }, T = { -9, -10, -7 }, H = { 0, -6, 3 }, TL = { 12, 0, -19 }, TR = { 34, 0, 13 }, SL = { -16, 0, 9 }, SR = { -56, 0, -6 },
+		UL = { 8, 0, -122 }, FL = { 2, 0, 0 }, UR = { 138, 19, -58 }, FR = { 31, 0, 0 },
+		N = { -36, -26, -34 }, T = { -9, -10, -7 }, H = { 0, -6, 3 }, TL = { 12, 0, -19 }, TR = { 34, 0, 13 }, SL = { -16, 0, 9 }, SR = { -56, 0, -6 },
 	}
 	local ready = { UL = { 40, 0, -20 }, UR = { 40, 0, 20 }, FL = { 80, 0, 0 }, FR = { 80, 0, 0 }, TL = { 22, 0, -8 }, TR = { 22, 0, 8 }, SL = { -40, 0, 4 }, SR = { -40, 0, -4 }, T = { -8, 0, 0 } }
 	MOVES.Emote_Dab = { Loop = true, Keys = {

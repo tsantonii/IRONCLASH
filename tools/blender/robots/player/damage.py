@@ -96,9 +96,10 @@ def tear(r, seed, R, wide=1, tall=1, n=24, lip=.17, open_=.62, cracks=3, buckle=
         teeth.append((1.22 if seam else long) * rnd.uniform(.95, 1.05))
         high.append(lip * (.12 if seam else up * rnd.uniform(.8, 1.1)))
     args = dict(wide=wide, tall=tall, shape=[rnd.uniform(0, 6.28) for _ in range(3)])
-    skirt = loop(rnd, n, R * 1.02, SKIRT, rough=.05, **args)
-    foot = loop(rnd, n, R, .006, rough=.05, **args)
-    swell = loop(rnd, n, R * .84, buckle, rough=.05, rise=.012, **args)
+    # the rim lies on the armour and hardly reaches past the hole: only the torn plates stand up
+    skirt = loop(rnd, n, R * (open_ + .22), SKIRT * .5, rough=.05, **args)
+    foot = loop(rnd, n, R * (open_ + .2), .004, rough=.05, **args)
+    swell = loop(rnd, n, R * (open_ + .1), buckle, rough=.04, rise=.008, **args)
     edge = loop(rnd, n, R * open_, 0, teeth=teeth, **args)
     for p, h in zip(edge, high):
         p.z = h
@@ -118,14 +119,14 @@ def tear(r, seed, R, wide=1, tall=1, n=24, lip=.17, open_=.62, cracks=3, buckle=
         raw(r, [("scuff", [a + up, a.lerp(b, .55) + side + up * 2, a.lerp(b, .8) + up * 2, a.lerp(b, .5) - side + up * 2][::-1])])
     for _ in range(cracks):
         a = rnd.uniform(0, 6.28)
-        fissure(r, rnd, (math.cos(a) * R * .8 * wide, math.sin(a) * R * .8 * tall, buckle + .012), a, R * rnd.uniform(.3, .5), .04)
+        fissure(r, rnd, (math.cos(a) * R * (open_ + .06) * wide, math.sin(a) * R * (open_ + .06) * tall, buckle + .012), a, R * rnd.uniform(.18, .26), .04, fork=False)
     return rnd
 
 
-def bend(r, radius):
+def bend(r, radius, lift=0):
     """Wraps what this joint has so far round a ball: the same wound for a shoulder or a limb."""
     for v in r.meshes[r.at].verts:
-        v.co.z -= min((v.co.x ** 2 + v.co.y ** 2) / (2 * radius), .6)
+        v.co.z -= min((v.co.x ** 2 + v.co.y ** 2) / (2 * radius), .6) - lift
 
 
 def drum(r, w, R, loc, rot=(0, 0, 0), bands=3):
@@ -203,7 +204,7 @@ def breach(r):
 def ruin(r):
     """Wide open, with the drive inside."""
     r.joint("Torso")
-    rnd = tear(r, 33, .74, 1.12, .95, n=28, lip=.24, open_=.7, cracks=4, buckle=.04, plates=7)
+    rnd = tear(r, 33, .74, 1.12, .95, n=28, lip=.24, open_=.7, cracks=3, buckle=.035, plates=7)
     drum(r, .6, .19, (0, .06, .07), (0, 0, 14), 3)
     r.cyl("brass", .1, .1, (.36, .17, .08), (0, 90, 14), n=10, bevel=0)
     r.rod("st", (-.42, -.2, .05), (.36, -.27, .07), .035, n=6, bevel=0)
@@ -214,7 +215,7 @@ def ruin(r):
     # a slab of plate bent right back
     raw(r, [("p", [Vector(p) for p in f]) for f in (((-.62, .1, .1), (-.42, .32, .3), (-.72, .5, .42), (-.86, .22, .24)),)])
     raw(r, [("torn", [Vector((p[0], p[1], p[2] - .035)) for p in f][::-1]) for f in (((-.62, .1, .1), (-.42, .32, .3), (-.72, .5, .42), (-.86, .22, .24)),)])
-    bend(r, 1.7)
+    bend(r, 2.6, .07)  # lifted, so that the dark inside stays above the plate
 
 
 @piece("gash")
@@ -240,7 +241,7 @@ def piston(r):
     r.rod("st", (0, .12, .09), (0, .05, .09), .15, n=10, bevel=0)
     r.tube("rub", [(.17, .3, .03), (.21, .06, .1), (.17, -.26, .04)], .026, n=5, steps=3)
     r.box("g", (.035, .2, .03), (-.17, .06, .06), bevel=0)
-    bend(r, 1.1)
+    bend(r, 1.1, .06)
 
 
 @piece("cable")
