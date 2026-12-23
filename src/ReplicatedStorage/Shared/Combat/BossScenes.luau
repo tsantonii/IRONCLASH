@@ -432,7 +432,7 @@ function S.IroncladZero_Win(s: any)
 	end)
 	s:Spot(Vector3.zero, WHITE, Vector3.new(0, 22, 0), 8)
 	s:Ring(Vector3.new(0, 0.2, 0), GOLD, 3.2, 0.9, 18)
-	glow(s, 1.65, 2.3, GOLD, 7)
+	glow(s, 1.65, 2.3, WHITE, 3)
 end
 CAMERA.IroncladZero_Win = { { 0, 32, 15, 0 }, { 0.95, 14, 10.5, -0.8 }, { 1.7, 8, 12, -1.5 }, { 2.4, 2, 14.5, -2 }, { 4, -16, 13, -2.2 } }
 

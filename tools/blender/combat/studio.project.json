@@ -1,0 +1,116 @@
+{
+  "name": "IRONCLASH fight moves only",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$ignoreUnknownInstances": true,
+      "Config": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Settings": {
+          "$path": "../../../src/ReplicatedStorage/Config/Settings.luau"
+        },
+        "Sounds": {
+          "$path": "../../../src/ReplicatedStorage/Config/Sounds.luau"
+        }
+      },
+      "Shared": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "PartMeshes": {
+          "$path": "../../../src/ReplicatedStorage/Shared/PartMeshes.luau"
+        },
+        "SoundKit": {
+          "$path": "../../../src/ReplicatedStorage/Shared/SoundKit.luau"
+        },
+        "Combat": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "BossScenes": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/BossScenes.luau"
+          },
+          "CombatEffects": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/CombatEffects.luau"
+          },
+          "CombatPresenter": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/CombatPresenter.luau"
+          },
+          "CosmeticAnimations": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/CosmeticAnimations.luau"
+          },
+          "CutsceneFx": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/CutsceneFx.luau"
+          },
+          "FightAnimations": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/FightAnimations.luau"
+          },
+          "FightChoreography": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/FightChoreography.luau"
+          },
+          "FightDamage": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/FightDamage.luau"
+          },
+          "RobotMotion": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/RobotMotion.luau"
+          },
+          "RobotRig": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/RobotRig.luau"
+          }
+        }
+      }
+    },
+    "StarterPlayer": {
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$ignoreUnknownInstances": true,
+        "IRONCLASH": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "UI": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "Lib": {
+              "$className": "Folder",
+              "$ignoreUnknownInstances": true,
+              "Settings": {
+                "$path": "../../../src/StarterPlayer/StarterPlayerScripts/UI/Lib/Settings.luau"
+              }
+            },
+            "Screens": {
+              "$className": "Folder",
+              "$ignoreUnknownInstances": true,
+              "SettingsScreen": {
+                "$path": "../../../src/StarterPlayer/StarterPlayerScripts/UI/Screens/SettingsScreen.luau"
+              }
+            }
+          },
+          "World": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "FightStage": {
+              "$path": "../../../src/StarterPlayer/StarterPlayerScripts/World/FightStage.luau"
+            }
+          }
+        }
+      }
+    },
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "UnitTest": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Cases": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "Combat": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "Combat_FightMoves_Test": {
+              "$path": "../../../tests/Cases/Combat/Combat_FightMoves_Test.luau"
+            }
+          }
+        }
+      }
+    }
+  }
+}

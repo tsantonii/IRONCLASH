@@ -254,6 +254,7 @@ function CombatPresenter.new(packet: any, options: any?)
 
 	-- Robots.
 	self.Rigs = {}
+	self._room = { A = 0, B = 0 } -- how far each has stepped back from a falling robot
 	self.Damage = {} -- how battered each robot looks (FightDamage)
 	self._koClips = {} -- how each of them went down
 	for _, side in { "A", "B" } do
@@ -609,7 +610,12 @@ function CombatPresenter:_update(dt: number)
 	-- Knockback springs back; robots animate at the playback speed (slow motion slows them too).
 	for side, rig in self.Rigs do
 		self._knock[side] *= math.exp(-dt * speed * 5)
-		rig.Offset = Vector3.new(0, 0, self._knock[side])
+		-- The winner makes room for the one who is falling.
+		local loser = self.Rigs[other(side)]
+		local falling = loser:IsDown() and not rig:IsDown()
+		local room = if falling then math.max(FightChoreography.Room(rig, loser), self._room[side]) else 0
+		self._room[side] += (room - self._room[side]) * (1 - math.exp(-6 * dt * speed))
+		rig.Offset = Vector3.new(0, 0, self._knock[side] + self._room[side])
 		local watching = not rig:IsDown() and self._hero ~= side
 		rig:LookAt(if watching then self.Rigs[other(side)]:GetHead() - Vector3.new(0, 0.7 * rig.Scale, 0) else nil)
 		rig:Step(dt * speed)

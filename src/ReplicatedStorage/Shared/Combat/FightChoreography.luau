@@ -1,7 +1,7 @@
 --!strict
 --[[
 	FightChoreography
-	Owner: Person 2 (Combat). Client-side looks only; pure (no Instances, no clock).
+	Owner: Person 2 (Combat). Client-side looks only; no clock, and only Room looks at the robots themselves.
 
 	Which knock-out and which victory a fight gets to see. The same battle always gives the same answer, so the fight
 	camera, the ring from outside and the billboards agree. Who wins, and when, is the server's.
@@ -11,6 +11,7 @@
 	                                       Heavy: the loser is a big one?, Seed: BattleId }
 	  FightChoreography.Win(o) -> clip     o = { Look: the winner's victory cosmetic?, Character: a campaign robot's id?,
 	                                       Seed }
+	  FightChoreography.Room(winner, loser) -> number        studs the winner has to step back so nobody falls onto its feet
 	  FightChoreography.Speed(length) -> number      how fast a victory plays so that it fits after the knock-out
 ]]
 
@@ -90,6 +91,24 @@ function FightChoreography.Win(o: any): string
 	end
 	local name = WINS[1 + hash("win" .. tostring(o.Seed)) % #WINS]
 	return if known(name) then name else "Victory"
+end
+
+local REACH = { "Head", "Torso", "ForearmL", "ForearmR", "ShinL", "ShinR" }
+
+function FightChoreography.Room(winner: any, loser: any): number
+	local base: CFrame = winner.Base
+	local need = 0
+	local half = 1.5 * winner.Scale -- how wide it stands
+	for _, name in REACH do
+		local at = loser._world[name]
+		if at then
+			local p = base:PointToObjectSpace(at.Position)
+			if p.Y < 2.6 * winner.Scale and math.abs(p.X) < 2.4 * winner.Scale then
+				need = math.max(need, half + 0.9 * loser.Scale + p.Z) -- (its front is -Z)
+			end
+		end
+	end
+	return math.min(need, 7)
 end
 
 function FightChoreography.Speed(length: number): number

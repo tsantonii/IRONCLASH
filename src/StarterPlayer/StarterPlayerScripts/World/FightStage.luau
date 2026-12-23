@@ -68,6 +68,7 @@ function FightStage.new(packet: any, elapsed: number, opts: any)
 	self.Rigs = {}
 	self.Damage = {}
 	self._knock = { A = 0, B = 0 }
+	self._room = { A = 0, B = 0 } -- how far each has stepped back from a falling robot
 	self._walking = false
 	self.Down = nil :: string?
 	for _, side in { "A", "B" } do
@@ -313,7 +314,10 @@ function FightStage:Step(dt: number)
 	self:_place()
 	for side, rig in self.Rigs do
 		self._knock[side] *= math.exp(-dt * 5)
-		rig.Offset = Vector3.new(0, 0, self._knock[side])
+		local loser = if self.Down and self.Down ~= side then self.Rigs[self.Down] else nil
+		local room = if loser then FightChoreography.Room(rig, loser) else 0
+		self._room[side] += ((if loser then math.max(room, self._room[side]) else 0) - self._room[side]) * (1 - math.exp(-6 * math.min(dt, 0.25)))
+		rig.Offset = Vector3.new(0, 0, self._knock[side] + self._room[side])
 		rig:Step(math.min(dt, 0.25))
 		self.Damage[side]:Step(math.min(dt, 0.25))
 	end

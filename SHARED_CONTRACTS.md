@@ -467,6 +467,13 @@ No schema change: the new saved tables in `Progression` are optional.
 - Reward kind `InventorySpace` (`{ Kind, Amount }`): that much more room for parts, forever. Saved in `Entitlements.InventorySpace`, applied with `InventoryService.SetBonusCapacity(player, "Store:InventorySpace", total)` when data loads and when it is bought. At most `Config.Inventory.MaxBonus.Capacity` in all; past that, buying answers `space_full`.
 - `CoreClient` keeps changes that arrive before the profile and applies them to it. Before, they were lost.
 
+### 11l. Fight animation overhaul **(Implemented by Person 2, v1.15)**
+
+- Looks only, on each player's own machine: when blows land, how long moves take, damage, results and `OutroSeconds` are unchanged. See documentation/FIGHT_ANIMATIONS.md.
+- **New saved setting** `CameraShake` (number 0..1, default 1) in `Config.Settings` (Person 1, please review), with a row in the Settings screen (Person 3, please review). Old saves get the default.
+- `Shared.Combat.FightChoreography` picks the knock-out and the victory from the `BattleId`, so the fight, the ring and the billboards show the same one. `World/FightStage` (Person 3, please review) uses it, and `FightDamage`, the armour that breaks off.
+- `RobotRig` gains `Surface`, `PutOn`, `TakeOff`, `SetLight`, `ClipOf`; nothing that was there changed. `CutsceneFx.new` takes `Sound` and `Grade` as well. `Config.Sounds.Library` layers may have a delay as their fourth number (`SoundKit`, Person 3, please review).
+
 ## 12. Proposals awaiting agreement *(Proposed)*
 
 **12.1 Person 2 — robots on top of loadouts.** Suggested replacement for `combat-systems` section 8:
@@ -756,3 +763,4 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.12 | 2026-12-22 | Section 11i: modelled bodies for all 60 campaign robots, one new remote (`Combat_GetBody`), `RobotRig.ViewScale`. No schema change. |
 | 1.13 | 2026-12-22 | Section 11i: modelled meshes for players' 74 parts, served by `Combat_GetBody`. No new remote, no schema change. |
 | 1.14 | 2026-12-23 | Section 11k: `InventorySpace` rewards (store product), early client updates kept until the profile arrives. New optional field `Entitlements.InventorySpace`, no version change. |
+| 1.15 | 2026-12-23 | Section 11l: fight moves from Blender, choreographed finishes, armour damage, new saved setting `CameraShake`. No new remote, no version change. |
