@@ -8,6 +8,8 @@
 	  Rewards.validate(list, where, allowedKinds?) -> { string }     problems; empty = fine
 	  Rewards.check(core, player, list) -> err?                       nil = it can all be paid right now
 	      err = "not_loaded" | "full" (no room for parts) | "boost_full" (the boost timer is at its limit)
+	          | "space_full" (no more inventory space can be added)
+	  Rewards.applySpace(core, player)                                bought space takes effect; call once data has loaded
 	  Rewards.grant(core, player, list, reason) -> { granted }        for showing to the player
 
 	Nothing here yields, so `check`, the caller's own "already paid" record and `grant`, run one after the
@@ -26,6 +28,7 @@ local Cosmetics = require(Config.Cosmetics) :: any
 local Rewards = {}
 
 local MAX_AMOUNT = 1000000
+local SPACE_SOURCE = "Store:InventorySpace"
 
 local function partProblem(definitionId: any, rarity: any, variant: any?): string?
 	local def = Components.Definitions[definitionId]
@@ -98,6 +101,10 @@ function Rewards.validate(list: any, where: string, allowedKinds: { string }?): 
 			if type(r.Seconds) ~= "number" or r.Seconds <= 0 or r.Seconds > InventoryConfig.MaxBoostSeconds then
 				fail("Boost Seconds is out of range")
 			end
+		elseif r.Kind == "InventorySpace" then
+			if type(r.Amount) ~= "number" or r.Amount % 1 ~= 0 or r.Amount < 1 or r.Amount > InventoryConfig.MaxBonus.Capacity then
+				fail("InventorySpace Amount is out of range")
+			end
 		elseif r.Kind == "Unlock" then
 			if Titles[r.Id] == nil then
 				fail(`unknown unlock {tostring(r.Id)}`)
@@ -133,11 +140,20 @@ local function missingCategories(core: any, player: any): { string }
 	return missing
 end
 
+-- Extra spaces this player has bought. Saved in Entitlements.InventorySpace.
+local function boughtSpace(core: any, player: any): number
+	return (core.area(player, "Entitlements") or {}).InventorySpace or 0
+end
+
+function Rewards.applySpace(core: any, player: any): (boolean, string?)
+	return core.setBonusCapacity(player, SPACE_SOURCE, math.min(boughtSpace(core, player), InventoryConfig.MaxBonus.Capacity))
+end
+
 function Rewards.check(core: any, player: any, list: { any }): string?
 	if not core.isLoaded(player) then
 		return "not_loaded"
 	end
-	local parts = 0
+	local parts, space = 0, 0
 	local boostSeconds: { [string]: number } = {}
 	for _, r in list do
 		if r.Kind == "Part" then
@@ -146,7 +162,12 @@ function Rewards.check(core: any, player: any, list: { any }): string?
 			parts += #missingCategories(core, player)
 		elseif r.Kind == "Boost" then
 			boostSeconds[r.Id] = (boostSeconds[r.Id] or 0) + r.Seconds
+		elseif r.Kind == "InventorySpace" then
+			space += r.Amount
 		end
+	end
+	if space > 0 and boughtSpace(core, player) + space > InventoryConfig.MaxBonus.Capacity then
+		return "space_full" -- Core caps the total, so the player would pay for nothing
 	end
 	if parts > 0 and core.count(player) + parts > core.capacity(player) then
 		return "full"
@@ -197,6 +218,16 @@ function Rewards.grant(core: any, player: any, list: { any }, reason: string): {
 			else
 				failed(r, err)
 			end
+		elseif r.Kind == "InventorySpace" then
+			core.update(player, "Entitlements", function(e)
+				e.InventorySpace = (e.InventorySpace or 0) + r.Amount
+				return e
+			end)
+			local ok, err = Rewards.applySpace(core, player)
+			if not ok then
+				failed(r, err) -- saved all the same: it takes effect on the next visit
+			end
+			table.insert(granted, { Kind = "InventorySpace", Amount = r.Amount })
 		elseif r.Kind == "Unlock" then
 			core.update(player, "Progression", function(p)
 				p.Unlocks = p.Unlocks or {}

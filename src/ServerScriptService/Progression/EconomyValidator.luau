@@ -349,7 +349,7 @@ function EconomyValidator.check(c: any): { string }
 				fail(where .. ": needs a DisplayName and a Description of what the player gets")
 			end
 			if kind == "Products" then
-				rewards(item.Rewards, where, { "Currency", "Boost" })
+				rewards(item.Rewards, where, { "Currency", "Boost", "InventorySpace" })
 			else
 				for _, m in item.Modifiers do
 					local limit = InventoryConfig.ModifierLimits[m.Kind]

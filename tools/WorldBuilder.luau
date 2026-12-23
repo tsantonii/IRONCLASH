@@ -1328,26 +1328,321 @@ local function buildFence(world: Instance)
 	end
 end
 
--- Factory skyline outside the fence, so the world doesn't end in empty floor.
+----------------------------------------------------------------------
+-- The city outside the fence
+----------------------------------------------------------------------
+
+-- Three rows, so the city has depth and no gap shows the end of the world: works close by, towers behind them,
+-- and plain high-rises at the back. Only scenery: nothing collides, casts a shadow or is found by a ray.
+local CITY_GROUND = -0.6
+local TRAIN_RADIUS = 188
+local TRAIN_HEIGHT = 27
+-- Dark, but each in a color of its own.
+local WALLS = { Color3.fromRGB(38, 52, 92), Color3.fromRGB(62, 42, 92), Color3.fromRGB(30, 66, 82), Color3.fromRGB(78, 42, 62), Color3.fromRGB(44, 60, 78), Color3.fromRGB(84, 58, 50) }
+local HAZE = Color3.fromRGB(88, 104, 150) -- far away buildings fade towards this
+
+local roofs: { { any } } = {} -- { CFrame, width, depth } of the flat roofs, for the Winter set's snow
+
+local function cityPart(m: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material?, extra: { [string]: any }?): BasePart
+	local props: { [string]: any } = { Name = name, Size = size, CFrame = cf, Color = color, Material = mat or Enum.Material.Concrete, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }
+	for k, v in extra or {} do
+		props[k] = v
+	end
+	return part(m, props)
+end
+
+local function cityGlow(m: Instance, size: Vector3, cf: CFrame, color: Color3, transparency: number?): BasePart
+	local p = neon(m, size, cf, color, false)
+	p.Name = "Light"
+	p.CanQuery, p.CanTouch = false, false
+	p.Transparency = transparency or 0.45
+	return p
+end
+
+local function cityRod(m: Instance, name: string, height: number, across: number, cf: CFrame, color: Color3, mat: Enum.Material?): BasePart
+	return cityPart(m, name, Vector3.new(height, across, across), cf * CFrame.Angles(0, 0, math.rad(90)), color, mat, { Shape = Enum.PartType.Cylinder })
+end
+
+-- A block with its foot at `cf`, facing the arena (-Z).
+local function block(m: Instance, cf: CFrame, w: number, h: number, d: number, color: Color3, roof: boolean?): CFrame
+	cityPart(m, "Building", Vector3.new(w, h, d), cf * CFrame.new(0, h / 2, 0), color)
+	local top = cf * CFrame.new(0, h, 0)
+	if roof ~= false then
+		cityPart(m, "Parapet", Vector3.new(w + 1.2, 1.4, d + 1.2), top * CFrame.new(0, -0.4, 0), color:Lerp(C.Steel900, 0.45))
+		table.insert(roofs, { top, w, d })
+	end
+	return top
+end
+
+-- Rows of lit offices on the front: each floor is lit over a different stretch, a few not at all.
+local function windows(m: Instance, cf: CFrame, w: number, h: number, d: number, rng: Random, color: Color3, step: number)
+	local y = step
+	while y < h - step * 0.5 do
+		local wide = w * rng:NextNumber(0.3, 0.84)
+		if rng:NextNumber() > 0.16 then
+			local slack = (w * 0.88 - wide) / 2
+			cityGlow(m, Vector3.new(wide, 1.5, 0.3), cf * CFrame.new(rng:NextNumber(-slack, slack), y, -d / 2 - 0.1), color, rng:NextNumber(0.42, 0.68))
+		end
+		y += step
+	end
+end
+
+local function beacon(m: Instance, top: CFrame, height: number)
+	cityRod(m, "Antenna", height, 0.7, top * CFrame.new(0, height / 2, 0), C.Steel500, Enum.Material.Metal)
+	cityGlow(m, Vector3.new(1.6, 1.6, 1.6), top * CFrame.new(0, height, 0), C.Red, 0.1).Shape = Enum.PartType.Ball
+end
+
+local function citySign(m: Instance, cf: CFrame, width: number, height: number, text: string, accent: Color3)
+	local board = cityPart(m, "CitySign", Vector3.new(width, height, 1), cf, C.Steel900, Enum.Material.Metal)
+	for _, x in { -0.32, 0.32 } do
+		cityPart(m, "SignLeg", Vector3.new(0.8, 5, 0.8), cf * CFrame.new(width * x, -height / 2 - 2.5, 0.8), C.Steel600, Enum.Material.Metal)
+	end
+	cityGlow(m, Vector3.new(width, 0.5, 1.1), cf * CFrame.new(0, -height / 2, 0), accent, 0.2)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 14
+	gui.LightInfluence = 0
+	gui.MaxDistance = 1000
+	gui.Parent = board
+	local title = Instance.new("TextLabel")
+	title.BackgroundTransparency = 1
+	title.AnchorPoint = Vector2.new(0.5, 0.5)
+	title.Position = UDim2.fromScale(0.5, 0.5)
+	title.Size = UDim2.fromScale(0.9, 0.72)
+	title.Font = Enum.Font.GothamBlack
+	title.TextScaled = true
+	title.Text = text
+	title.TextColor3 = accent
+	title.Parent = gui
+end
+
+-- The front row: a saw-tooth factory, a tank farm, a container yard with its crane, a workshop under a big gear.
+local WORKS: { (m: Instance, cf: CFrame, wall: Color3, accent: Color3, rng: Random) -> () } = {
+	function(m, cf, wall, accent, rng)
+		local w, h, d = 60, rng:NextNumber(22, 28), 32
+		block(m, cf, w, h, d, wall, false)
+		for i = 0, 3 do
+			local x = -w / 2 + (i + 0.5) * w / 4
+			cityPart(m, "SawRoof", Vector3.new(d, 8, w / 4), cf * CFrame.new(x, h + 4, 0) * CFrame.Angles(0, math.rad(90), 0), wall:Lerp(C.Steel600, 0.4), Enum.Material.Metal, { Class = "WedgePart" })
+			cityGlow(m, Vector3.new(w / 4 - 4, 2.4, 0.3), cf * CFrame.new(x, h * 0.74, -d / 2 - 0.1), C.Warm)
+		end
+		cityPart(m, "Gate", Vector3.new(14, 14, 0.4), cf * CFrame.new(-14, 7, -d / 2 - 0.1), C.Steel600, Enum.Material.DiamondPlate)
+		for i, x in { 14, 23 } do
+			local tall = h + 22 + i * 7
+			cityRod(m, "Chimney", tall, 5, cf * CFrame.new(x, tall / 2, d * 0.32), C.Steel700, Enum.Material.Metal)
+			for k = 1, 2 do
+				cityRod(m, "ChimneyBand", 1.4, 5.5, cf * CFrame.new(x, tall - k * 5, d * 0.32), accent:Lerp(wall, 0.35), Enum.Material.Metal)
+			end
+		end
+	end,
+	function(m, cf, wall, accent, rng)
+		for i, x in { -21, 0, 21 } do
+			local tall, across = rng:NextNumber(22, 36), rng:NextNumber(15, 18)
+			cityRod(m, "Tank", tall, across, cf * CFrame.new(x, tall / 2, 0), wall:Lerp(C.Steel600, 0.45), Enum.Material.Metal)
+			cityPart(m, "TankDome", Vector3.new(across, across * 0.45, across), cf * CFrame.new(x, tall, 0), wall:Lerp(C.Steel600, 0.6), Enum.Material.Metal, { Shape = Enum.PartType.Ball, Size = Vector3.new(across * 0.86, across * 0.86, across * 0.86) })
+			for k = 1, 2 do
+				cityRod(m, "TankBand", 0.9, across + 0.5, cf * CFrame.new(x, tall * k / 3, 0), if k == 2 then accent:Lerp(wall, 0.3) else C.Steel700, Enum.Material.Metal)
+			end
+			if i < 3 then
+				cityPart(m, "Pipe", Vector3.new(21, 1.6, 1.6), cf * CFrame.new(x + 10.5, 16, -4), C.Copper, Enum.Material.Metal)
+			end
+		end
+		cityPart(m, "Gantry", Vector3.new(60, 1, 3), cf * CFrame.new(0, 11, -11), C.Steel500, Enum.Material.DiamondPlate)
+		cityGlow(m, Vector3.new(60, 0.4, 0.3), cf * CFrame.new(0, 11.8, -12.6), C.Warm)
+	end,
+	function(m, cf, _, accent, rng)
+		local paints = { C.WeldRed, Color3.fromRGB(46, 96, 150), Color3.fromRGB(190, 140, 50), Color3.fromRGB(56, 116, 92), C.Steel500 }
+		for col = 0, 3 do
+			for level = 0, rng:NextInteger(1, 3) do
+				cityPart(m, "Container", Vector3.new(13, 6.4, 7), cf * CFrame.new(-22 + col * 14.5, 3.2 + level * 6.5, rng:NextNumber(-3, 3)), paints[rng:NextInteger(1, #paints)]:Lerp(C.Steel800, 0.3), Enum.Material.Metal)
+			end
+		end
+		for _, x in { -30, 30 } do
+			for _, z in { -8, 8 } do
+				cityPart(m, "CraneLeg", Vector3.new(2, 42, 2), cf * CFrame.new(x, 21, z), accent:Lerp(C.Steel700, 0.3), Enum.Material.Metal)
+			end
+			cityPart(m, "CraneTie", Vector3.new(1.6, 1.6, 16), cf * CFrame.new(x, 24, 0), accent:Lerp(C.Steel700, 0.3), Enum.Material.Metal)
+		end
+		cityPart(m, "CraneBeam", Vector3.new(74, 4, 6), cf * CFrame.new(0, 43, 0), accent:Lerp(C.Steel700, 0.2), Enum.Material.Metal)
+		cityPart(m, "CraneCab", Vector3.new(7, 5, 7), cf * CFrame.new(9, 38.6, 0), C.Steel800, Enum.Material.Metal)
+		cityGlow(m, Vector3.new(5.6, 2, 0.3), cf * CFrame.new(9, 39, -3.6), C.Warm)
+		cityPart(m, "CraneCable", Vector3.new(0.5, 9, 0.5), cf * CFrame.new(-6, 36.6, 0), C.Rubber)
+		cityPart(m, "Container", Vector3.new(13, 6.4, 7), cf * CFrame.new(-6, 29, 0), paints[2], Enum.Material.Metal)
+	end,
+	function(m, cf, wall, accent, rng)
+		local w, h, d = 54, rng:NextNumber(30, 38), 30
+		local top = block(m, cf, w, h, d, wall)
+		-- The gear is its badge.
+		local hub = cf * CFrame.new(-13, h * 0.58, -d / 2 - 0.6)
+		local brass = accent:Lerp(C.Bronze, 0.5)
+		cityRod(m, "Gear", 1.2, 15, hub * CFrame.Angles(math.rad(90), 0, 0), brass, Enum.Material.Metal)
+		for i = 0, 3 do
+			cityPart(m, "GearTeeth", Vector3.new(19, 3, 1.2), hub * CFrame.Angles(0, 0, math.rad(i * 45)), brass, Enum.Material.Metal)
+		end
+		cityRod(m, "GearHub", 1.6, 5.5, hub * CFrame.Angles(math.rad(90), 0, 0), C.Steel900, Enum.Material.Metal)
+		for i = 0, 2 do
+			cityGlow(m, Vector3.new(18, 2, 0.3), cf * CFrame.new(13, h * 0.3 + i * 7, -d / 2 - 0.1), C.Warm)
+		end
+		for i, x in { -16, 2, 16 } do
+			cityPart(m, "RoofUnit", Vector3.new(9, 3 + i, 8), top * CFrame.new(x, 2 + i / 2, 5), C.Steel600, Enum.Material.Metal)
+		end
+	end,
+}
+
+-- The second row: stepped, twin, round, finned and slanted towers.
+local TOWERS: { (m: Instance, cf: CFrame, wall: Color3, accent: Color3, rng: Random) -> () } = {
+	function(m, cf, wall, accent, rng)
+		local w, h, d = rng:NextNumber(46, 56), rng:NextNumber(96, 128), 34
+		windows(m, cf, w, h * 0.5, d, rng, C.Warm, 9)
+		local a = block(m, cf, w, h * 0.5, d, wall)
+		windows(m, a, w * 0.72, h * 0.32, d * 0.72, rng, C.Warm, 9)
+		local b = block(m, a, w * 0.72, h * 0.32, d * 0.72, wall:Lerp(C.Steel600, 0.15))
+		local c = block(m, b, w * 0.44, h * 0.18, d * 0.44, wall:Lerp(C.Steel600, 0.3))
+		cityGlow(m, Vector3.new(w * 0.44, 0.8, 0.3), b * CFrame.new(0, h * 0.16, -d * 0.22 - 0.8), accent, 0.2)
+		beacon(m, c, 20)
+	end,
+	function(m, cf, wall, accent, rng)
+		local h = rng:NextNumber(92, 116)
+		for side = -1, 1, 2 do
+			local tall = if side < 0 then h else h * 0.82
+			local foot = cf * CFrame.new(side * 16.5, 0, 0)
+			windows(m, foot, 20, tall, 26, rng, if side < 0 then C.Warm else C.Blue, 10)
+			beacon(m, block(m, foot, 20, tall, 26, wall), 9)
+		end
+		cityPart(m, "SkyBridge", Vector3.new(14, 6, 12), cf * CFrame.new(0, h * 0.56, 0), C.Steel600, Enum.Material.Metal)
+		cityGlow(m, Vector3.new(13, 2.4, 0.3), cf * CFrame.new(0, h * 0.56, -6.1), accent, 0.3)
+	end,
+	function(m, cf, wall, accent, rng)
+		local h, across = rng:NextNumber(84, 112), rng:NextNumber(34, 40)
+		cityRod(m, "RoundTower", h, across, cf * CFrame.new(0, h / 2, 0), wall, Enum.Material.Concrete)
+		for y = 14, h - 12, 13 do
+			cityRod(m, "Light", 1.6, across + 0.4, cf * CFrame.new(0, y, 0), dim(if y > h - 26 then accent else C.Warm, 0.4), Enum.Material.Neon).Transparency = 0.45
+		end
+		cityRod(m, "Crown", 5, across + 6, cf * CFrame.new(0, h + 1, 0), C.Steel600, Enum.Material.Metal)
+		cityPart(m, "Dome", Vector3.one * across * 0.8, cf * CFrame.new(0, h + 2, 0), C.Steel500, Enum.Material.Metal, { Shape = Enum.PartType.Ball })
+		beacon(m, cf * CFrame.new(0, h + across * 0.4, 0), 12)
+	end,
+	function(m, cf, wall, accent, rng)
+		local w, h, d = rng:NextNumber(42, 52), rng:NextNumber(100, 134), 30
+		local top = block(m, cf, w, h, d, wall)
+		for i = 0, 4 do
+			local x = (i / 4 - 0.5) * w
+			cityPart(m, "Fin", Vector3.new(1.8, h + 7, 3), cf * CFrame.new(x, (h + 7) / 2, -d / 2 - 1), wall:Lerp(C.Steel500, 0.5), Enum.Material.Metal)
+			if i < 4 then
+				local tall = h * rng:NextNumber(0.35, 0.8)
+				cityGlow(m, Vector3.new(1.4, tall, 0.3), cf * CFrame.new(x + w / 8, h - 6 - tall / 2, -d / 2 - 0.1), if i % 2 == 0 then C.Warm else accent, 0.5)
+			end
+		end
+		cityPart(m, "RoofUnit", Vector3.new(w * 0.4, 7, d * 0.5), top * CFrame.new(0, 3.5, 3), C.Steel600, Enum.Material.Metal)
+	end,
+	function(m, cf, wall, accent, rng)
+		local w, h, d = rng:NextNumber(40, 50), rng:NextNumber(80, 104), 32
+		windows(m, cf, w, h, d, rng, C.Warm, 9.5)
+		block(m, cf, w, h, d, wall, false)
+		cityPart(m, "SlantRoof", Vector3.new(d, w * 0.5, w), cf * CFrame.new(0, h + w * 0.25, 0) * CFrame.Angles(0, math.rad(90), 0), wall:Lerp(C.Steel600, 0.35), Enum.Material.Metal, { Class = "WedgePart" })
+		cityGlow(m, Vector3.new(w * 1.12, 0.9, 0.4), cf * CFrame.new(0, h + w * 0.25, -d / 2 - 0.2) * CFrame.Angles(0, 0, math.atan(0.5)), accent, 0.2)
+	end,
+}
+
+local SIGNS = { { "IRON CITY", C.Orange }, { "VOLT WORKS", C.Blue }, { "ROBO GYM", C.Red }, { "BOLT & SONS", C.Gold }, { "TITAN YARD", C.Cyan }, { "GEAR ROW", C.Green } }
+
 local function buildBackdrop(world: Instance)
 	local m = folder(world, "Backdrop")
+	table.clear(roofs)
 	local rng = Random.new(11)
-	-- Dark, but each in a color of its own.
-	local walls = { Color3.fromRGB(38, 52, 92), Color3.fromRGB(62, 42, 92), Color3.fromRGB(30, 66, 82), Color3.fromRGB(78, 42, 62) }
-	for i = 0, 13 do
-		local angle = i * (360 / 14) + 6
-		local w, h, d = rng:NextNumber(50, 75), rng:NextNumber(45, 95), rng:NextNumber(28, 40)
-		local pos = hubPoint(angle, FENCE_RADIUS + 30 + d / 2 + rng:NextNumber(0, 20), h / 2)
-		local cf = CFrame.lookAt(pos, Vector3.new(0, h / 2, 0))
-		part(m, { Name = "Factory", Size = Vector3.new(w, h, d), CFrame = cf, Color = walls[i % #walls + 1], Material = Enum.Material.Concrete, CastShadow = false })
-		part(m, { Name = "RoofUnit", Size = Vector3.new(w * 0.35, 5, d * 0.4), CFrame = cf * CFrame.new(-w * 0.2, h / 2 + 2.5, 0), Color = C.Steel700, CastShadow = false })
-		part(m, { Name = "Chimney", Shape = Enum.PartType.Cylinder, Size = Vector3.new(22, 5, 5), CFrame = cf * CFrame.new(w * 0.28, h / 2 + 11, d * 0.15) * CFrame.Angles(0, 0, math.rad(90)), Color = C.Steel700, CastShadow = false })
-		neon(m, Vector3.new(1.2, 1.2, 1.2), cf * CFrame.new(w * 0.28, h / 2 + 22.6, d * 0.15), C.Red, false).Shape = Enum.PartType.Ball
-		local floors = math.floor((h - 8) / 14)
-		for fl = 1, floors do
-			local band = neon(m, Vector3.new(w * 0.8, 1.4, 0.3), cf * CFrame.new(0, -h / 2 + fl * 14, -d / 2 - 0.2), if (i + fl) % 3 == 0 then C.Blue elseif (i + fl) % 5 == 0 then C.Pink else C.Warm, false)
-			band.Transparency = 0.5
+	local accents = { C.Blue, C.Orange, C.Purple, C.Cyan, C.Red, C.Gold }
+	local function foot(angle: number, r: number): CFrame
+		return CFrame.lookAt(hubPoint(angle, r, CITY_GROUND), Vector3.new(0, CITY_GROUND, 0))
+	end
+	cityRod(m, "CityGround", 1, 920, CFrame.new(0, CITY_GROUND - 0.5, 0), Color3.fromRGB(34, 40, 60), Enum.Material.Asphalt)
+
+	for i = 0, 17 do
+		local wall = WALLS[i * 5 % #WALLS + 1]
+		WORKS[i % #WORKS + 1](m, foot(i * 20 + 10, 224 + rng:NextNumber(0, 8)), wall, accents[i % #accents + 1], rng)
+	end
+	local n = 0
+	for i = 0, 23 do
+		local angle = i * 15 + 7.5
+		if math.abs(angle - 270) < 20 then
+			continue -- the giant's place
 		end
+		n += 1
+		local cf = foot(angle, 284 + rng:NextNumber(0, 16))
+		TOWERS[n % #TOWERS + 1](m, cf, WALLS[n % #WALLS + 1], accents[n * 2 % #accents + 1], rng)
+	end
+	for i = 0, 35 do
+		local w, h, d = rng:NextNumber(48, 66), rng:NextNumber(110, 205), 40
+		local cf = foot(i * 10 + rng:NextNumber(-1.5, 1.5), 384 + rng:NextNumber(0, 24))
+		local wall = WALLS[rng:NextInteger(1, #WALLS)]:Lerp(HAZE, 0.32)
+		local top = block(m, cf, w, h, d, wall)
+		if i % 3 == 0 then
+			beacon(m, block(m, top, w * 0.5, h * 0.14, d * 0.6, wall), 16)
+		end
+		for _ = 1, 4 do
+			cityGlow(m, Vector3.new(w * rng:NextNumber(0.3, 0.8), 2, 0.3), cf * CFrame.new(0, h * rng:NextNumber(0.4, 0.94), -d / 2 - 0.2), C.Warm, 0.7)
+		end
+	end
+	-- Named roofs, spread round the front row.
+	for i, s in SIGNS do
+		local cf = foot((i - 1) * 60 + 5, 236)
+		citySign(m, cf * CFrame.new(0, 54, 0), 46, 10, s[1] :: any, s[2] :: any)
+	end
+
+	-- The giant under construction behind the tree, seen from the spawn: a boxer as tall as a tower, between two cranes.
+	local yard = foot(270, 286)
+	local giant = robot(m, yard, C.WeldRed, 13)
+	giant.Name = "Titan"
+	for _, p in giant:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.CastShadow, p.CanQuery, p.CanTouch = false, false, false
+			if p.Material == Enum.Material.SmoothPlastic then -- its gloves
+				(p :: Part).Shape = Enum.PartType.Ball
+				p.Size *= 1.4
+				p.Material = Enum.Material.Leather
+			elseif p.Material == Enum.Material.Neon then
+				p.Color = dim(C.Cyan, GLOW)
+			else
+				p.Color = p.Color:Lerp(C.Steel500, 0.7) -- bare steel, so it stands out from the city
+			end
+		end
+	end
+	for side = -1, 1, 2 do
+		local tall = if side < 0 then 138 else 122
+		local mast = yard * CFrame.new(side * 64, 0, 4)
+		cityPart(m, "TowerCrane", Vector3.new(4, tall, 4), mast * CFrame.new(0, tall / 2, 0), C.Gold:Lerp(C.Steel800, 0.35), Enum.Material.DiamondPlate)
+		cityPart(m, "CraneJib", Vector3.new(78, 3, 3), mast * CFrame.new(-side * 20, tall + 1, 0), C.Gold:Lerp(C.Steel800, 0.35), Enum.Material.DiamondPlate)
+		cityPart(m, "CraneWeight", Vector3.new(9, 8, 6), mast * CFrame.new(side * 15, tall - 3, 0), C.Steel700, Enum.Material.Concrete)
+		cityPart(m, "CraneCable", Vector3.new(0.5, 24, 0.5), mast * CFrame.new(-side * 48, tall - 12, 0), C.Rubber)
+		beacon(m, mast * CFrame.new(0, tall + 2, 0), 9)
+		-- Work platforms along the giant's sides.
+		for k = 1, 3 do
+			cityPart(m, "Scaffold", Vector3.new(16, 1, 16), yard * CFrame.new(side * 56, k * 27, 0), C.Steel500, Enum.Material.DiamondPlate)
+			cityGlow(m, Vector3.new(16, 0.5, 0.3), yard * CFrame.new(side * 56, k * 27 + 0.8, -8.1), C.Warm, 0.3)
+		end
+	end
+
+	-- The elevated railway just outside the fence. World/SkyTrain drives the train round it.
+	local segments = 48
+	local long = 2 * math.pi * TRAIN_RADIUS / segments + 0.3
+	for i = 0, segments - 1 do
+		local cf = CFrame.lookAt(hubPoint(i * 360 / segments, TRAIN_RADIUS, TRAIN_HEIGHT), Vector3.new(0, TRAIN_HEIGHT, 0))
+		cityPart(m, "Rail", Vector3.new(long, 1.8, 2.6), cf, C.Steel600, Enum.Material.Metal)
+		if i % 3 == 0 then
+			cityPart(m, "RailPost", Vector3.new(2.6, TRAIN_HEIGHT, 3.4), cf * CFrame.new(0, -TRAIN_HEIGHT / 2 - 0.9, 0), C.Steel700, Enum.Material.Concrete)
+			cityGlow(m, Vector3.new(2.7, 0.5, 3.5), cf * CFrame.new(0, -3, 0), C.Blue, 0.3)
+		end
+	end
+	local train = model(m, "SkyTrain")
+	train.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- it is always somewhere in sight
+	CollectionService:AddTag(train, "SkyTrain")
+	for car = 0, 4 do
+		local cf = CFrame.lookAt(hubPoint(60 + car * 5.6, TRAIN_RADIUS, TRAIN_HEIGHT + 4.4), Vector3.new(0, TRAIN_HEIGHT + 4.4, 0))
+		cityPart(train, "Car", Vector3.new(17, 5.6, 5), cf, C.White:Lerp(C.Steel500, 0.35), Enum.Material.Metal)
+		cityPart(train, "CarRoof", Vector3.new(16, 0.8, 4), cf * CFrame.new(0, 3.1, 0), C.Steel700, Enum.Material.Metal)
+		cityPart(train, "Stripe", Vector3.new(17.1, 0.9, 5.1), cf * CFrame.new(0, -1.7, 0), C.Orange, Enum.Material.SmoothPlastic)
+		cityPart(train, "Bogie", Vector3.new(11, 1.2, 3.2), cf * CFrame.new(0, -3.2, 0), C.Steel900, Enum.Material.Metal)
+		cityGlow(train, Vector3.new(15, 1.7, 5.1), cf * CFrame.new(0, 0.7, 0), C.Warm, 0.2)
 	end
 end
 
@@ -1880,6 +2175,12 @@ local function buildWinterDecor(lib: Instance)
 	end
 	for _, angle in angles do
 		mound(m, CFrame.new(hubPoint(angle, POST_RADIUS, 0.4) + Vector3.new(0, 14.25, 0)), Vector3.new(2.6, 0.9, 2.6), nil, "SnowCap")
+	end
+	-- The city: white streets and roofs (plain slabs, it is far away).
+	part(m, { Name = "SnowField", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 916, 916), CFrame = CFrame.new(0, CITY_GROUND, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = C.SnowShade, Material = Enum.Material.Snow, CanCollide = false, CanQuery = false, CastShadow = false })
+	for _, roof in roofs do
+		local top, w, d = roof[1] :: CFrame, roof[2] :: number, roof[3] :: number
+		part(m, { Name = "SnowRoof", Size = Vector3.new(w, 1.2, d), CFrame = top * CFrame.new(0, 0.8, 0), Color = C.SnowShade, Material = Enum.Material.Snow, CanCollide = false, CanQuery = false, CastShadow = false })
 	end
 	for i = 1, RING_COUNT do
 		-- One tree between this ring and the next, near the fence. Sizes differ, so it reads as a wood edge.

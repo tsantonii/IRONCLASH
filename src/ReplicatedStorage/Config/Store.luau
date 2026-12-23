@@ -18,7 +18,9 @@
 	  Production    speed of the production line (2 = twice as fast)
 	  UnlocksProduction  the production line works without Machine Efficiency
 	  Cosmetics     Config.Cosmetics ids with Source = "Pass" and this pass: only for show, never random
-	Products: Rewards use the same kinds as Config.Milestones, but only "Currency" and "Boost".
+	Products: Rewards use the same kinds as Config.Milestones, but only "Currency", "Boost" and "InventorySpace"
+	  (room for Amount more parts, saved and kept forever, up to Config.Inventory.MaxBonus.Capacity in all).
+	  PlannedPrice  what the Robots screen shows until Roblox gives the live price; keep it equal to the dashboard's
 
 	Anything that raises Luck or MutationChance changes random odds, so Roblox treats it as a paid random item:
 	StoreService works this out from the entry and never offers it to players whose region restricts those.
@@ -76,6 +78,8 @@ return {
 		CoresLarge = { Order = 3, Id = 3749742418, DisplayName = "Vault of Cores", Description = "600 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 600 } } },
 		LuckBoost = { Order = 4, Id = 3749742557, DisplayName = "Luck Boost", Description = "+1 luck for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopLuck", Modifier = "Luck", Value = 1, Seconds = 1800 } } },
 		ScrapBoost = { Order = 5, Id = 3749742639, DisplayName = "Scrap Boost", Description = "+100% click Scrap for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopScrap", Modifier = "ClickScrap", Value = 1, Seconds = 1800 } } },
+		-- Sold from the "+" beside the part count (Robots screen). Create the product at 49 Robux, then paste its id.
+		InventorySpace = { Order = 6, Id = 0, PlannedPrice = 49, DisplayName = "+50 Inventory Space", Description = "Room for 50 more parts, forever.", Rewards = { { Kind = "InventorySpace", Amount = 50 } } },
 	} :: { [string]: any },
 
 	PassRefreshSeconds = 60, -- how often ownership is checked again (free trials end without an event)

@@ -100,6 +100,37 @@ return function(t)
 		expect.equal(kit.eco.Store:OnReceipt(receipt(p, 204)), true)
 	end)
 
+	t.test("bought inventory space adds up, never pays twice and is back on the next visit", function()
+		local kit = setup(table.clone(saves))
+		local p = kit:join()
+		local before = kit.core.capacity(p)
+		expect.equal(kit.eco.Store:OnReceipt(receipt(p, 206)), true)
+		expect.equal(kit.eco.Store:OnReceipt(receipt(p, 206)), true) -- the same receipt again
+		expect.equal(kit.core.capacity(p), before + 50)
+		expect.equal(kit.eco.Store:OnReceipt(receipt(p, 206, "buy2")), true)
+		expect.equal(kit.core.capacity(p), before + 100)
+		expect.equal(kit.data:GetArea(p, "Entitlements").InventorySpace, 100)
+		-- They leave (Core forgets live bonuses) and come back.
+		kit.s.bonuses:Forget(p)
+		kit.eco:Forget(p)
+		expect.equal(kit.core.capacity(p), before)
+		kit.eco:PlayerLoaded(p)
+		expect.equal(kit.core.capacity(p), before + 100)
+	end)
+
+	t.test("inventory space isn't sold past the limit", function()
+		local kit = setup(table.clone(saves))
+		local p = kit:join()
+		local limit = require(ReplicatedStorage.Config.Inventory).MaxBonus.Capacity
+		kit:set(p, "Entitlements", function(e)
+			e.InventorySpace = limit - 50
+		end)
+		expect.truthy(kit.eco.Store:Buy(p, "Product", "InventorySpace"))
+		expect.equal(kit.eco.Store:OnReceipt(receipt(p, 206)), true)
+		expect.equal(select(2, kit.eco.Store:Buy(p, "Product", "InventorySpace")), "space_full")
+		expect.equal(kit.eco.Store:OnReceipt(receipt(p, 206, "buy2")), false)
+	end)
+
 	-- Passes
 
 	t.test("products aren't sold while Core can't save on demand", function()
@@ -215,7 +246,8 @@ return function(t)
 		for kind, items in { Passes = Store.Passes, Products = Store.Products } do
 			for key, item in items do
 				-- The show-only packs are hidden until their pass is created and its id pasted.
-				if key ~= "DoubleLuck" and item.Cosmetics == nil then
+				-- Inventory space waits for its product too: the Robots screen says "coming soon" until then.
+				if key ~= "DoubleLuck" and key ~= "InventorySpace" and item.Cosmetics == nil then
 					if not (type(item.Id) == "number" and item.Id > 0) then
 						error(`{kind}.{key} has no Roblox id`)
 					end

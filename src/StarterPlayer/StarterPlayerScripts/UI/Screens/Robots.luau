@@ -4,8 +4,9 @@
 	Owner: Person 3 (World, UI and Events)
 
 	Left: every part you own, with slot filters, sorted rarest first. Each card shows its level and
-	condition. "Select" turns on multi-select for salvaging (Scrap) or selling (Credits); locked
-	and equipped parts can't be picked, totals come from PartMath (the server's own numbers), and
+	condition. The "+" by the part count sells more space (Components.SpacePopup).
+	"Bulk sell or salvage" turns on picking: tap parts, or a rarity to pick (or drop) every part of it on show.
+	Locked and equipped parts can't be picked, totals come from PartMath (the server's own numbers), and
 	Mythic-or-better or serialized parts ask for a second confirmation.
 	Right: robot preset tabs (with Delete, confirmed, disabled for the last preset), the robot's
 	five slots, and the selected part: condition, level, stats, equip/remove, upgrade and lock.
@@ -24,11 +25,13 @@ local ItemCard = require(script.Parent.Parent.Components.ItemCard)
 local PartIcon = require(script.Parent.Parent.Components.PartIcon)
 local PartAbility = require(script.Parent.Parent.Components.PartAbility)
 local StatPop = require(script.Parent.Parent.Components.StatPop)
+local SpacePopup = require(script.Parent.Parent.Components.SpacePopup)
 local BestParts = require(ReplicatedStorage.Shared.BestParts)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
 local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
+local Rarities = require(ReplicatedStorage.Config.Rarities)
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -36,13 +39,15 @@ local P = Ui.P
 local Screen = { Title = "Robots" }
 
 local RARE_ORDER = 6 -- Mythic and above ask twice before salvaging or selling
+local MAX_NAMED = 6 -- names listed in that second question
 
 local root: Frame
 local filterRow: Frame
 local grid: ScrollingFrame
 local recycleBar: Frame -- the bottom of the parts list: a button to start, or the picking tools
 local startBar: Frame
-local quickRow: Frame
+type Chip = { Button: TextButton, Stroke: UIStroke, Name: TextLabel, Count: TextLabel, Dot: Frame }
+local chips: { [string]: Chip } = {} -- one per rarity
 local salvageButton: TextButton
 local sellButton: TextButton
 local recycleLabel: TextLabel
@@ -171,20 +176,49 @@ local function pickedItems(): { GameData.Item }
 	return list
 end
 
+local PICK_HEIGHT = 192 -- the picking tools
+
+-- Each rarity's chip: how many can be picked on show, and whether they are.
+local function refreshChips()
+	local total, on = {}, {}
+	for _, item in sortedParts() do
+		if canPick(item) then
+			total[item.Rarity] = (total[item.Rarity] or 0) + 1
+			if picked[item.Uid] then
+				on[item.Rarity] = (on[item.Rarity] or 0) + 1
+			end
+		end
+	end
+	for rarity, chip in chips do
+		local all, some = total[rarity] or 0, on[rarity] or 0
+		local color = Theme.GetRarity(rarity).Color
+		local full = all > 0 and some == all
+		chip.Button.BackgroundColor3 = if full then P.Steel700:Lerp(color, 0.45) else P.Steel700
+		chip.Button.BackgroundTransparency = if all == 0 then 0.6 else 0
+		chip.Button.AutoButtonColor = all > 0
+		chip.Stroke.Color = if some > 0 then P.White else P.Steel600
+		chip.Stroke.Thickness = if full then 2 else 1.5
+		chip.Name.TextTransparency = if all == 0 then 0.6 else 0
+		chip.Dot.BackgroundTransparency = if all == 0 then 0.6 else 0
+		chip.Count.Text = if all == 0 then "" elseif full then "✓ " .. all elseif some > 0 then some .. "/" .. all else tostring(all)
+	end
+end
+
 local function refreshRecycleBar()
 	recycleBar.Visible = selecting
 	startBar.Visible = not selecting
-	grid.Size = UDim2.new(1, 0, 1, -44 - (if selecting then 104 else 58))
+	grid.Size = UDim2.new(1, 0, 1, -44 - (if selecting then PICK_HEIGHT + 6 else 58))
 	if not selecting then
 		return
 	end
+	refreshChips()
 	local items = pickedItems()
 	local scrap, credits = 0, 0
 	for _, item in items do
 		scrap += PartMath.salvageValue(item.Raw)
 		credits += PartMath.sellValue(item.Raw)
 	end
-	recycleLabel.Text = if #items == 0 then "Tap every part you want gone, or use a button above" else string.format("%d part%s picked", #items, if #items == 1 then "" else "s")
+	recycleLabel.Text = if #items == 0 then "Tap a rarity to pick all of it, or tap single parts" else string.format("%d part%s picked", #items, if #items == 1 then "" else "s")
 	salvageButton.Text = if #items == 0 then "Salvage" else "Salvage · " .. Ui.formatNumber(scrap) .. " Scrap"
 	sellButton.Text = if #items == 0 then "Sell" else "Sell · " .. Ui.formatNumber(credits) .. " Credits"
 	for _, b in { salvageButton, sellButton } do
@@ -277,10 +311,17 @@ local function renderFilters()
 			filter = opt
 			renderFilters()
 			renderGrid()
+			refreshRecycleBar() -- the rarities count what is on show
 		end)
 	end
 	local count, cap = GameData.GetCapacity()
-	Ui.label({ Text = string.format("%d/%d", count, cap), TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, AutomaticSize = Enum.AutomaticSize.None, Size = UDim2.fromOffset(60, 34), LayoutOrder = 60, Parent = filterRow })
+	Ui.label({ Text = string.format("%d/%d", count, cap), TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, AutomaticSize = Enum.AutomaticSize.None, TextXAlignment = Enum.TextXAlignment.Right, TextWrapped = false, Size = UDim2.fromOffset(58, 34), LayoutOrder = 60, Parent = filterRow })
+	local more = Ui.button({ Name = "MoreSpace", Text = "+", Font = Theme.Fonts.Display, TextSize = 20, Size = UDim2.fromOffset(28, 28), LayoutOrder = 61, Parent = filterRow }, "Primary")
+	more.Activated:Connect(function()
+		if cap > 0 then
+			SpacePopup.Show(root, cap)
+		end
+	end)
 end
 
 local function setSelecting(on: boolean)
@@ -290,18 +331,17 @@ local function setSelecting(on: boolean)
 	refreshRecycleBar()
 end
 
--- Picks everything on show up to a rarity (nil = everything). Parts that ask twice are only picked by hand or by "All".
-local function quickPick(upTo: string?)
-	local most = if upTo then Theme.GetRarity(upTo).Order else math.huge
-	local added = 0
+-- Picks every part on show, or only those of one rarity. If all of those are picked already, drops them instead.
+local function togglePick(rarity: string?)
+	local list, all = {}, true
 	for _, item in sortedParts() do
-		if canPick(item) and Theme.GetRarity(item.Rarity).Order <= most and (upTo == nil or not item.Serial) and not picked[item.Uid] then
-			picked[item.Uid] = true
-			added += 1
+		if canPick(item) and (rarity == nil or item.Rarity == rarity) then
+			table.insert(list, item.Uid)
+			all = all and picked[item.Uid] == true
 		end
 	end
-	if added == 0 then
-		setStatus("Nothing more to pick there")
+	for _, uid in list do
+		picked[uid] = if all then nil else true
 	end
 	markCards()
 	refreshRecycleBar()
@@ -334,9 +374,24 @@ local function recycle(kind: string, only: { GameData.Item }?)
 			setStatus(GameData.ErrorText(err))
 		end
 	end
+	-- What is in there, by rarity: "12 Common, 3 Rare".
+	local perRarity, summary = {}, {}
+	for _, item in items do
+		perRarity[item.Rarity] = (perRarity[item.Rarity] or 0) + 1
+	end
+	for _, rarity in Rarities.Order do
+		if perRarity[rarity] then
+			table.insert(summary, perRarity[rarity] .. " " .. rarity)
+		end
+	end
+	if #rare > MAX_NAMED then
+		local more = #rare - MAX_NAMED
+		rare = table.move(rare, 1, MAX_NAMED, 1, {})
+		table.insert(rare, "and " .. more .. " more")
+	end
 	Dialog.Confirm(root, {
 		Title = (if kind == "Sell" then "Sell " else "Salvage ") .. (if #uids == 1 then items[1].DisplayName else #uids .. " parts") .. "?",
-		Text = string.format("You get %s %s. %s gone for good.", Ui.formatNumber(total), currency, if #uids == 1 then "It is" else "They are"),
+		Text = (if #uids == 1 then "" else table.concat(summary, ", ") .. ".\n") .. string.format("You get %s %s. %s gone for good.", Ui.formatNumber(total), currency, if #uids == 1 then "It is" else "They are"),
 		Yes = kind,
 		Danger = true,
 	}, function()
@@ -714,38 +769,61 @@ function Screen.Build(container: Frame)
 		setSelecting(true)
 	end)
 
-	recycleBar = Ui.panel({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 98), BackgroundColor3 = P.Steel900, Visible = false, Parent = left })
-	quickRow = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 34), Parent = recycleBar })
-	Ui.list(quickRow, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-	for i, quick in { { "All Common", "Common" }, { "Up to Uncommon", "Uncommon" }, { "Up to Rare", "Rare" }, { "Everything" }, { "Clear" } } do
-		local b = Ui.button({ Text = quick[1], TextSize = 12, Size = UDim2.new(0.2, -5, 1, 0), LayoutOrder = i, Parent = quickRow }, "Ghost")
-		if quick[2] then
-			b.TextColor3 = Theme.GetRarity(quick[2]).Color
+	recycleBar = Ui.panel({ Name = "PickTools", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, PICK_HEIGHT), BackgroundColor3 = P.Steel900, Visible = false, Parent = left })
+	recycleLabel = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -262, 0, 28), AutomaticSize = Enum.AutomaticSize.None, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Center, Parent = recycleBar })
+	local tools = Ui.make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(236, 28), Parent = recycleBar })
+	Ui.list(tools, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
+	local function tool(order: number, text: string, fn: () -> ())
+		Ui.button({ Name = text, Text = text, TextSize = 12, LayoutOrder = order, Size = UDim2.fromOffset(74, 28), Parent = tools }, "Ghost").Activated:Connect(fn)
+	end
+	tool(1, "Pick all", function()
+		togglePick(nil)
+	end)
+	tool(2, "Clear", function()
+		table.clear(picked)
+		markCards()
+		refreshRecycleBar()
+	end)
+	tool(3, "Done", function()
+		setSelecting(false)
+	end)
+
+	-- Every rarity, lowest first.
+	local rarityGrid = Ui.make("Frame", { Name = "Rarities", BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 44), Size = UDim2.new(1, -16, 0, 94), Parent = recycleBar })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.2, -5, 0, 28), CellPadding = UDim2.fromOffset(6, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = rarityGrid })
+	for i, rarity in Rarities.Order do
+		local chip = Ui.make("TextButton", { Name = rarity, Text = "", BackgroundColor3 = P.Steel700, LayoutOrder = i, Parent = rarityGrid })
+		Ui.corner(chip, 7)
+		Ui.sounds(chip)
+		local dot = Ui.make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(9, 9), Parent = chip })
+		Ui.corner(dot, 5)
+		Ui.stroke(dot, P.White, 1, 0.6) -- Secret is nearly black
+		Ui.styleWith(dot, Theme.GetRarity(rarity))
+		local function text(props: { [string]: any }): TextLabel
+			props.Font, props.TextSize, props.TextWrapped = Theme.Fonts.Heading, 12, false
+			props.AutomaticSize, props.TextYAlignment = Enum.AutomaticSize.None, Enum.TextYAlignment.Center
+			props.Position, props.Size, props.Parent = UDim2.fromOffset(21, 0), UDim2.new(1, -27, 1, 0), chip
+			return Ui.label(props)
 		end
-		b.Activated:Connect(function()
-			if quick[1] == "Clear" then
-				table.clear(picked)
-				markCards()
-				refreshRecycleBar()
-			else
-				quickPick(quick[2])
-			end
+		chips[rarity] = {
+			Button = chip,
+			Dot = dot,
+			Stroke = Ui.stroke(chip, P.Steel600, 1.5),
+			Name = text({ Text = rarity }),
+			Count = text({ Text = "", TextXAlignment = Enum.TextXAlignment.Right }),
+		}
+		chip.Activated:Connect(function()
+			togglePick(rarity)
 		end)
 	end
-	recycleLabel = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, Position = UDim2.fromOffset(12, 50), Size = UDim2.new(0.3, -16, 0, 40), AutomaticSize = Enum.AutomaticSize.None, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Center, Parent = recycleBar })
-	local actions = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.3, 0, 0, 50), Size = UDim2.new(0.7, -8, 0, 40), Parent = recycleBar })
-	Ui.list(actions, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
-	salvageButton = Ui.button({ Text = "Salvage", TextSize = 13, LayoutOrder = 1, Size = UDim2.new(0.4, -6, 1, 0), Parent = actions }, "Accent")
-	sellButton = Ui.button({ Text = "Sell", TextSize = 13, LayoutOrder = 2, Size = UDim2.new(0.4, -6, 1, 0), Parent = actions }, "Primary")
-	local done = Ui.button({ Text = "Done", TextSize = 13, LayoutOrder = 3, Size = UDim2.new(0.2, 0, 1, 0), Parent = actions }, "Ghost")
+
+	salvageButton = Ui.button({ Name = "Salvage", Text = "Salvage", TextSize = 14, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -8), Size = UDim2.new(0.5, -11, 0, 38), Parent = recycleBar }, "Accent")
+	sellButton = Ui.button({ Name = "Sell", Text = "Sell", TextSize = 14, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -8), Size = UDim2.new(0.5, -11, 0, 38), Parent = recycleBar }, "Primary")
 	salvageButton.Activated:Connect(function()
 		recycle("Salvage")
 	end)
 	sellButton.Activated:Connect(function()
 		recycle("Sell")
-	end)
-	done.Activated:Connect(function()
-		setSelecting(false)
 	end)
 
 	-- Right: robot.

@@ -8,7 +8,7 @@
 
 	  service:GetStore(player) -> { Passes, Products }    yields the first time (policy check)
 	  service:Buy(player, kind, key) -> (ok, err?)         opens the purchase window; yields
-	      err = "bad_item" | "not_for_sale" | "restricted" | "owned" | "not_loaded" | "boost_full"
+	      err = "bad_item" | "not_for_sale" | "restricted" | "owned" | "not_loaded" | "boost_full" | "space_full"
 	  service:OnReceipt(info) -> boolean                   MarketplaceService.ProcessReceipt; true = PurchaseGranted
 	  service:PlayerLoaded(player)                         call when data has loaded, before anything else
 	  service:RefreshPasses(player)                        yields; on join, on a timer, after a purchase window closes
@@ -244,6 +244,7 @@ function Class.PlayerLoaded(self: any, player: any)
 		stored[receipt.Id] = true
 	end
 	self._stored[player] = stored
+	Rewards.applySpace(self._deps.core, player)
 end
 
 local function findReceipt(receipts: any, purchaseId: string): boolean

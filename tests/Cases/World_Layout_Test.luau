@@ -49,6 +49,30 @@ return function(t)
 			end
 		end)
 
+		t.test("the city stands all round, outside the fence, and is only scenery", function()
+			local city = world.Backdrop
+			local parts, seen = 0, {}
+			for _, d in city:GetDescendants() do
+				if not d:IsA("BasePart") then
+					continue
+				end
+				parts += 1
+				expect.truthy(not d.CanCollide and not d.CanQuery and not d.CastShadow, d.Name .. " is scenery")
+				if d.Name ~= "CityGround" then
+					local flat = d.Position * Vector3.new(1, 0, 1)
+					local near = d.Size.X / 2 * math.abs(d.CFrame.RightVector:Dot(flat.Unit)) + d.Size.Y / 2 * math.abs(d.CFrame.UpVector:Dot(flat.Unit)) + d.Size.Z / 2 * math.abs(d.CFrame.LookVector:Dot(flat.Unit))
+					expect.truthy(flat.Magnitude - near > WB.Layout.FenceRadius, d.Name .. " is outside the fence")
+				end
+				if d.Name == "Building" then
+					seen[math.floor(math.deg(math.atan2(d.Position.Z, d.Position.X)) % 360 / 15)] = true
+				end
+			end
+			expect.truthy(parts > 400 and parts < 1300, parts .. " parts")
+			for i = 0, 23 do
+				expect.truthy(seen[i], "a building towards " .. i * 15 .. " degrees")
+			end
+		end)
+
 		t.test("rings are for watching only: four tall solid invisible walls round each", function()
 			for _, ring in tagged(world, "CombatRing") do
 				local walls = 0
