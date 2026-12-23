@@ -3,7 +3,7 @@
 -- Owner: Person 2 (Combat). Client-only visuals.
 --
 -- Builds a fighting robot from RobotAnimations (exported from the Blender rig in tools/blender) and plays
--- its animations with crossfades. Every body section shows one equipped component:
+-- its animations. How it gets from pose to pose, its weight, its feet: Shared.Combat.RobotMotion. Every body section shows one equipped component:
 --   Skeleton = legs, hips and upper arms   Systems = torso and fists   Neuroptics = head and visor
 --   Wiring   = glowing cables and core     Shell   = chest plate and shoulder armour
 -- A campaign character with a modelled body (Shared.Combat.MeshRobots) wears that instead of parts and gear.
@@ -21,7 +21,13 @@
 --     mesh memory; rig.Short says that it had to stay plain.
 --     Wait = true: a modelled robot stays unseen until its body has arrived (rig.Ready), instead of
 --     showing its block-built look first. For pictures; if there is no body to be had, that look appears after all.
---   rig:SetStride(speed)             0..1: legs walk under any animation while the robot moves
+--   rig:SetStride(speed)             0..1: how fast a Heavy robot walks. The others step by themselves when they are moved
+--   rig:SetMass(0..1)                how heavily it moves (a campaign character's own unless set)
+--   rig:LookAt(position?)            the head follows this point while the move allows it
+--   rig:Lunge(studs, contact, seconds)   steps into a punch: this much closer at `contact`, then back
+--   rig:Push(position, direction, power, "Head" | "Body" | "Guard")   a blow, over whatever is playing
+--   rig:Fist(anim) -> position, velocity   the hand (or foot, or head) that strikes in this move
+--   rig.OnFoot = fn(position, strength)    a foot came down
 --   rig:SetBase(cframe)            ground position, facing along LookVector
 --   rig:Play("Jab", { Speed = 1 })  one-shots return to Idle; KO, Defeat and cosmetic scenes hold their last pose
 --     also plays Shared.Combat.CosmeticAnimations (emotes, KO finishers, victory scenes) by cosmetic id
@@ -40,16 +46,15 @@ local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
 local Characters = require(script.Parent.Characters)
 local MeshRobots = require(script.Parent.MeshRobots)
 local RobotGear = require(script.Parent.RobotGear)
+local RobotMotion = require(script.Parent.RobotMotion)
 local PartAura = require(script.Parent.Parent.PartAura)
 local PartMeshes = require(script.Parent.Parent.PartMeshes)
 local PartModels = require(script.Parent.Parent.PartModels)
 
 local P = CombatConfig.Presentation
-local DEFAULT_FADE = 0.08
+local DEFAULT_FADE = 0.16
 local SLIM = Vector3.new(0.58, 1, 0.58)
-local LEGS = { "ThighL", "ThighR", "ShinL", "ShinR" }
 local STRIDE_RESPONSE = 9 -- how fast the legs pick up or stop walking
-local KICKS = { HeavyKick = true } -- the walk leaves the legs alone during these
 local HOVERS = { Idle = true, Walk = true, Victory = true } -- a floating character's own versions already float
 local HOVER_HEIGHT = 0.6
 local ORBIT_SPEED = 1.1 -- radians a second
@@ -94,6 +99,25 @@ for name, anim in CosmeticAnimations.Build(Data) do
 end
 for name, anim in CharacterAnimations.Build(Data) do
 	ANIMS[name] = anim
+end
+-- When each kind of blow lands, in seconds: these are the fight's own times (CombatPresenter's CONTACT) and must not move.
+local STRIKES = { Jab = 4 / 30, Cross = 5 / 30, Heavy = 12 / 30, Titan = 16 / 30 }
+local SHARP = { Emote_Robot = true, RustJabber_Idle = true, Chronos_Idle = true, Chronos_Taunt = true, Chronos_Victory = true } -- meant to stop dead
+local function strikeOf(name: string): number?
+	if string.sub(name, -6) == "_Heavy" then
+		return STRIKES.Heavy
+	end
+	for move, at in STRIKES do
+		if string.sub(name, 1, #move) == move then
+			return at
+		end
+	end
+	return nil
+end
+for name, anim in ANIMS do
+	local strike = strikeOf(name)
+	local kind = if strike then "Attack" elseif anim.Down or name == "Defeat" then "Fall" elseif anim.Loop then "Loop" else "Act"
+	RobotMotion.Prepare(anim, anim.Kind or kind, strike, SHARP[name])
 end
 -- Each character's moves: the shared versions it was given, and over those its very own.
 local OWN: { [string]: { [string]: string } } = {}
@@ -173,6 +197,7 @@ end
 local RobotRig = {}
 RobotRig.__index = RobotRig
 RobotRig.Animations = ANIMS
+RobotRig.Strikes = STRIKES
 
 local function newPart(name: string, size: Vector3, color: Color3, material: Enum.Material, parent: Instance): BasePart
 	local part = Instance.new("Part")
@@ -356,12 +381,16 @@ function RobotRig.new(visual: any, options: any?)
 	self._current = nil
 	self._time = 0
 	self._speed = 1
-	self._fade = 0
-	self._fadeTime = 0
-	self._from = nil -- pose snapshot we are fading from
 	self._pose = { Rot = {}, Root = Vector3.zero }
-	self._walkPose = { Rot = {}, Root = Vector3.zero }
-	self._strideTarget, self._strideNow, self._strideTime = 0, 0, 0
+	self._first = { Rot = {}, Root = Vector3.zero }
+	self._idleTime = math.random() * 3
+	self._ending = 0 -- seconds left of a move that is already easing back into the stance
+	self._motion = RobotMotion.new()
+	self._motion.Mass = math.clamp((self._size - 0.94) / 0.24 * 0.9 + 0.12, 0, 1)
+	local walk = ANIMS[self._moves.Walk or "Walk"]
+	self._motion.LiftStyle = if walk and walk.Name == "WalkStomp" then 1.8 else 1
+	self._strideTarget, self._strideNow = 0, 0
+	self.OnFoot = nil :: ((Vector3, number) -> ())?
 	self._heavy = if opts.Heavy then { Phase = 0, Side = 1, Impact = 0, Look = 0, Want = 0, Wait = 1 } else nil
 	self.OnStep = nil :: ((Vector3, number) -> ())?
 	self:Play("Idle", { Fade = 0 })
@@ -561,7 +590,75 @@ function RobotRig:SetGlow(color: Color3?)
 end
 
 function RobotRig:Playing(): string?
-	return self._current and self._name
+	return self._current and (if self._ending > 0 then self._was else self._name)
+end
+
+function RobotRig:SetMass(mass: number)
+	self._motion.Mass = math.clamp(mass, 0, 1)
+end
+
+function RobotRig:LookAt(at: Vector3?)
+	self._motion.LookAt = at
+end
+
+function RobotRig:Lunge(studs: number, contact: number, seconds: number)
+	self._lunge = { Far = studs / self.Scale, T = 0, Contact = contact, For = seconds }
+end
+
+function RobotRig:Push(position: Vector3, direction: Vector3, power: number, where: string)
+	local base = self.Base * CFrame.new(self.Offset)
+	self._motion:Push(base:PointToObjectSpace(position) / self.Scale, base:VectorToObjectSpace(direction), power, where)
+end
+
+function RobotRig:Jolt(power: number)
+	self._motion:Jolt(power)
+end
+
+-- What strikes in a move: a part and the point on it, in rig units.
+local function striker(name: string, move: string): (string, Vector3)
+	local fist = Vector3.new(0, -1.1, 0)
+	if name == "HeavyKick" then
+		return "ShinR", Vector3.new(0, -1.15, -0.3)
+	elseif name == "HeavyHeadbutt" then
+		return "Head", Vector3.new(0, 0.7, -0.6)
+	elseif move == "Cross" then
+		return "ForearmL", fist
+	end
+	return "ForearmR", fist
+end
+
+function RobotRig:Fist(move: string): (Vector3, Vector3)
+	local anim = ANIMS[self._moves[move] or move]
+	local part, point = striker(if anim then anim.Name else move, move)
+	local now = self._world[part]
+	if now == nil then
+		return self.Base.Position, Vector3.zero
+	end
+	local before = self._before and self._before[part] or now
+	local at = now * (point * self.Scale)
+	return at, (at - before * (point * self.Scale)) / math.max(self._beforeFor or 1, 1e-3)
+end
+
+-- How far in front of the robot's middle the striking hand is when a move lands, in studs.
+function RobotRig:ReachOf(move: string): number
+	local anim = ANIMS[self._moves[move] or move]
+	if anim == nil or anim.Strike == nil then
+		return 0
+	end
+	local cache = self._reach or {}
+	self._reach = cache
+	if cache[anim.Name] == nil then
+		local pose: any = { Rot = {}, Root = Vector3.zero }
+		RobotMotion.Sample(anim, anim.Strike, pose)
+		local part, point = striker(anim.Name, move)
+		local world: { [string]: CFrame } = {}
+		for _, j in self._joints do
+			local parent = if j.Parent then world[j.Parent] else CFrame.new(pose.Root * self.Scale)
+			world[j.Name] = parent * CFrame.new(j.Joint) * (pose.Rot[j.Name] or CFrame.identity)
+		end
+		cache[anim.Name] = -(world[part] * (point * self.Scale)).Z
+	end
+	return cache[anim.Name]
 end
 
 function RobotRig:Taunt(): boolean
@@ -588,15 +685,27 @@ function RobotRig:Play(name: string, options: any?)
 		return
 	end
 	local opts = options or {}
-	if self._current then
-		self._from = { Rot = table.clone(self._pose.Rot), Root = self._pose.Root }
-		self._fadeTime = opts.Fade or DEFAULT_FADE
-		self._fade = 0
-	end
+	self._ending = 0
+	self:_begin(anim, name, opts.Fade or DEFAULT_FADE, opts.Speed or 1)
+end
+
+-- Starts a move. It plays from its first moment on; only what was left of the last one fades, with the speed it had. A
+-- blow must be itself by the time it lands, so its fade ends before that.
+function RobotRig:_begin(anim: any, name: string, seconds: number, speed: number)
+	local resting = name == "Idle"
 	self._current = anim
 	self._name = name
-	self._time = 0
-	self._speed = opts.Speed or 1
+	self._time = if resting then self._idleTime % math.max(anim.Length, 1e-3) else 0
+	self._speed = speed
+	if seconds > 0 then
+		if anim.Strike then
+			seconds = math.clamp(anim.Strike * 0.8, 0.1, 0.24)
+		else
+			seconds = math.max(seconds, if resting then 0.26 elseif anim.Down then 0.2 else 0.13)
+		end
+		RobotMotion.Sample(anim, self._time, self._first)
+	end
+	self._motion:Blend(self._first, seconds)
 end
 
 -- Length of an animation in seconds at speed 1 (0 if unknown).
@@ -605,35 +714,13 @@ function RobotRig.Length(name: string): number
 	return if anim then anim.Length else 0
 end
 
--- Like a motor rather than a muscle: gets there early, then holds still until the next pose.
+-- The heavy walk's motors: there early, then still until the next one.
 local function smooth(a: number): number
 	local b = math.min(1, a / 0.82)
 	return b * b * (3 - 2 * b)
 end
 
-local function sample(anim: any, t: number, out: any)
-	local times = anim.Times
-	local n = #times
-	local i = 1
-	while i < n and times[i + 1] <= t do
-		i += 1
-	end
-	if i >= n then
-		for part, keys in anim.Tracks do
-			out.Rot[part] = keys[n]
-		end
-		out.Root = anim.Root[n]
-		return
-	end
-	local a = math.clamp((t - times[i]) / (times[i + 1] - times[i]), 0, 1)
-	if anim.Flow == nil or not (anim.Flow[i] or anim.Flow[i + 1]) then
-		a = smooth(a)
-	end
-	for part, keys in anim.Tracks do
-		out.Rot[part] = keys[i]:Lerp(keys[i + 1], a)
-	end
-	out.Root = anim.Root[i]:Lerp(anim.Root[i + 1], a)
-end
+local sample = RobotMotion.Sample
 
 -- Fills pose = { Rot = {}, Root = Vector3 } with an animation at a time (looping ones go round).
 function RobotRig.Sample(name: string, t: number, pose: any): boolean
@@ -645,72 +732,97 @@ function RobotRig.Sample(name: string, t: number, pose: any): boolean
 	return true
 end
 
+-- How much the head follows LookAt, by what the robot is doing. Taunts and scenes look where they were made to.
+local WATCH = { Idle = 0.6, Walk = 0.6, Jab = 0.75, Cross = 0.75, Heavy = 0.6, Titan = 0.35, Dodge = 0.8, Block = 0.75, Hit = 0.25, Stagger = 0.2, Charge = 0.4 }
+
 function RobotRig:Step(dt: number)
 	local anim = self._current
+	local motion = self._motion
+	local pose = self._pose
+	if dt > 0.4 then -- jumped ahead: nothing is left of what came before
+		motion:Reset()
+	end
+	self._idleTime += dt
 	if anim then
 		self._time += dt * self._speed
-		if self._time >= anim.Length then
-			if anim.Loop then
+		self._ending = math.max(0, self._ending - dt * self._speed)
+		local times = anim.Times
+		if anim.Loop then
+			if self._time >= anim.Length then
 				self._time %= math.max(anim.Length, 1e-3)
-			elseif not anim.Hold then
-				self:Play("Idle", { Fade = 0.15 })
-				anim = self._current
 			end
+		elseif not anim.Hold and self._time >= times[math.max(1, #times - 1)] then
+			-- The last stretch only leads back to the stance: ease into the stance itself, without stopping in between.
+			local left = math.max(0, anim.Length - self._time)
+			self._was = self._name
+			self:_begin(ANIMS[self._moves.Idle or "Idle"], "Idle", math.clamp(left * 1.3, 0.26, 0.45), 1)
+			self._ending = left
+			anim = self._current
 		end
-		sample(anim, math.min(self._time, anim.Length), self._pose)
+		sample(anim, math.min(self._time, anim.Length), pose)
 	end
-	if self._from then
-		self._fade += dt
-		local w = if self._fadeTime > 0 then math.clamp(self._fade / self._fadeTime, 0, 1) else 1
-		if w >= 1 then
-			self._from = nil
+	motion:ApplyBlend(pose, dt)
+	motion:Measure(pose, dt)
+	local lunge = self._lunge
+	if lunge then
+		lunge.T += dt
+		local k
+		if lunge.T < lunge.Contact then
+			local a = lunge.T / lunge.Contact
+			k = a * a * (2 - a) -- drives off the back foot, fastest when it lands
 		else
-			for part, rot in self._pose.Rot do
-				local from = self._from.Rot[part]
-				if from then
-					self._pose.Rot[part] = from:Lerp(rot, w)
-				end
+			local a = math.clamp((lunge.T - lunge.Contact - 0.05) / math.max(lunge.For, 0.2), 0, 1)
+			k = 1 - a * a * (3 - 2 * a)
+			if a >= 1 then
+				self._lunge = nil
 			end
-			self._pose.Root = self._from.Root:Lerp(self._pose.Root, w)
 		end
+		pose.Root -= Vector3.new(0, 0, lunge.Far * k)
 	end
-	if self.Character and self.Character.Float then
+	local floats = self.Character ~= nil and self.Character.Float
+	local plant = 0
+	local still = anim ~= nil and (anim.Down or anim.Cosmetic or anim.Hold)
+	if floats then
 		local up = if HOVERS[self._name] or (anim and anim.Hold) then 0 else HOVER_HEIGHT
 		self._hover += (up - self._hover) * (1 - math.exp(-12 * dt))
 	elseif self._heavy then
 		self:_heavyStride(dt)
-	else
-		self:_stride(dt)
+	elseif not still then
+		plant = 1
+	end
+	motion:Layers(pose, dt, if still then 0 elseif self._name == "Idle" then 1 else 0.35)
+	local base = self.Base * CFrame.new(self.Offset)
+	if motion.LookAt or motion.Look > 0.02 then
+		local hips = base * CFrame.new(self._byName.Hips.Joint + pose.Root * self.Scale) * pose.Rot.Hips
+		local torso = hips * CFrame.new(self._byName.Torso.Joint) * pose.Rot.Torso
+		motion:Watch(pose, torso, self._byName.Head.Joint, WATCH[self._name] or 0, dt)
+	end
+	if not floats and not self._heavy then
+		local neutral = nil
+		if self._name == "Walk" then
+			neutral = self._stance
+			if neutral == nil then
+				neutral = { Rot = {}, Root = Vector3.zero }
+				sample(ANIMS[self._moves.Idle or "Idle"], 0, neutral)
+				self._stance = neutral
+			end
+		end
+		motion:Feet(pose, self._byName, base, self.Scale, dt, plant, neutral)
+		if motion.Landed and self.OnFoot then
+			self.OnFoot(motion.Landed.Position, motion.Landed.Strength)
+		end
 	end
 	self._orbit = (self._orbit + ORBIT_SPEED * dt) % (2 * math.pi)
+	if dt > 0 then
+		self._before = table.clone(self._world)
+		self._beforeFor = dt
+	end
 	self:_draw()
 end
 
 -- How fast the robot is moving over the ground, 0 (standing) .. 1 (walking) .. more (running).
 function RobotRig:SetStride(speed: number)
 	self._strideTarget = math.max(0, speed)
-end
-
--- Blends the walk cycle's legs under whatever the upper body is doing.
-function RobotRig:_stride(dt: number)
-	local s = self._strideNow + (self._strideTarget - self._strideNow) * (1 - math.exp(-STRIDE_RESPONSE * dt))
-	self._strideNow = s
-	local name = self._name
-	local current = self._current
-	if s < 0.02 or name == "Walk" or (current and (current.FullBody or KICKS[current.Name])) then
-		return
-	end
-	local walk = ANIMS.Walk
-	self._strideTime = (self._strideTime + dt * math.clamp(s, 0.6, 2.4)) % walk.Length
-	sample(walk, self._strideTime, self._walkPose)
-	local w = math.min(1, s)
-	for _, leg in LEGS do
-		local rot, walkRot = self._pose.Rot[leg], self._walkPose.Rot[leg]
-		if rot and walkRot then
-			self._pose.Rot[leg] = rot:Lerp(walkRot, w)
-		end
-	end
-	self._pose.Root += Vector3.new(0, self._walkPose.Root.Y * w, 0)
 end
 
 -- One leg through a step. `a` 0..1 is the swing (lift, swing through, stomp), 1..2 the time it carries the
@@ -805,7 +917,7 @@ function RobotRig:_draw()
 		i += 1
 		cframes[i] = cf * CFrame.new(j.Offset)
 	end
-	if self._boots and not (self._current and self._current.FullBody) then
+	if self._boots and self._motion._feetWeight < 0.5 and not (self._current and self._current.Down) then
 		self:_ground(base, i)
 	end
 	for _, d in self._decor do
