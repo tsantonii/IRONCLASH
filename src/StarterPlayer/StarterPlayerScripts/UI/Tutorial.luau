@@ -14,7 +14,8 @@
 	Finishing or skipping calls CoreClient.SetTutorialDone(), so it never shows again on any device.
 
 	The card keeps out of the way: at the top while walking around, in the title bar of an open screen when there is
-	room, else on the side away from the button. It hides during a fight until the result card.
+	room, else on the side away from the button. It hides during a fight until the result card,
+	and while a robot's panel is open.
 
 	Buttons it points at, by name: Craft "OpenButton", Robots "EquipBest" or "EquipButton", Fight "StartFight",
 	Station "UpgradeButton". A name that isn't there: the ring goes around the whole screen.
@@ -235,7 +236,7 @@ local function viewFor(step: number): View
 		end
 		return goTo("Craft", "Craft your first part", "Make your first part here")
 	elseif step == 4 then
-		return goTo("Robots", "Put the part on your robot", "Pick your part, then press Equip")
+		return goTo("Robots", "Equip your part", "Pick your part, then press Equip")
 	elseif step == 5 then
 		local target, id = nil, nil
 		if openScreen == "Fight" then
@@ -255,17 +256,17 @@ local function viewFor(step: number): View
 	if scrap() < (nextLevel.Cost or 0) then
 		return weldFor("Weld for your first station upgrade", nextLevel.Cost or 0)
 	elseif openScreen == "Station" or openScreen == nil and Station.IsWelding() then
-		local v = goTo("Station", "Upgrade your station: more {Scrap} per weld", "Upgrade your station")
+		local v = goTo("Station", "Upgrade for more {Scrap} per weld", "Upgrade your station")
 		if openScreen == nil then
 			v.Target = deps.GetButton("Upgrade")
 		end
 		return v
 	elseif openScreen then
-		return { Text = "Now upgrade your station", Action = "Go to Station", Run = function()
+		return { Text = "Upgrade your station", Action = "Go to Station", Run = function()
 			deps.OpenScreen("Station")
 		end }
 	end
-	return { Text = "Go back and upgrade your station", Action = "Open Station", Run = function()
+	return { Text = "Upgrade your station", Action = "Open Station", Run = function()
 		deps.OpenScreen("Station")
 	end }
 end
@@ -364,7 +365,7 @@ local function cardSpot(scale: number): Vector2
 			local to = balances.AbsolutePosition.X / scale - 10
 			if to - from >= LEAST_WIDTH then
 				slimWidth = math.floor(math.min(SLIM_WIDTH, to - from))
-				return Vector2.new(math.floor((from + to) / 2), 7)
+				return Vector2.new(math.floor(math.clamp(x, from + slimWidth / 2, to - slimWidth / 2)), 7)
 			end
 		end
 		return Vector2.new(x, if low or target == nil then 62 else size.Y - height - 12)
@@ -379,7 +380,8 @@ end
 
 local function frame(dt: number)
 	local fighting = Ui.playerGui():FindFirstChild("CombatHUD") ~= nil
-	local show = running and not Reveal.IsPlaying() and (not fighting or (stepShown == 6 and resultCard() ~= nil))
+	local looking = Ui.playerGui():FindFirstChild("IRONCLASH_Inspect") ~= nil -- somebody's robot panel (RobotInspect)
+	local show = running and not looking and not Reveal.IsPlaying() and (not fighting or (stepShown == 6 and resultCard() ~= nil))
 	gui.Enabled, pointerGui.Enabled = show, show
 	if not show then
 		return
