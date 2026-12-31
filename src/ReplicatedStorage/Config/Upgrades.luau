@@ -47,7 +47,7 @@ Upgrades.List = {
 		Currency = "Credits", BaseCost = 40, Growth = 1.5, Unit = "Percent", MaxLevel = 10, PerLevel = 0.05,
 	},
 	ClickMultiplier = {
-		Order = 6, Source = "Core", DisplayName = "Scrap Magnet", Description = "Multiplies all click Scrap.",
+		Order = 6, Source = "Core", DisplayName = "Scrap Magnet", Description = "Multiplies all Scrap from welding.",
 		Currency = "Credits", BaseCost = 20, Growth = 1.13, Unit = "Percent",
 	},
 	AutoScavenge = {
@@ -80,7 +80,7 @@ Upgrades.List = {
 	},
 	CollectionBonus = {
 		Order = 13, Source = "Progression", DisplayName = "Collection Bonus",
-		Description = "Extra click Scrap for every collection entry you have found.",
+		Description = "Extra Scrap from welding for every collection entry you have found.",
 		Currency = "Cores", BaseCost = 2, Growth = 1.35, Unit = "Percent", MaxLevel = 10, PerLevel = 0.0005,
 		Requires = { { Metric = "Finds", Count = 10 } },
 	},

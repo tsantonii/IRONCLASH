@@ -27,6 +27,20 @@ return function(t)
 		expect.truthy(Schema.isStorable(Schema.default(1)))
 	end)
 
+	-- Progress of systems that no longer exist stays in the save, untouched.
+	t.test("old daily gift, mission, milestone and achievement data loads and is kept", function()
+		local progression = {
+			DailyRewards = { LastDay = 20000, Streak = 3, Total = 9 }, Missions = { Daily = { Period = 20000 } },
+			Achievements = { KO50 = true }, Milestones = { FirstBuild = true }, Seen = { Shops = { FightClub = true } },
+			Weekly = { Week = 2900, Points = 10, Due = { { Week = 2899, Points = 50 } } },
+		}
+		local old = { Version = Schema.CURRENT_VERSION, Progression = Schema.deepCopy(progression) }
+		local data = assert(Schema.migrate(old))
+		Schema.reconcile(data, Schema.default(1))
+		expect.deepEqual(data.Progression, progression)
+		expect.truthy(Schema.isStorable(data))
+	end)
+
 	-- Each call returns an independent table.
 	t.test("default returns a fresh table each time", function()
 		local a = Schema.default(1)

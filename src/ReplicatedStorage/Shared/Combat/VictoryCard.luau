@@ -1,33 +1,42 @@
 --!strict
 -- VictoryCard
--- Owner: Person 2 (Combat). Client-only: the card at the end of a fight.
+-- Owner: Person 2 (Combat). Client-only: the card at the end of a fight. It says who won, what the fight paid (each
+-- amount with its currency's picture), how it went, and has one big button: the next fight when there is one, else
+-- Continue.
 --
 --   local card = VictoryCard.new(screenGui, info, onClose)
 --     info = { Kind = "Win" | "Loss" | "Draw" | "Watch", Title, Lines = { string }, Stats = { { Name, Value } },
---              Calm (Reduced Motion: nothing turns, falls or bounces), Color? (Watch: the winner's corner),
+--              Calm (Reduced Motion: nothing falls or bounces),
 --              Next? = { Text, Busy, Run = () -> (ok, err?), Auto, Seconds, SetAuto = (on) -> () } }
 --              Next: a button for the next fight, and a switch that starts it by itself after Seconds
 --   card:ShowRewards(rewards, limited?)   { [currency] = amount }: what the fight paid; may come later
 --   VictoryCard.Icon = function(props, currency) -> GuiObject   set by the UI (CurrencyIcon.new); without it words are used
+--
+-- The tutorial finds "Result", "Rewards" and "Continue" by name, and asks for free space above the card with the
+-- attribute TopRoom (pixels) on "Result".
 
-local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+
+local Theme = require(ReplicatedStorage.Config.World.Theme) :: any
+local P = Theme.Palette
 
 local rgb = Color3.fromRGB
 local WHITE = Color3.new(1, 1, 1)
 local CENTER = Vector2.new(0.5, 0.5)
+local WIDTH, PAD, GAP = 520, 22, 14
 
 local VictoryCard = {}
 VictoryCard.__index = VictoryCard
 VictoryCard.Icon = nil :: ((props: { [string]: any }, currency: string) -> GuiObject)?
 
 local LOOKS: { [string]: any } = {
-	Win = { Icon = "🏆", Title = { rgb(255, 250, 190), rgb(255, 190, 40), rgb(255, 120, 40) }, Card = { rgb(92, 40, 160), rgb(40, 24, 96), rgb(20, 40, 110) }, Edge = { rgb(255, 214, 80), rgb(255, 90, 160), rgb(90, 200, 255) }, Rays = rgb(255, 205, 80), Button = { rgb(255, 196, 50), rgb(255, 120, 40) }, Dark = rgb(70, 26, 6) },
-	Loss = { Icon = "🔧", Title = { rgb(220, 235, 255), rgb(120, 170, 255) }, Card = { rgb(44, 54, 96), rgb(26, 28, 56), rgb(40, 26, 64) }, Edge = { rgb(120, 160, 255), rgb(170, 110, 255) }, Rays = rgb(90, 120, 220), Button = { rgb(110, 160, 255), rgb(120, 90, 240) }, Dark = rgb(14, 18, 48) },
-	Draw = { Icon = "🤝", Title = { WHITE, rgb(170, 230, 230) }, Card = { rgb(30, 80, 90), rgb(24, 40, 66) }, Edge = { rgb(120, 240, 220), rgb(120, 180, 255) }, Rays = rgb(120, 220, 220), Button = { rgb(90, 220, 200), rgb(60, 150, 220) }, Dark = rgb(8, 36, 44) },
-	Watch = { Icon = "🥊", Title = { WHITE, rgb(255, 220, 140) }, Card = { rgb(40, 46, 80), rgb(24, 26, 48) }, Edge = { rgb(255, 214, 80), rgb(90, 180, 255) }, Rays = rgb(255, 205, 80), Button = { rgb(110, 160, 255), rgb(90, 110, 230) }, Dark = rgb(14, 18, 48) },
+	Win = { Icon = "🏆", Color = P.Gold },
+	Loss = { Icon = "🔧", Color = rgb(120, 170, 255) },
+	Draw = { Icon = "🤝", Color = rgb(110, 225, 215) },
+	Watch = { Icon = "🥊", Color = P.Gold },
 }
-local CONFETTI = { rgb(255, 90, 110), rgb(255, 210, 70), rgb(90, 220, 255), rgb(150, 110, 255), rgb(110, 240, 130), rgb(255, 140, 60) }
+local CONFETTI = { P.Gold, P.ElectricBlue, P.NeonOrange, P.SuccessGreen }
 local CURRENCIES = {
 	{ Id = "Scrap", Name = "Scrap", Color = rgb(255, 146, 54) }, { Id = "Credits", Name = "Credits", Color = rgb(64, 178, 255) },
 	{ Id = "Cores", Name = "Cores", Color = rgb(196, 140, 255) }, { Id = "EventTokens", Name = "Event Tokens", Color = rgb(255, 206, 92) },
@@ -48,31 +57,26 @@ local function corner(parent: Instance, radius: number)
 	make("UICorner", { CornerRadius = UDim.new(0, radius), Parent = parent })
 end
 
-local function colors(list: { Color3 }): ColorSequence
-	local keys = {}
-	for i, c in list do
-		table.insert(keys, ColorSequenceKeypoint.new((i - 1) / (#list - 1), c))
-	end
-	return ColorSequence.new(keys)
-end
-
 local function text(props: { [string]: any }): TextLabel
-	local merged: { [string]: any } = { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextColor3 = WHITE, TextSize = 17 }
+	local merged: { [string]: any } = { BackgroundTransparency = 1, Font = Theme.Fonts.Heading, TextColor3 = P.White, TextSize = 17 }
 	for k, v in props do
 		merged[k] = v
 	end
 	return make("TextLabel", merged)
 end
 
-local function pop(target: GuiObject, delay: number, from: number, calm: boolean)
-	if calm then
-		return
-	end
-	local scale = make("UIScale", { Scale = 0, Parent = target })
-	task.delay(delay, function()
-		scale.Scale = from
-		TweenService:Create(scale, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	end)
+-- One line of text that shrinks when it is long, so the card's height is always known. The limit is in real pixels:
+-- _layout multiplies it (the attribute Most) by the card's scale.
+local function line(props: { [string]: any }, most: number): TextLabel
+	local label = text(props)
+	label.TextScaled = true
+	make("UITextSizeConstraint", { MaxTextSize = most, Parent = label }):SetAttribute("Most", most)
+	return label
+end
+
+local function commas(n: number): string
+	local grouped = string.reverse((string.gsub(string.reverse(tostring(n)), "(%d%d%d)", "%1,")))
+	return (string.gsub(grouped, "^,", ""))
 end
 
 function VictoryCard.new(gui: Instance, info: any, onClose: () -> ())
@@ -80,155 +84,142 @@ function VictoryCard.new(gui: Instance, info: any, onClose: () -> ())
 	local look = LOOKS[info.Kind] or LOOKS.Watch
 	local calm = info.Calm == true
 	self._calm = calm
-	local root = make("Frame", { Name = "Result", BackgroundColor3 = rgb(8, 6, 18), BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 200), Position = UDim2.fromOffset(0, -100), ZIndex = 10, ClipsDescendants = true, Parent = gui })
+	self._height = PAD * 2 - GAP
+	local root = make("Frame", { Name = "Result", Active = true, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 200), Position = UDim2.fromOffset(0, -100), ZIndex = 10, ClipsDescendants = true, Parent = gui })
 	self.Root = root
-	TweenService:Create(root, TweenInfo.new(0.35), { BackgroundTransparency = 0.4 }):Play()
+	TweenService:Create(root, TweenInfo.new(0.25), { BackgroundTransparency = 0.45 }):Play()
 
-	-- Turning rays of light behind the card.
-	local rays = make("Frame", { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 1, Parent = root })
-	for i = 0, if info.Kind == "Loss" then -1 else 7 do
-		local ray = make("Frame", { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(1500, 74), Rotation = i * 22.5, BackgroundColor3 = look.Rays, BorderSizePixel = 0, Parent = rays })
-		make("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.72), NumberSequenceKeypoint.new(1, 1) }), Parent = ray })
+	local card = make("Frame", { Name = "Card", AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(WIDTH, 100), BackgroundColor3 = P.Steel900, BorderSizePixel = 0, ZIndex = 3, Parent = root })
+	self._card = card
+	corner(card, 16)
+	make("UIStroke", { Color = look.Color, Thickness = 3, Parent = card })
+	make("UIPadding", { PaddingTop = UDim.new(0, PAD), PaddingBottom = UDim.new(0, PAD), PaddingLeft = UDim.new(0, PAD), PaddingRight = UDim.new(0, PAD), Parent = card })
+	make("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, GAP), Parent = card })
+	self._fit = make("UIScale", { Parent = card })
+
+	-- Everything on the card is a row of a known height.
+	local function row(name: string, height: number, order: number, class: string?): any
+		self._height += height + GAP
+		return make(class or "Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, height), LayoutOrder = order, Parent = card })
 	end
+	self._row = row
 
-	local card = make("Frame", { Name = "Card", AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(460, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3, Parent = root })
-	corner(card, 22)
-	make("UIGradient", { Color = colors(look.Card), Rotation = 65, Parent = card })
-	local edge = make("UIStroke", { Color = WHITE, Thickness = 4, Parent = card })
-	local edgeColor = make("UIGradient", { Color = colors(look.Edge), Parent = edge })
-	make("UIPadding", { PaddingTop = UDim.new(0, 52), PaddingBottom = UDim.new(0, 20), PaddingLeft = UDim.new(0, 22), PaddingRight = UDim.new(0, 22), Parent = card })
-	local fit = make("UIScale", { Parent = card })
-	self._fit = fit
-
-	-- The badge sits half above the card (its own frame, so the list below doesn't move it).
-	local content = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = card })
-	make("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10), Parent = content })
-	local badge = make("Frame", { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0, -56), Size = UDim2.fromOffset(92, 92), BackgroundColor3 = WHITE, ZIndex = 5, Parent = card })
-	corner(badge, 46)
-	make("UIGradient", { Color = colors(look.Edge), Rotation = 60, Parent = badge })
-	make("UIStroke", { Color = WHITE, Thickness = 4, Parent = badge })
-	text({ Text = look.Icon, TextSize = 50, Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = badge })
-	pop(badge, 0.25, 2.2, calm)
-
-	local titleHolder = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 62), LayoutOrder = 1, Parent = content })
-	local title = text({ Text = info.Title, Font = Enum.Font.GothamBlack, TextScaled = true, AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = titleHolder })
-	make("UITextSizeConstraint", { MaxTextSize = 58, Parent = title })
-	make("UIGradient", { Color = colors(look.Title), Rotation = 90, Parent = title })
-	make("UIStroke", { Color = look.Dark, Thickness = 4, Parent = title })
-	pop(title, 0.1, 2, calm)
-
-	for i, line in info.Lines do
-		text({ Text = line, TextColor3 = rgb(226, 228, 246), TextSize = 17, TextWrapped = true, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 + i, ZIndex = 4, Parent = content })
+	line({ Text = look.Icon .. " " .. info.Title, Font = Theme.Fonts.Display, TextColor3 = look.Color, Size = UDim2.fromScale(1, 1), Parent = row("Title", 50, 1) }, 44)
+	for i, words in info.Lines do
+		line({ Text = words, Font = Theme.Fonts.Body, Size = UDim2.fromScale(1, 1), Parent = row("Line" .. i, 21, 1 + i) }, 17)
 	end
 
 	if #info.Stats > 0 then
-		local row = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 62), LayoutOrder = 20, Parent = content })
-		make("UIGridLayout", { CellSize = UDim2.new(1 / #info.Stats, -10, 1, 0), CellPadding = UDim2.fromOffset(10, 0), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = row })
+		local stats = row("Stats", 54, 30)
+		make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalFlex = Enum.UIFlexAlignment.Fill, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = stats })
 		for i, stat in info.Stats do
-			local tile = make("Frame", { BackgroundColor3 = rgb(10, 8, 26), BackgroundTransparency = 0.45, LayoutOrder = i, Parent = row })
-			corner(tile, 12)
-			text({ Text = stat.Value, Font = Enum.Font.GothamBlack, TextSize = 23, Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 26), ZIndex = 4, Parent = tile })
-			text({ Text = stat.Name, TextSize = 13, TextColor3 = rgb(176, 178, 214), Position = UDim2.fromOffset(0, 36), Size = UDim2.new(1, 0, 0, 16), ZIndex = 4, Parent = tile })
+			local tile = make("Frame", { BackgroundColor3 = P.Steel800, BorderSizePixel = 0, Size = UDim2.new(0, 60, 1, 0), LayoutOrder = i, Parent = stats })
+			corner(tile, 10)
+			text({ Text = stat.Value, Font = Theme.Fonts.Display, TextSize = 20, Position = UDim2.fromOffset(0, 7), Size = UDim2.new(1, 0, 0, 22), Parent = tile })
+			text({ Text = stat.Name, Font = Theme.Fonts.Body, TextSize = 14, TextColor3 = P.Steel400:Lerp(WHITE, 0.3), Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, 16), Parent = tile })
 		end
 	end
 
-	self._rewards = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 30, Visible = false, Parent = content })
-	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10), Wraps = true, Parent = self._rewards })
-
-	local buttons = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 40, Parent = content })
+	local buttons = row("Buttons", 58, 40)
 	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12), Parent = buttons })
-	local function button(name: string, label: string, width: number, order: number, tint: { Color3 }): (TextButton, TextLabel)
-		local b = make("TextButton", { Name = name, AutoButtonColor = false, BackgroundColor3 = WHITE, Size = UDim2.fromOffset(width, 52), LayoutOrder = order, Text = "", ZIndex = 4, Parent = buttons })
-		corner(b, 16)
-		make("UIGradient", { Color = colors(tint), Rotation = 90, Parent = b })
-		local word = text({ Text = label, Font = Enum.Font.GothamBlack, TextSize = if width < 200 then 17 else 20, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = b })
-		make("UIStroke", { Color = look.Dark, Thickness = 2, Parent = word })
-		make("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = WHITE, Transparency = 0.35, Thickness = 2, Parent = b })
-		local press = make("UIScale", { Parent = b })
+	local function button(name: string, label: string, width: number, order: number, main: boolean): (TextButton, TextLabel)
+		local color = if main then P.NeonOrange else P.Steel700
+		local b = make("TextButton", { Name = name, AutoButtonColor = false, BackgroundColor3 = color, Size = UDim2.new(0, width, 1, 0), LayoutOrder = order, Text = "", Parent = buttons })
+		corner(b, 10)
+		make("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = color:Lerp(WHITE, 0.25), Thickness = 1.5, Parent = b })
+		local word = text({ Text = label, Font = Theme.Fonts.Display, TextSize = if main then 21 else 17, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = b })
 		b.MouseEnter:Connect(function()
-			TweenService:Create(press, TweenInfo.new(0.12), { Scale = 1.05 }):Play()
+			TweenService:Create(b, TweenInfo.new(0.12), { BackgroundColor3 = color:Lerp(WHITE, 0.12) }):Play()
 		end)
 		b.MouseLeave:Connect(function()
-			TweenService:Create(press, TweenInfo.new(0.12), { Scale = 1 }):Play()
+			TweenService:Create(b, TweenInfo.new(0.12), { BackgroundColor3 = color }):Play()
 		end)
 		return b, word
 	end
 	if info.Next then
-		button("Continue", "CONTINUE", 140, 1, { rgb(96, 88, 160), rgb(62, 56, 118) }).Activated:Connect(onClose)
-		self:_next(info.Next, content, button("Next", info.Next.Text, 252, 2, look.Button))
+		button("Continue", "Continue", 150, 1, false).Activated:Connect(onClose)
+		self:_next(info.Next, button("Next", info.Next.Text, 314, 2, true))
 	else
-		button("Continue", "CONTINUE", 240, 1, look.Button).Activated:Connect(onClose)
+		button("Continue", "Continue", 300, 1, true).Activated:Connect(onClose)
 	end
 
-	-- Confetti for a win.
-	local paper = {}
-	if info.Kind == "Win" and not calm then
-		local rng = Random.new()
-		for i = 1, 54 do
-			local bit = make("Frame", { AnchorPoint = CENTER, BackgroundColor3 = CONFETTI[(i - 1) % #CONFETTI + 1], BorderSizePixel = 0, Size = UDim2.fromOffset(rng:NextInteger(7, 13), rng:NextInteger(10, 18)), Position = UDim2.fromScale(-1, -1), ZIndex = if i % 3 == 0 then 4 else 2, Parent = root })
-			if i % 4 == 0 then
-				corner(bit, 9)
-			end
-			table.insert(paper, { Frame = bit, X = rng:NextNumber(0, 1), Y = rng:NextNumber(-1.1, -0.05), Speed = rng:NextNumber(0.22, 0.42), Sway = rng:NextNumber(0.01, 0.035), Phase = rng:NextNumber(0, 6), Turn = rng:NextNumber(-260, 260), Width = bit.Size.X.Offset })
-		end
-	end
-
-	-- Never bigger than the screen, whatever is on the card.
-	local function fitScreen(): number
-		local size = root.AbsoluteSize - Vector2.new(0, 200)
-		local height = math.max(card.AbsoluteSize.Y / math.max(fit.Scale, 0.01), 1) + 70
-		return math.clamp(math.min(size.X / 500, size.Y / height), 0.45, 1.15)
-	end
-	local start = os.clock()
-	self._connection = RunService.RenderStepped:Connect(function()
-		local t = os.clock() - start
-		local grow = 1
-		if not calm then
-			-- Springs up a little past its size and settles.
-			local a = math.clamp(t / 0.45, 0, 1) - 1
-			grow = 1 + 2.4 * a ^ 3 + 1.4 * a ^ 2
-			rays.Rotation = t * 14
-			edgeColor.Rotation = t * 70 % 360
-			title.Rotation = 1.5 * math.sin(t * 2.4)
-		end
-		fit.Scale = math.max(0.01, fitScreen() * grow)
-		for _, p in paper do
-			local y = p.Y + p.Speed * t
-			if t < 9 then
-				y = (y + 0.1) % 1.25 - 0.1 -- round again for a while, then the last ones fall away
-				if p.Y + p.Speed * t < -0.1 then
-					y = p.Y + p.Speed * t
-				end
-			else
-				y = p.Frame.Position.Y.Scale + p.Speed / 60
-			end
-			p.Frame.Position = UDim2.fromScale(p.X + p.Sway * math.sin(t * 2.3 + p.Phase), y)
-			p.Frame.Rotation = p.Turn * t
-			p.Frame.Size = UDim2.fromOffset(math.max(2, p.Width * math.abs(math.cos(t * 3 + p.Phase))), p.Frame.Size.Y.Offset)
-		end
+	self._sized = root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:_layout()
 	end)
+	root:GetAttributeChangedSignal("TopRoom"):Connect(function()
+		self:_layout()
+	end)
+	self:_layout()
+	if not calm then
+		local size = self._fit.Scale
+		self._fit.Scale = size * 0.85
+		self._grow = TweenService:Create(self._fit, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = size })
+		self._grow:Play()
+		if info.Kind == "Win" then
+			self:_confetti()
+		end
+	end
 	return self
+end
+
+-- As big as reads well, never bigger than the screen, whatever is on the card.
+function VictoryCard:_layout()
+	local top = self.Root:GetAttribute("TopRoom") or 0
+	local size = self.Root.AbsoluteSize - Vector2.new(0, 200 + top)
+	self._card.Size = UDim2.fromOffset(WIDTH, self._height)
+	self._card.Position = UDim2.new(0.5, 0, 0.5, top / 2)
+	if self._grow then
+		self._grow:Cancel()
+	end
+	if size.Y > 0 then
+		local scale = math.clamp(math.min(size.X / (WIDTH + 40), size.Y / (self._height + 24), size.Y / 640), 0.5, 1.5)
+		if size.Y < 640 then -- a small screen: as big as fits
+			scale = math.clamp(math.min(size.X / (WIDTH + 40), size.Y / (self._height + 24)), 0.5, 1)
+		end
+		self._fit.Scale = scale
+		for _, limit in self._card:GetDescendants() do
+			if limit:IsA("UITextSizeConstraint") then
+				limit.MaxTextSize = math.max(1, math.floor(limit:GetAttribute("Most") * scale))
+			end
+		end
+	end
+end
+
+-- One small burst of paper from behind the card.
+function VictoryCard:_confetti()
+	local rng = Random.new()
+	for i = 1, 26 do
+		local side = if i % 2 == 0 then 1 else -1
+		local bit = make("Frame", { AnchorPoint = CENTER, BackgroundColor3 = CONFETTI[i % #CONFETTI + 1], BorderSizePixel = 0, Position = UDim2.new(0.5, side * 220, 0.5, -60), Size = UDim2.fromOffset(9, 14), Rotation = rng:NextInteger(0, 180), ZIndex = 1, Parent = self.Root })
+		local up = UDim2.new(0.5, side * rng:NextInteger(250, 520), 0.5, -rng:NextInteger(60, 280))
+		local rise = TweenService:Create(bit, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = up, Rotation = rng:NextInteger(-200, 200) })
+		rise.Completed:Once(function()
+			TweenService:Create(bit, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = up + UDim2.fromOffset(side * 30, 340), BackgroundTransparency = 1 }):Play()
+		end)
+		rise:Play()
+		task.delay(1.7, bit.Destroy, bit)
+	end
 end
 
 -- The next-fight button and its "auto" switch. Counting down, the button fills up and says how long is left; pressing
 -- it goes at once, and turning the switch off (or Continue) stops it.
-function VictoryCard:_next(nextFight: any, content: Instance, go: TextButton, word: TextLabel)
+function VictoryCard:_next(nextFight: any, go: TextButton, word: TextLabel)
 	local on = nextFight.Auto == true
 	local running, count = false, 0
-	local fillClip = make("Frame", { BackgroundTransparency = 1, ClipsDescendants = true, Size = UDim2.fromScale(0, 1), ZIndex = 4, Parent = go })
-	local fill = make("Frame", { BackgroundColor3 = WHITE, BackgroundTransparency = 0.72, BorderSizePixel = 0, Size = UDim2.new(0, 252, 1, 0), ZIndex = 4, Parent = fillClip })
-	corner(fill, 16)
+	local fill = make("Frame", { BackgroundColor3 = WHITE, BackgroundTransparency = 0.75, BorderSizePixel = 0, Size = UDim2.fromScale(0, 1), ZIndex = 2, Parent = go })
+	corner(fill, 10)
 
-	local row = make("TextButton", { Name = "Auto", AutoButtonColor = false, Text = "", BackgroundTransparency = 1, Size = UDim2.fromOffset(280, 30), LayoutOrder = 41, ZIndex = 4, Parent = content })
-	local label = text({ Text = "Auto next fight", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(0.5, 34, 1, 0), ZIndex = 4, Parent = row })
-	local track = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 46, 0.5, 0), Size = UDim2.fromOffset(46, 24), BorderSizePixel = 0, ZIndex = 4, Parent = row })
-	corner(track, 12)
-	local knob = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 5, Parent = track })
-	corner(knob, 9)
+	local row = self._row("Auto", 44, 41, "TextButton")
+	row.AutoButtonColor, row.Text = false, ""
+	local label = text({ Text = "Auto next fight", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(0.5, 34, 1, 0), Parent = row })
+	local track = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 46, 0.5, 0), Size = UDim2.fromOffset(52, 28), BorderSizePixel = 0, Parent = row })
+	corner(track, 14)
+	local knob = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2, Parent = track })
+	corner(knob, 11)
 	local function draw()
-		label.TextColor3 = if on then WHITE else rgb(186, 188, 220)
-		track.BackgroundColor3 = if on then rgb(52, 200, 110) else rgb(70, 66, 110)
-		knob.Position = UDim2.new(0, if on then 25 else 3, 0.5, 0)
+		label.TextColor3 = if on then P.White else P.Steel400:Lerp(WHITE, 0.3)
+		track.BackgroundColor3 = if on then P.SuccessGreen else P.Steel600
+		knob.Position = UDim2.new(0, if on then 27 else 3, 0.5, 0)
 	end
 	draw()
 
@@ -238,7 +229,7 @@ function VictoryCard:_next(nextFight: any, content: Instance, go: TextButton, wo
 		end
 		running = true
 		count += 1
-		fillClip.Size = UDim2.fromScale(0, 1)
+		fill.Size = UDim2.fromScale(0, 1)
 		word.Text = nextFight.Busy
 		local ok, err = nextFight.Run()
 		if ok or self.Root.Parent == nil then
@@ -247,7 +238,7 @@ function VictoryCard:_next(nextFight: any, content: Instance, go: TextButton, wo
 		running = false
 		word.Text = nextFight.Text
 		label.Text = if string.find(tostring(err), "Incomplete:", 1, true) then "Your robot is missing a part" else "Couldn't start it. Try again"
-		label.TextColor3 = rgb(255, 190, 120)
+		label.TextColor3 = P.NeonOrange
 	end
 	local function countDown()
 		count += 1
@@ -260,7 +251,7 @@ function VictoryCard:_next(nextFight: any, content: Instance, go: TextButton, wo
 				return
 			end
 			word.Text = nextFight.Text .. "  ·  " .. math.ceil(left)
-			fillClip.Size = UDim2.fromScale(1 - left / nextFight.Seconds, 1)
+			fill.Size = UDim2.fromScale(1 - left / nextFight.Seconds, 1)
 			task.wait()
 		end
 	end
@@ -277,7 +268,7 @@ function VictoryCard:_next(nextFight: any, content: Instance, go: TextButton, wo
 			task.spawn(countDown)
 		else
 			count += 1
-			fillClip.Size = UDim2.fromScale(0, 1)
+			fill.Size = UDim2.fromScale(0, 1)
 			word.Text = nextFight.Text
 		end
 	end)
@@ -300,30 +291,32 @@ function VictoryCard:ShowRewards(rewards: any, limited: boolean?)
 	end
 	if #list == 0 then
 		if limited then
-			self._rewards.Visible = true
-			text({ Text = "You reached today's limit for paid fights", TextSize = 15, TextColor3 = rgb(255, 210, 130), Size = UDim2.new(1, 0, 0, 20), ZIndex = 4, Parent = self._rewards })
+			line({ Text = "You reached today's limit for paid fights", TextColor3 = P.Gold, Size = UDim2.fromScale(1, 1), Parent = self._row("Limit", 21, 20) }, 16)
+			self:_layout()
 		end
 		return
 	end
-	self._rewards.Visible = true
+	local row = self._row("Rewards", 64, 20)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10), Parent = row })
+	local width = math.min(200, (WIDTH - PAD * 2 - 10 * (#list - 1)) / #list)
 	for i, entry in list do
 		local currency = entry.Currency
-		local chip = make("Frame", { BackgroundColor3 = rgb(10, 8, 26), BackgroundTransparency = 0.25, Size = UDim2.fromOffset(if #list > 2 then 126 else 190, 54), LayoutOrder = i, Parent = self._rewards })
-		corner(chip, 14)
+		local chip = make("Frame", { Name = currency.Id, BackgroundColor3 = P.Steel800, BorderSizePixel = 0, Size = UDim2.new(0, width, 1, 0), LayoutOrder = i, Parent = row })
+		corner(chip, 12)
 		make("UIStroke", { Color = currency.Color, Thickness = 2, Parent = chip })
 		local left = 14
 		if VictoryCard.Icon then
-			VictoryCard.Icon({ Size = 32, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 11, 0.5, 0), ZIndex = 5, Parent = chip }, currency.Id)
-			left = 51
+			local size = if #list > 3 then 26 else 38
+			VictoryCard.Icon({ Size = size, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), ZIndex = 2, Parent = chip }, currency.Id)
+			left = 10 + size + 8
 		end
-		local number = text({ Text = "+0", Font = Enum.Font.GothamBlack, TextSize = 22, TextColor3 = currency.Color, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(left, 7), Size = UDim2.new(1, -left - 6, 0, 24), ZIndex = 4, Parent = chip })
-		text({ Text = currency.Name, TextSize = 12, TextColor3 = rgb(196, 198, 226), TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(left, 31), Size = UDim2.new(1, -left - 6, 0, 14), ZIndex = 4, Parent = chip })
-		pop(chip, 0.35 + i * 0.15, 1.6, self._calm)
+		local number = line({ Text = "+0", Font = Theme.Fonts.Display, TextColor3 = currency.Color:Lerp(WHITE, 0.2), TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(left, 9), Size = UDim2.new(1, -left - 6, 0, 26), Parent = chip }, 25)
+		line({ Text = currency.Name, Font = Theme.Fonts.Body, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(left, 37), Size = UDim2.new(1, -left - 6, 0, 16), Parent = chip }, 14)
 		task.spawn(function()
-			local started = os.clock() + (if self._calm then -1 else 0.45 + i * 0.15)
+			local started = os.clock()
 			while number.Parent do
-				local a = math.clamp((os.clock() - started) / 0.7, 0, 1)
-				number.Text = "+" .. string.reverse((string.gsub(string.reverse(tostring(math.floor(entry.Amount * a + 0.5))), "(%d%d%d)(%f[%d])", "%1,%2")))
+				local a = if self._calm then 1 else math.clamp((os.clock() - started) / 0.6, 0, 1)
+				number.Text = "+" .. commas(math.floor(entry.Amount * a + 0.5))
 				if a >= 1 then
 					break
 				end
@@ -331,10 +324,11 @@ function VictoryCard:ShowRewards(rewards: any, limited: boolean?)
 			end
 		end)
 	end
+	self:_layout()
 end
 
 function VictoryCard:Destroy()
-	self._connection:Disconnect()
+	self._sized:Disconnect()
 	self.Root:Destroy()
 end
 

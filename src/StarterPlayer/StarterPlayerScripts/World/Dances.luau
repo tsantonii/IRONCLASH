@@ -6,6 +6,7 @@
 	Makes characters dance. The server says who dances what (player attribute "Emote", Progression.HubActivity); every
 	client moves the joints itself with the same motions the robots use (Shared.Combat.CosmeticAnimations), so no
 	animation assets are needed and it costs no network traffic. Robots: World/Companions.
+	The legs are bent to this character's own proportions so that its soles are on the floor (RobotMotion's Feet).
 	Your own dance stops the moment you move.
 ]]
 
@@ -14,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local RobotRig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat"):WaitForChild("RobotRig")) :: any
+local RobotMotion = require(ReplicatedStorage.Shared.Combat:WaitForChild("RobotMotion")) :: any
 local ProgressionClient = require(ReplicatedStorage.Shared:WaitForChild("ProgressionClient"))
 
 local Dances = {}
@@ -35,10 +37,51 @@ local JOINTS: { [string]: { string } } = {
 	ThighR = { "RightUpperLeg", "RightHip" },
 	ShinL = { "LeftLowerLeg", "LeftKnee" },
 	ShinR = { "RightLowerLeg", "RightKnee" },
+	FootL = { "LeftFoot", "LeftAnkle" },
+	FootR = { "RightFoot", "RightAnkle" },
 }
 
-type Dance = { Id: string, At: number, Character: Model, Joints: { [string]: any }, Legs: number, Pose: any }
+type Dance = { Id: string, At: number, Character: Model, Joints: { [string]: any }, Legs: number, Pose: any, Build: any?, Motion: any, Drawn: number }
 local dances: { [Player]: Dance } = {}
+
+-- Where a joint sits on the part above it and on the part it turns.
+local function ends(joint: any): (CFrame?, CFrame?)
+	if joint:IsA("Motor6D") then
+		return joint.C0, joint.C1
+	end
+	local a, b = joint.Attachment0, joint.Attachment1
+	return if a then a.CFrame else nil, if b then b.CFrame else nil
+end
+
+-- The legs of this character, as RobotMotion's Feet wants them; nil when it isn't put together the usual way.
+local function measure(character: Model, joints: { [string]: any }, legs: number): any
+	local function bone(upper: string, lower: string): Vector3?
+		if joints[upper] == nil or joints[lower] == nil then
+			return nil
+		end
+		local _, top = ends(joints[upper])
+		local bottom = ends(joints[lower])
+		return if top and bottom then bottom.Position - top.Position else nil
+	end
+	local build: any = { S = legs / HIP_HEIGHT }
+	local longest = 0
+	for _, side in { "L", "R" } do
+		local hip, thigh, shin = bone("Hips", "Thigh" .. side), bone("Thigh" .. side, "Shin" .. side), bone("Shin" .. side, "Foot" .. side)
+		local _, ankle = nil, nil
+		if joints["Foot" .. side] then
+			_, ankle = ends(joints["Foot" .. side])
+		end
+		local foot = character:FindFirstChild(if side == "L" then "LeftFoot" else "RightFoot")
+		if not (hip and thigh and shin and ankle and foot and foot:IsA("BasePart")) or thigh.Magnitude < 0.05 or shin.Magnitude < 0.05 then
+			return nil
+		end
+		build["Thigh" .. side], build["Shin" .. side] = { Joint = hip }, { Joint = thigh }
+		build.Ankle, build.Boot = -shin.Magnitude / build.S, (ankle.Y + foot.Size.Y / 2) / build.S
+		longest = math.max(longest, -hip.Y + thigh.Magnitude + shin.Magnitude + ankle.Y + foot.Size.Y / 2)
+	end
+	build.Hips = { Joint = Vector3.new(0, longest, 0) } -- straight legs reach the floor from here
+	return build
+end
 
 local function start(player: Player)
 	dances[player] = nil
@@ -62,7 +105,12 @@ local function start(player: Player)
 	end
 	local root = character:FindFirstChild("HumanoidRootPart")
 	local legs = humanoid.HipHeight + (if root and root:IsA("BasePart") then root.Size.Y / 2 else 1)
-	dances[player] = { Id = id, At = os.clock(), Character = character, Joints = joints, Legs = legs, Pose = { Rot = {}, Root = Vector3.zero } }
+	local build = measure(character, joints, legs)
+	local motion = RobotMotion.new()
+	if build then
+		motion.Ankles, motion.Ankle, motion.Boot, motion.Mass = true, build.Ankle, build.Boot, 0
+	end
+	dances[player] = { Id = id, At = os.clock(), Character = character, Joints = joints, Legs = legs, Pose = { Rot = {}, Root = Vector3.zero }, Build = build, Motion = motion, Drawn = os.clock() }
 end
 
 function Dances.Init()
@@ -100,11 +148,28 @@ function Dances.Init()
 			end
 			local t = os.clock() - d.At
 			RobotRig.Sample(d.Id, t, d.Pose)
+			local build = d.Build
+			local root = d.Character:FindFirstChild("HumanoidRootPart")
+			local lower = 0 -- how far the hips' own joint is from where straight legs would put it
+			if build and root and root:IsA("BasePart") then
+				local now = os.clock()
+				local floor = root.CFrame * CFrame.new(0, -d.Legs, 0)
+				local hips = ends(d.Joints.Hips)
+				lower = build.Hips.Joint.Y - (d.Legs + (if hips then hips.Position.Y else 0))
+				d.Motion:Track(floor, now - d.Drawn)
+				d.Motion:Feet(d.Pose, build, floor, build.S, now - d.Drawn, 1, nil, if RobotRig.Slides[d.Id] then "slide" else "step")
+				d.Drawn = now
+				for _, side in { "L", "R" } do -- a boot turns against its shin
+					local own = d.Pose.Foot[side]
+					local leg = d.Pose.Rot.Hips * d.Pose.Rot["Thigh" .. side] * d.Pose.Rot["Shin" .. side]
+					d.Pose.Rot["Foot" .. side] = if own then CFrame.identity:Lerp(leg.Rotation:ToObjectSpace(own[1]), own[2]) else CFrame.identity
+				end
+			end
 			local w = math.min(1, t / FADE)
 			for limb, joint in d.Joints do
 				local turn = d.Pose.Rot[limb] or CFrame.identity
 				if limb == "Hips" then
-					turn = CFrame.new(d.Pose.Root * d.Legs / HIP_HEIGHT) * turn
+					turn = CFrame.new(d.Pose.Root * d.Legs / HIP_HEIGHT + Vector3.new(0, lower, 0)) * turn
 				end
 				joint.Transform = if w < 1 then joint.Transform:Lerp(turn, w) else turn
 			end

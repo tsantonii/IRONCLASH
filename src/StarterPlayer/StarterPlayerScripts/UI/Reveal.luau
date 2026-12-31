@@ -3,7 +3,8 @@
 	Reveal
 	Owner: Person 3 (World, UI and Events)
 
-	Plays the capsule-opening reveal for one item the SERVER awarded.
+	Plays the capsule-opening reveal for one item the SERVER awarded: a capsule rocks and lights up, then the part's
+	card stands large in the middle with its rarity above it. After the opening everything comes to rest.
 
 	Honesty rules (do not break these):
 	  * The reveal shows exactly the item it is given. It never picks or upgrades anything.
@@ -28,6 +29,8 @@ local P = Ui.P
 
 local Reveal = {}
 
+local CARD = Vector2.new(190, 220) -- before it is scaled up to the screen
+
 export type Item = { DisplayName: string, Rarity: string, Slot: string?, Variant: string?, Model: any?, Tag: string? }
 
 local gui: ScreenGui
@@ -46,7 +49,7 @@ end
 local function burst(parent: GuiObject, count: number, colors: { Color3 })
 	for i = 1, count do
 		local angle = math.rad((i / count) * 360 + math.random(-10, 10))
-		local dist = math.random(160, 320)
+		local dist = math.random(220, 420)
 		local size = math.random(5, 11)
 		local spark = Ui.make("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
@@ -71,7 +74,7 @@ local function burst(parent: GuiObject, count: number, colors: { Color3 })
 	end
 end
 
-local function rays(parent: GuiObject, count: number, color: Color3): Frame
+local function rays(parent: GuiObject, count: number, color: Color3)
 	local holder = Ui.make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -85,21 +88,21 @@ local function rays(parent: GuiObject, count: number, color: Color3): Frame
 		local ray = Ui.make("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(18, 800),
+			Size = UDim2.fromOffset(26, 1100),
 			Rotation = i / math.ceil(count / 2) * 180,
 			BackgroundColor3 = color,
-			BackgroundTransparency = 0.55,
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
 			ZIndex = 1,
 			Parent = holder,
 		})
+		Ui.tween(ray, 0.4, { BackgroundTransparency = 0.65 })
 		Ui.make("UIGradient", {
 			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(1, 1) }),
 			Rotation = 90,
 			Parent = ray,
 		})
 	end
-	return holder
 end
 
 function Reveal.Play(item: Item)
@@ -143,23 +146,23 @@ function Reveal.Play(item: Item)
 
 	local stage = Ui.make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.48),
+		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(300, 300),
 		BackgroundTransparency = 1,
 		ZIndex = 3,
 		Parent = root,
 	})
 
-	-- 1. The capsule shakes for the tier's suspense time.
+	-- 1. The capsule rocks, more and more, for the tier's suspense time.
 	local capsule = Ui.make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(130, 160),
+		Size = UDim2.fromOffset(170, 210),
 		BackgroundColor3 = P.Steel700,
 		ZIndex = 3,
 		Parent = stage,
 	})
-	Ui.corner(capsule, 40)
+	Ui.corner(capsule, 52)
 	local shell = Ui.stroke(capsule, P.Steel400, 3)
 	local seam = Ui.make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -181,14 +184,13 @@ function Reveal.Play(item: Item)
 			SoundKit.Play("CapsuleShake")
 			rattle += 0.42
 		end
-		local k = elapsed / math.max(suspense, 0.01) -- shake grows toward the reveal
-		capsule.Position = UDim2.new(0.5, (math.random() - 0.5) * shake * (0.4 + k), 0.5, (math.random() - 0.5) * shake * (0.4 + k))
-		capsule.Rotation = (math.random() - 0.5) * shake * 0.6 * k
+		local k = elapsed / math.max(suspense, 0.01)
+		capsule.Rotation = math.sin(elapsed * 15) * shake * 0.45 * (0.3 + 0.7 * k)
 		-- The seam opens and lights up.
 		seam.BackgroundColor3 = P.Steel400:Lerp(glow, math.min(1, k * 1.6)):Lerp(Color3.new(1, 1, 1), k * 0.5)
-		seam.Size = UDim2.new(1, 0, 0, 6 + 22 * k * k)
+		seam.Size = UDim2.new(1, 0, 0, 6 + 28 * k * k)
 		shell.Color = P.Steel400:Lerp(glow, k)
-		elapsed += task.wait(0.03)
+		elapsed += task.wait()
 	end
 
 	-- 2. Pop: flash, rays and sparks in the real rarity/variant colours.
@@ -199,7 +201,7 @@ function Reveal.Play(item: Item)
 	if tier.Flash > 0 and not reduce then
 		local flash = Ui.make("Frame", {
 			BackgroundColor3 = glow:Lerp(Color3.new(1, 1, 1), 0.65),
-			BackgroundTransparency = 1 - tier.Flash,
+			BackgroundTransparency = 1 - tier.Flash * 0.6,
 			Size = UDim2.fromScale(1, 1),
 			ZIndex = 10,
 			Parent = root,
@@ -209,9 +211,8 @@ function Reveal.Play(item: Item)
 			flash:Destroy()
 		end)
 	end
-	local rayHolder: Frame? = nil
 	if tier.Rays > 0 and not reduce then
-		rayHolder = rays(stage, tier.Rays, glow)
+		rays(stage, tier.Rays, glow)
 	end
 	local sparkColors = { glow }
 	if variant and variant.Particle then
@@ -219,7 +220,9 @@ function Reveal.Play(item: Item)
 	end
 	burst(stage, if reduce then math.min(tier.Particles, 8) else tier.Particles, sparkColors)
 
-	-- 3. The item card, plus rarity and variant titles.
+	-- 3. The item card, as large as the screen allows, with the rarity above it. It shows the look itself.
+	local uiScale = (gui:FindFirstChildOfClass("UIScale") :: UIScale).Scale
+	local big = math.clamp((gui.AbsoluteSize.Y / uiScale - 230) / CARD.Y, 1, 1.7)
 	local card = ItemCard.new({
 		DisplayName = item.DisplayName,
 		Rarity = item.Rarity,
@@ -227,24 +230,24 @@ function Reveal.Play(item: Item)
 		Variant = item.Variant,
 		Model = item.Model,
 		Tag = item.Tag,
-		Size = UDim2.fromOffset(190, 220),
+		Size = UDim2.fromOffset(CARD.X, CARD.Y),
 	})
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
 	card.ZIndex = 5
-	local cardScale = Ui.make("UIScale", { Scale = 0.2, Parent = card })
+	local cardScale = Ui.make("UIScale", { Scale = if reduce then big else big * 0.5, Parent = card })
 	card.Parent = stage
-	Ui.tween(cardScale, 0.45, { Scale = 1.15 }, Enum.EasingStyle.Back)
+	Ui.tween(cardScale, 0.3, { Scale = big }, Enum.EasingStyle.Back)
 
 	local title = Ui.label({
-		Text = string.upper(item.Rarity) .. (if variant then "  ·  " .. string.upper(variant.DisplayName) else ""),
+		Text = string.upper(item.Rarity),
 		Font = Theme.Fonts.Display,
 		TextSize = Theme.TextSize.Huge,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextColor3 = rarity.Color,
 		TextStrokeTransparency = 0.5,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.5, 170),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0.5, -CARD.Y * big / 2 - 18),
 		Size = UDim2.fromOffset(700, 0),
 		TextTransparency = 1,
 		ZIndex = 5,
@@ -255,26 +258,15 @@ function Reveal.Play(item: Item)
 	end
 	Ui.tween(title, 0.3, { TextTransparency = 0 })
 
-	-- Rays spin slowly while the card is shown.
-	local spinning = true
-	if rayHolder then
-		task.spawn(function()
-			while spinning and rayHolder.Parent do
-				rayHolder.Rotation += 0.6
-				task.wait()
-			end
-		end)
-	end
-
 	-- 4. Wait for the hold time, then any click/tap dismisses.
 	task.wait(tier.Hold)
 	local hint = Ui.label({
 		Text = if Ui.isTouch() then "Tap to continue" else "Click to continue",
-		TextSize = Theme.TextSize.Small,
-		TextColor3 = P.Steel400,
+		TextSize = Theme.TextSize.Body,
 		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.6,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -30),
+		Position = UDim2.new(0.5, 0, 1, -22),
 		Size = UDim2.fromOffset(300, 0),
 		Parent = root,
 	})
@@ -296,7 +288,6 @@ function Reveal.Play(item: Item)
 	pcall(task.cancel, auto)
 	hint:Destroy()
 
-	spinning = false
 	Ui.tween(root, 0.2, { BackgroundTransparency = 1 })
 	scene:Stop()
 	Ui.tween(blur, 0.2, { Size = 0 })
@@ -331,13 +322,17 @@ function Reveal.PlayMany(items: { Item })
 
 	local root = Ui.make("Frame", { BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Active = true, Parent = gui })
 	Ui.tween(root, 0.2, { BackgroundTransparency = 0.25 })
-	Ui.label({ Text = #sorted .. " PARTS", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Huge, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 24), Size = UDim2.fromOffset(700, 0), Parent = root })
-	local count = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Body, TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 76), Size = UDim2.fromOffset(900, 0), Parent = root })
+	Ui.label({ Text = #sorted .. " parts", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Huge, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 40), Size = UDim2.fromOffset(700, 0), Parent = root })
+	local count = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextSize = 19, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 92), Size = UDim2.fromOffset(900, 0), Parent = root })
+	-- A few cards are shown larger; the scroller below is that much smaller, so it always fills its place.
+	local uiScale = (gui:FindFirstChildOfClass("UIScale") :: UIScale).Scale
+	local room = gui.AbsoluteSize / uiScale - Vector2.new(60, 128 + 100)
+	local size = math.clamp(math.min(room.X / (math.min(#sorted, 5) * 142), room.Y / (math.ceil(#sorted / 5) * 160 + 12)), 1, 1.7)
 	local grid = Ui.make("ScrollingFrame", {
-		BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 112), Size = UDim2.new(0.9, 0, 1, -112 - 96),
+		BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 128), Size = UDim2.fromOffset(math.min(room.X / size, if size > 1 then 5 * 142 + 10 else 1010), room.Y / size),
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 6, Parent = root,
 	})
-	Ui.make("UISizeConstraint", { MaxSize = Vector2.new(1010, 2000), Parent = grid })
+	Ui.make("UIScale", { Scale = size, Parent = grid })
 	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(132, 150), CellPadding = UDim2.fromOffset(10, 10), HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 	Ui.make("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), Parent = grid })
 
@@ -382,7 +377,7 @@ function Reveal.PlayMany(items: { Item })
 	count.Text = table.concat(names, "  ·  ")
 	count.TextColor3 = best.Color
 
-	local done = Ui.button({ Text = "Continue", Font = Theme.Fonts.Display, TextSize = 20, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), Size = UDim2.fromOffset(240, 56), Parent = root }, "Accent")
+	local done = Ui.button({ Text = "Continue", Font = Theme.Fonts.Display, TextSize = 20, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -24), Size = UDim2.fromOffset(260, 60), Parent = root }, "Accent")
 	done.Activated:Wait()
 	if scene then
 		scene:Stop()

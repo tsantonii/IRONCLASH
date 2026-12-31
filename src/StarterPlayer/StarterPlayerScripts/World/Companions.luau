@@ -7,13 +7,17 @@
 	(UI/RobotInspect). What each robot wears comes from the server in the player attribute "Showcase"
 	(Services/RobotShowcase); how it walks is worked out on each client, so it costs no network traffic.
 
-	They are heavy machines: they plant their feet, stomp, turn slowly and look about with servo stops
-	(RobotRig's Heavy walk).
-	Walking: a robot keeps its place next to a standing player and goes to the back right of a moving one, out of
-	the camera's way. Its name shines in the colours of its rarest part. It can never be left behind: the further away it is the faster it runs, it is held
-	within MAX_LAG of its place, and after a teleport it appears next to its player again.
+	They are heavy machines: every foot stays where it came down until it leaves the floor again, the knees take the weight,
+	they turn slowly and look about with servo stops (RobotRig's Heavy, RobotMotion's Gait).
+	Walking (CompanionWalk): a robot keeps its place next to a standing player and goes to the right of a moving one, out of
+	the camera's way. It gathers speed and slows down like the weight it is, never from one frame to the next. It can't be
+	left behind: the further away it is the faster it runs, and after a teleport it appears next to its player again. It
+	keeps off the welding stations (Workspace.IRONCLASH_World.WeldSlots) and doesn't stand behind a wall.
+	Its name shines in the colours of its rarest part.
 	A robot steps aside while its player is in a fight, because then it is in the ring.
 	When its player dances (attribute "Emote") the robot does the same dance.
+	Your own shows its full model, the others the light ones. When mesh memory runs short (a fight, the campaign's
+	pictures) yours goes light first, then the furthest ones go back to the look built from blocks, until there is room.
 	Only the nearest MAX_SHOWN robots within SHOW_DISTANCE are built, with fewer pieces when further off.
 ]]
 
@@ -23,26 +27,24 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local RobotRig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat"):WaitForChild("RobotRig")) :: any
+local MeshRobots = require(ReplicatedStorage.Shared.Combat.MeshRobots)
 local UI = script.Parent.Parent:WaitForChild("UI")
 local RobotInspect = require(UI:WaitForChild("RobotInspect"))
 local Theme = require(UI:WaitForChild("Lib"):WaitForChild("Ui")).Theme
 local Settings = require(UI.Lib:WaitForChild("Settings")) :: any
 local SoundKit = require(ReplicatedStorage.Shared:WaitForChild("SoundKit"))
+local CompanionWalk = require(script.Parent:WaitForChild("CompanionWalk"))
 
 local Companions = {}
 
 -- About 7 studs tall: a good head above its player, but it still fits next to them.
 local SCALE = 1.15
-local SIDE, BEHIND = 5.6, 4.6 -- where it walks next to a moving player
-local NEAR, FAR = 5, 9.5 -- a standing player's robot only moves if it is closer or further than this
-local FOLLOW = 5.5 -- how firmly it holds its place; at a sprint it trails by about speed / FOLLOW studs
-local MAX_LAG = 7
-local TELEPORT = 45 -- further than this from its place: appear there instead of running
-local TURN = 6 -- heavy: it comes round slowly
+local CROWDED = 3 -- studs from its player: too close
 local STEP_DISTANCE = 75 -- how far its footsteps are heard and seen
-local STRIDE_SPEED = 8 -- studs a second that count as one normal walk
 local SHOW_DISTANCE, HIDE_DISTANCE = 130, 145
 local MAX_SHOWN = 12
+local RETRY_SECONDS = 12 -- a robot that gave way tries again
+local LIGHT, FULL = 8000, 20000 -- triangles a robot may need
 local CLOSE, LEAVE_CLOSE = 45, 55 -- full detail
 local CLICK_DISTANCE = 45
 local TRICKS = { "Jab", "Cross", "Dodge" }
@@ -53,14 +55,19 @@ type Companion = {
 	Show: any?, -- decoded Showcase
 	Rig: any?,
 	Fine: boolean,
+	Level: number, -- 0 = as good as it gets, 1 = light, 2 = built from blocks: gave way to robots that matter more
+	Retry: number,
+	Distance: number,
 	Hitbox: BasePart?,
 	Shine: UIGradient?, -- the name's colours
 	Dust: ParticleEmitter?,
 	Position: Vector3,
 	Offset: Vector3,
+	Velocity: Vector3,
 	Facing: Vector3,
+	Turning: number, -- radians a second
+	Walks: boolean,
 	Ground: number,
-	Lean: number,
 	NextTrick: number,
 	Placed: boolean,
 	Emote: string?, -- the dance its player does
@@ -114,11 +121,11 @@ local function footstep(player: Player, c: Companion, at: Vector3, strength: num
 		return
 	end
 	local own = player == Players.LocalPlayer
-	SoundKit.Play("HeavyStep", { Position = at, Volume = strength * (if own then 0.8 else 0.4) })
+	SoundKit.Play("HeavyStep", { Position = at, Volume = strength * (if own then 1.25 else 0.6) })
 	local dust = c.Dust
 	if dust and c.Fine and not Settings.Get("ReduceEffects") then
 		(dust.Parent :: Attachment).WorldPosition = at + Vector3.new(0, 0.15, 0)
-		dust:Emit(math.floor(4 + 5 * strength))
+		dust:Emit(math.floor(7 + 9 * strength))
 	end
 end
 
@@ -127,7 +134,7 @@ local function build(player: Player, c: Companion, fine: boolean)
 	drop(c)
 	c.Placed = placed -- a change of detail or parts happens where it stands
 	c.Fine = fine
-	c.Rig = RobotRig.new((c.Show :: any).Parts, { Scale = SCALE, Name = player.Name .. "Robot", Parent = folder, Detail = if fine then 0.8 else 0.35, Heavy = true })
+	c.Rig = RobotRig.new((c.Show :: any).Parts, { Scale = SCALE, Name = player.Name .. "Robot", Parent = folder, Detail = if not fine then 0.35 elseif player == Players.LocalPlayer and c.Level == 0 then 1 else 0.8, Heavy = true, Humble = true, Plain = c.Level == 2 })
 	;(c.Rig :: any).OnStep = function(at: Vector3, strength: number)
 		footstep(player, c, at, strength)
 	end
@@ -187,11 +194,11 @@ local function build(player: Player, c: Companion, fine: boolean)
 	dust.Color = ColorSequence.new(Color3.fromRGB(176, 168, 156))
 	dust.LightInfluence = 1
 	dust.Lifetime = NumberRange.new(0.35, 0.7)
-	dust.Speed = NumberRange.new(3, 6)
+	dust.Speed = NumberRange.new(5, 10)
 	dust.Drag = 5
 	dust.SpreadAngle = Vector2.new(82, 82)
 	dust.Rotation = NumberRange.new(0, 360)
-	dust.Size = NumberSequence.new(0.5, 1.7)
+	dust.Size = NumberSequence.new(0.7, 2.3)
 	dust.Transparency = NumberSequence.new(0.65, 1)
 	dust.Parent = ground
 	c.Dust = dust
@@ -207,59 +214,59 @@ local function groundAt(position: Vector3, feet: number): number
 	return if hit then hit.Position.Y else feet
 end
 
+local areas: { CompanionWalk.Area } = {} -- what they keep off
+local function readAreas()
+	table.clear(areas)
+	local world = workspace:FindFirstChild("IRONCLASH_World")
+	local slots = world and world:FindFirstChild("WeldSlots")
+	for _, slot in if slots then slots:GetChildren() else {} do
+		if slot:IsA("BasePart") and slot:GetAttribute("WeldSlot") then
+			table.insert(areas, { At = slot.CFrame, X = slot.Size.X / 2 + CompanionWalk.Room, Z = slot.Size.Z / 2 + CompanionWalk.Room })
+		end
+	end
+end
+
+-- Nothing solid between a robot and its player: it comes closer instead, or to the other side when that is too close.
+local function reach(from: Vector3, goal: Vector3, height: number): Vector3
+	local way = goal - from
+	local far = way.Magnitude
+	if far < 0.1 then
+		return goal
+	end
+	local function free(ahead: Vector3): number
+		local hit = workspace:Raycast(Vector3.new(from.X, height, from.Z), ahead * (far + CompanionWalk.Room), params)
+		return if hit then math.clamp(hit.Distance - CompanionWalk.Room, 0, far) else far
+	end
+	local ahead = way / far
+	local here = free(ahead)
+	if here < CROWDED then
+		local other = free(-ahead)
+		if other > here then
+			return from - ahead * other
+		end
+	end
+	return from + ahead * here
+end
+
 local function step(c: Companion, root: BasePart, humanoid: Humanoid, dt: number)
 	local feet = root.Position.Y - root.Size.Y / 2 - humanoid.HipHeight
-	local velocity = flat(root.AssemblyLinearVelocity)
-	local speed = velocity.Magnitude
-	local from = flat(root.Position)
-	if speed > 2 then
-		local ahead = velocity / speed
-		local side = Vector3.new(-ahead.Z, 0, ahead.X)
-		c.Offset = c.Offset:Lerp(side * SIDE - ahead * BEHIND, 1 - math.exp(-5 * dt))
-	elseif c.Placed then
-		-- Standing: stay put unless too close or too far.
-		local apart = c.Position - from
-		local distance = apart.Magnitude
-		c.Offset = if distance > 0.1 then apart / distance * math.clamp(distance, NEAR, FAR) else root.CFrame.RightVector * NEAR
-	end
-	if not c.Placed then
-		c.Offset = flat(root.CFrame.RightVector) * SIDE - flat(root.CFrame.LookVector) * BEHIND
-	end
-
-	local goal = from + c.Offset
+	local new = not c.Placed
 	local before = c.Position
-	if not c.Placed or (goal - before).Magnitude > TELEPORT then
-		c.Position = goal
-		before = goal
-		c.Facing = flat(root.CFrame.LookVector)
-		c.Ground = groundAt(goal, feet)
-		c.Placed = true
-	else
-		local nextPosition = before:Lerp(goal, 1 - math.exp(-FOLLOW * dt))
-		local lag = nextPosition - goal
-		if lag.Magnitude > MAX_LAG then
-			nextPosition = goal + lag.Unit * MAX_LAG
-		end
-		c.Position = nextPosition
-	end
-	local moved = (c.Position - before) / math.max(dt, 1e-3)
-	local pace = moved.Magnitude
-	local want = if pace > 1.2 then moved / pace else flat(root.CFrame.LookVector)
-	if want.Magnitude > 0.1 then
-		-- Turned as an angle, so an about-turn goes round instead of through itself.
-		local now, target = math.atan2(-c.Facing.X, -c.Facing.Z), math.atan2(-want.X, -want.Z)
-		local delta = (target - now + math.pi) % (2 * math.pi) - math.pi
-		local yaw = now + delta * (1 - math.exp(-TURN * dt))
-		c.Facing = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
-	end
+	local look = flat(root.CFrame.LookVector)
+	look = if look.Magnitude > 0.1 then look.Unit else c.Facing -- lying or climbing, a player looks up
+	CompanionWalk.Follow(c, flat(root.Position), flat(root.AssemblyLinearVelocity), look, Vector3.new(-look.Z, 0, look.X), dt, areas, function(from, goal)
+		return reach(from, goal, feet + 3.5)
+	end)
+	local pace = c.Velocity.Magnitude
 	local ground = groundAt(c.Position, feet)
+	if new or (c.Position - before).Magnitude > 10 then
+		c.Ground = ground
+	end
 	c.Ground += (ground - c.Ground) * (1 - math.exp(-14 * dt))
-	c.Lean += (math.clamp(pace / 30, 0, 1) * 0.12 - c.Lean) * (1 - math.exp(-6 * dt))
 
 	local at = Vector3.new(c.Position.X, c.Ground, c.Position.Z)
 	local rig = c.Rig
-	rig:SetBase(CFrame.lookAlong(at, c.Facing) * CFrame.Angles(-c.Lean, 0, 0))
-	rig:SetStride(if pace > 0.6 then pace / STRIDE_SPEED else 0)
+	rig:SetBase(CFrame.lookAlong(at, c.Facing)) -- it walks, runs and leans by itself (RobotMotion's Gait)
 	-- Dances with its player, once it has caught up.
 	local dance = if pace < 1.5 then c.Emote else nil
 	local playing = rig:Playing()
@@ -286,7 +293,7 @@ end
 
 local function track(player: Player)
 	local c: Companion = {
-		Fine = false, Position = Vector3.zero, Offset = Vector3.zero, Facing = Vector3.new(0, 0, -1), Ground = 0, Lean = 0,
+		Fine = false, Level = 0, Retry = 0, Distance = 0, Position = Vector3.zero, Velocity = Vector3.zero, Offset = Vector3.zero, Facing = Vector3.new(0, 0, -1), Turning = 0, Walks = false, Ground = 0,
 		NextTrick = os.clock() + math.random(5, 15), Placed = false,
 	}
 	companions[player] = c
@@ -338,6 +345,22 @@ function Companions.Init()
 
 	local me = Players.LocalPlayer :: Player
 	local playerGui = me:WaitForChild("PlayerGui")
+	table.insert(MeshRobots.OnShort, function(): boolean
+		local furthest: Player? = if companions[me] and companions[me].Rig and companions[me].Level == 0 then me else nil
+		for player, c in if furthest then {} else companions do
+			if c.Rig and c.Level < 2 and not c.Rig.Short and (furthest == nil or c.Distance > companions[furthest].Distance) then
+				furthest = player
+			end
+		end
+		if furthest == nil then
+			return false
+		end
+		local c = companions[furthest]
+		c.Level = if furthest == me and c.Level == 0 then 1 else 2
+		c.Retry = os.clock() + RETRY_SECONDS
+		build(furthest, c, c.Fine)
+		return true
+	end)
 	local shown: { [Player]: { Root: BasePart, Humanoid: Humanoid, Distance: number } } = {}
 	local sinceSort = math.huge
 	local function sort()
@@ -361,6 +384,9 @@ function Companions.Init()
 			end
 		end
 		params.FilterDescendantsInstances = ignore
+		if #areas == 0 then
+			readAreas() -- the map comes with the first players
+		end
 		table.sort(near, function(a, b)
 			return a.Distance < b.Distance
 		end)
@@ -369,6 +395,16 @@ function Companions.Init()
 		for i = 1, math.min(#near, MAX_SHOWN) do
 			local n = near[i]
 			local c = companions[n.Player]
+			c.Distance = n.Distance
+			if c.Rig and (c.Level > 0 or c.Rig.Short) and not built and os.clock() > c.Retry then
+				c.Retry = os.clock() + RETRY_SECONDS
+				local better = if n.Player == me and c.Level <= 1 and not c.Rig.Short then 0 elseif n.Player == me then 1 else 0
+				if MeshRobots.Room(if n.Player == me and better == 0 then FULL else LIGHT) then
+					c.Level = better
+					built = true
+					build(n.Player, c, c.Fine)
+				end
+			end
 			local fine = n.Distance < (if c.Fine then LEAVE_CLOSE else CLOSE)
 			if (c.Rig == nil or c.Fine ~= fine) and not built then
 				built = true -- one new robot at a time keeps the frame rate steady

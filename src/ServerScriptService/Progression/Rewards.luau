@@ -3,7 +3,13 @@
 	Rewards
 	Owner: Person 4 (Economy and Progression)
 
-	Pays a reward list (kinds: Config.Milestones). Every system that rewards players uses this.
+	Pays a reward list. Every system that rewards players uses this. The kinds of reward:
+	  { Kind = "Currency", Currency, Amount }
+	  { Kind = "Part", Choices = { definitionId }, Rarity, Variant? }     unserialized rarities only
+	  { Kind = "RobotKit", Rarity }     one Mk1 part for every category the player has no part for
+	  { Kind = "Boost", Id, Modifier, Value, Seconds }     Core's BoostService
+	  { Kind = "InventorySpace", Amount }
+	  { Kind = "Unlock", Id }     Config.Titles
 
 	  Rewards.validate(list, where, allowedKinds?) -> { string }     problems; empty = fine
 	  Rewards.check(core, player, list) -> err?                       nil = it can all be paid right now
@@ -23,7 +29,6 @@ local Rarities = require(Config.Rarities) :: any
 local Currencies = require(Config.Currencies) :: any
 local InventoryConfig = require(Config.Inventory) :: any
 local Titles = require(Config.Titles) :: any
-local Cosmetics = require(Config.Cosmetics) :: any
 
 local Rewards = {}
 
@@ -110,13 +115,6 @@ function Rewards.validate(list: any, where: string, allowedKinds: { string }?): 
 				fail(`unknown unlock {tostring(r.Id)}`)
 			elseif Titles[r.Id].Pass then
 				fail(`{r.Id} belongs to a game pass and can't be given away`)
-			end
-		elseif r.Kind == "Cosmetic" then
-			local entry = Cosmetics.List[r.Id]
-			if entry == nil then
-				fail(`unknown cosmetic {tostring(r.Id)}`)
-			elseif entry.Source ~= "Achievement" then
-				fail(`{r.Id} isn't an Achievement cosmetic`)
 			end
 		else
 			fail(`unknown reward kind {tostring(r.Kind)}`)
@@ -235,14 +233,6 @@ function Rewards.grant(core: any, player: any, list: { any }, reason: string): {
 				return p
 			end)
 			table.insert(granted, { Kind = "Unlock", Id = r.Id, DisplayName = Titles[r.Id].DisplayName })
-		elseif r.Kind == "Cosmetic" then
-			core.update(player, "Progression", function(p)
-				p.Cosmetics = p.Cosmetics or {}
-				p.Cosmetics.Owned = p.Cosmetics.Owned or {}
-				p.Cosmetics.Owned[r.Id] = true
-				return p
-			end)
-			table.insert(granted, { Kind = "Cosmetic", Id = r.Id, DisplayName = Cosmetics.List[r.Id].DisplayName })
 		end
 	end
 	return granted

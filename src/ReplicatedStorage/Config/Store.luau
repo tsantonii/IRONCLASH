@@ -18,7 +18,7 @@
 	  Production    speed of the production line (2 = twice as fast)
 	  UnlocksProduction  the production line works without Machine Efficiency
 	  Cosmetics     Config.Cosmetics ids with Source = "Pass" and this pass: only for show, never random
-	Products: Rewards use the same kinds as Config.Milestones, but only "Currency", "Boost" and "InventorySpace"
+	Products: Rewards use the same kinds as Progression.Rewards, but only "Currency", "Boost" and "InventorySpace"
 	  (room for Amount more parts, saved and kept forever, up to Config.Inventory.MaxBonus.Capacity in all).
 	  PlannedPrice  what the Robots screen shows until Roblox gives the live price; keep it equal to the dashboard's
 
@@ -38,11 +38,11 @@ return {
 			Modifiers = { { Kind = "Luck", Mode = "Multiply", Value = 2 } },
 		},
 		DoubleScrap = {
-			Order = 2, Id = 2130312482, DisplayName = "2x Scrap", Description = "Doubles Scrap from clicks.",
+			Order = 2, Id = 2130312482, DisplayName = "2x Scrap", Description = "Doubles Scrap from welding.",
 			Modifiers = { { Kind = "ClickScrap", Mode = "Multiply", Value = 2 } },
 		},
 		VipWorkshop = {
-			Order = 3, Id = 2128882509, DisplayName = "VIP Workshop", Description = "+25% click Scrap, +10% battle Credits and the VIP title.",
+			Order = 3, Id = 2128882509, DisplayName = "VIP Workshop", Description = "+25% Scrap from welding, +10% battle Credits and the VIP title.",
 			Modifiers = { { Kind = "ClickScrap", Mode = "Add", Value = 0.25 } }, CreditBonus = 0.1,
 		},
 		AutoScavenge = {
@@ -77,7 +77,7 @@ return {
 		CoresMedium = { Order = 2, Id = 3749742277, DisplayName = "Crate of Cores", Description = "110 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 110 } } },
 		CoresLarge = { Order = 3, Id = 3749742418, DisplayName = "Vault of Cores", Description = "600 Cores.", Rewards = { { Kind = "Currency", Currency = "Cores", Amount = 600 } } },
 		LuckBoost = { Order = 4, Id = 3749742557, DisplayName = "Luck Boost", Description = "+1 luck for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopLuck", Modifier = "Luck", Value = 1, Seconds = 1800 } } },
-		ScrapBoost = { Order = 5, Id = 3749742639, DisplayName = "Scrap Boost", Description = "+100% click Scrap for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopScrap", Modifier = "ClickScrap", Value = 1, Seconds = 1800 } } },
+		ScrapBoost = { Order = 5, Id = 3749742639, DisplayName = "Scrap Boost", Description = "+100% Scrap from welding for 30 minutes.", Rewards = { { Kind = "Boost", Id = "ShopScrap", Modifier = "ClickScrap", Value = 1, Seconds = 1800 } } },
 		-- Sold from the "+" beside the part count (Robots screen). Create the product at 49 Robux, then paste its id.
 		InventorySpace = { Order = 6, Id = 0, PlannedPrice = 49, DisplayName = "+50 Inventory Space", Description = "Room for 50 more parts, forever.", Rewards = { { Kind = "InventorySpace", Amount = 50 } } },
 	} :: { [string]: any },

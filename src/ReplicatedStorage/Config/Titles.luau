@@ -3,13 +3,17 @@
 	Config.Titles
 	Owner: Person 4 (Economy and Progression) for ids and how they are earned. Looks: Person 3.
 
-	Unlockable titles and cosmetics. Ids are stable save-data identifiers: never rename one.
+	Titles and cosmetics. Ids are stable save-data identifiers: never rename one.
 	Saved in Progression.Unlocks = { [id] = true }; the worn title is Progression.Title and is published as
 	the player attribute "Title" (its DisplayName) for nameplates.
 
 	  Kind   "Title" (text) | "Cosmetic" (Person 3 decides how it looks: an aura, animation, showcase piece...)
 	  Pass   optional Config.Store pass: usable only while that pass is owned, never saved
-	  Rarity optional Config.Rarities id: its colour on nameplates and in the book (none = plain)
+	  Rarity optional Config.Rarities id: its colour on nameplates and lists (none = plain)
+
+	Most titles are RETIRED: the milestones, season goals, weekly prizes and Achievement Book that gave them are
+	gone. They stay here so that players who own one keep wearing it. Still to be had: Vip (game pass) and
+	SeasonBanner (season shop).
 ]]
 
 return {
@@ -29,7 +33,7 @@ return {
 	Vip = { Kind = "Title", DisplayName = "VIP", Pass = "VipWorkshop" },
 	SeasonRegular = { Kind = "Title", DisplayName = "Season Regular" },
 
-	-- From the Achievement Book (Config.Achievements).
+	-- Retired: from the old Achievement Book.
 	PunchingBag = { Kind = "Title", DisplayName = "Professional Punching Bag" },
 	RustBucket = { Kind = "Title", DisplayName = "Certified Rust Bucket" },
 	Tourist = { Kind = "Title", DisplayName = "Professional Tourist" },

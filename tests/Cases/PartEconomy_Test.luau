@@ -11,6 +11,7 @@ return function(t)
 	local PartMath = require(ReplicatedStorage.Shared.PartMath)
 	local Validate = require(ReplicatedStorage.Shared.Validate)
 	local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
+	local PartShop = require(ReplicatedStorage.Config.PartShop)
 	local Components = require(ReplicatedStorage.Config.Components)
 	local expect = t.expect
 
@@ -271,6 +272,136 @@ return function(t)
 			end
 			expect.truthy(poolId)
 		end
+	end)
+
+	-- Scrap is nearly free at a high station, so repairing parts before selling them must not pay for the machine either.
+	t.test("parts bought with Credits and repaired as far as possible still sell for less than they cost", function()
+		local c = ConfigValidator.defaults()
+		local V, C = PartEconomy.Value, PartEconomy.Condition
+		local average = V.ConditionBase + V.ConditionPerPercent * (C.Min + C.Max) / 2
+		local repaired = V.ConditionBase + V.ConditionPerPercent * PartEconomy.Repair.MaxCondition
+		for poolId, pool in c.LootPools do
+			if pool.Cost.Currency == "Credits" then
+				local _, credits = ConfigValidator.rollValue(c, pool)
+				assert(credits * repaired / average < pool.Cost.Amount, poolId)
+			end
+		end
+		for rarity in PartShop.Price do
+			local part = { Rarity = rarity, Condition = C.Min, Quality = 1, Level = 0, Mutation = "Overclocked", Variant = "Weathered" }
+			local price = PartShop.price(part)
+			part.Condition = PartEconomy.Repair.MaxCondition
+			assert(PartMath.sellValue(part) < price, rarity)
+		end
+	end)
+
+	---------------------------------------------------------------- Scrap Heap parts are salvage only
+
+	local function scrapHeapPart(kit, p)
+		kit:give(p, "Scrap", 250)
+		return assert(kit.s.machines:OpenMachine(p, "ScrapHeap")).Component
+	end
+
+	t.test("Scrap Heap parts can be salvaged but not sold; the rest of a batch still sells", function()
+		local kit = TestKit.new()
+		local p = kit:join()
+		local scrap, good = scrapHeapPart(kit, p), kit:grant(p, "Shell_Mk1", "Rare")
+		expect.truthy(PartMath.salvageOnly(scrap))
+		expect.falsy(PartMath.salvageOnly(good))
+		expect.equal(PartMath.sellValue(scrap), 0)
+		local before = kit.s.currency:Get(p, "Credits")
+		expect.equal(select(2, kit.s.inventory:SellComponents(p, { scrap.Uid })), "salvage_only")
+		local ok, result = kit.s.inventory:SellComponents(p, { scrap.Uid, good.Uid })
+		expect.truthy(ok)
+		expect.equal(result.Count, 1)
+		expect.equal(result.Credits, PartMath.sellValue(good))
+		expect.equal(kit.s.currency:Get(p, "Credits"), before + result.Credits)
+		expect.truthy(kit.s.inventory:Owns(p, scrap.Uid))
+		local salvaged, paid = kit.s.inventory:SalvageComponents(p, { scrap.Uid })
+		expect.truthy(salvaged)
+		expect.equal(paid.Scrap, PartMath.salvageValue(scrap))
+	end)
+
+	t.test("Credits spent on upgrading a Scrap Heap part come back as for any part", function()
+		local kit = TestKit.new()
+		local p = kit:join()
+		local uid = scrapHeapPart(kit, p).Uid
+		kit:give(p, "Credits", 1000)
+		expect.truthy(kit.s.inventory:UpgradeComponent(p, uid))
+		local part = kit.s.inventory:GetComponent(p, uid)
+		local refund = math.floor(PartMath.upgradeSpent(part.Rarity, 1) * PartEconomy.Value.UpgradeRefund)
+		expect.equal(PartMath.sellValue(part), refund)
+		expect.equal(select(2, kit.s.inventory:SellComponents(p, { uid })).Credits, refund)
+	end)
+
+	t.test("parts from every other machine keep their price", function()
+		local kit = TestKit.new()
+		local p = kit:join()
+		kit:give(p, "Credits", 50)
+		local part = assert(kit.s.machines:OpenMachine(p, "Foundry")).Component
+		expect.falsy(PartMath.salvageOnly(part))
+		expect.truthy(PartMath.sellValue(part) >= math.floor(PartEconomy.Value.Sell[part.Rarity] * 0.5))
+	end)
+
+	t.test("trading or the market can't make a Scrap Heap part sellable", function()
+		local kit = TestKit.new()
+		local a, b = kit:join(), kit:join()
+		local uid = scrapHeapPart(kit, a).Uid
+		expect.truthy(kit.s.inventory:TransferComponent(a, b, uid, "Test"))
+		local traded = kit.s.inventory:GetComponent(b, uid)
+		expect.equal(traded.Source, "Trade")
+		expect.equal(PartMath.sellValue(traded), 0)
+		-- Over the market: taken out, bought, listed again unsold, and given back to its owner.
+		local ok, copy = kit.s.inventory:TakeOut(b, uid, "Test")
+		expect.truthy(ok)
+		expect.truthy(kit.s.inventory:PutBack(a, copy, "Test", { FromUserId = b.UserId }))
+		expect.equal(PartMath.sellValue(kit.s.inventory:GetComponent(a, uid)), 0)
+		ok, copy = kit.s.inventory:TakeOut(a, uid, "Test")
+		expect.truthy(ok and kit.s.inventory:PutBack(a, copy, "Test"))
+		expect.equal(select(2, kit.s.inventory:SellComponents(a, { uid })), "salvage_only")
+		-- Any other part says who it came from, as before.
+		local good = kit:grant(a, "Shell_Mk1", "Rare")
+		kit.s.inventory:TransferComponent(a, b, good.Uid, "Test")
+		expect.equal(kit.s.inventory:GetComponent(b, good.Uid).SourceId, tostring(a.UserId))
+		expect.equal(PartMath.sellValue(kit.s.inventory:GetComponent(b, good.Uid)), PartMath.sellValue(good))
+	end)
+
+	t.test("opening the Scrap Heap as fast as allowed and selling everything earns first finds and nothing else", function()
+		local kit = TestKit.new()
+		CoreRemotes.bind(kit.s)
+		local p = kit:join()
+		kit:give(p, "Scrap", 1e9)
+		local opened, finds = 0, 0
+		for _ = 1, 30 do -- a minute: one Max press every two seconds
+			local reply = kit.remotes.Core_OpenMachines.OnServerInvoke(p, "ScrapHeap", 50)
+			assert(reply.ok, reply.err)
+			local uids = {}
+			for _, one in reply.Results do
+				opened += 1
+				finds += one.DiscoveryReward
+				table.insert(uids, one.Component.Uid)
+			end
+			expect.equal(kit.remotes.Core_SellComponents.OnServerInvoke(p, uids).err, "salvage_only")
+			expect.truthy(kit.remotes.Core_SalvageComponents.OnServerInvoke(p, uids).ok)
+			kit.clock += 2
+		end
+		expect.equal(opened, 1500)
+		expect.equal(kit.s.currency:Get(p, "Credits"), finds)
+		-- What there is to find is limited: every line at every rarity, once.
+		local pool, all = ConfigValidator.defaults().LootPools.ScrapHeap, 0
+		for rarity in pool.RarityWeights do
+			all += #pool.Entries * PartEconomy.Discovery.Reward[rarity]
+		end
+		expect.truthy(finds <= all and all < 1500, "first finds: " .. all)
+	end)
+
+	t.test("config validator refuses a machine that turns Scrap into Credits", function()
+		local c = TestKit.deepCopy(ConfigValidator.defaults())
+		c.LootPools.ScrapHeap.SalvageOnly = nil
+		local found = false
+		for _, problem in ConfigValidator.check(c) do
+			found = found or string.find(problem, "SalvageOnly must be true", 1, true) ~= nil
+		end
+		expect.truthy(found)
 	end)
 
 	-- ConfigValidator refuses a sell price that would pay back more than a machine costs.

@@ -14,7 +14,12 @@
 	Joints a pose leaves out are in STAND. "flow" passes through the key without stopping (spins, somersaults).
 
 	  Build(Data) -> { [id] = RobotRig animation }      Data = RobotAnimations
+	  Compile(Data, moves) -> the same for any list of moves; Mirror, With, Stand: what they are written with
+	  (Shared.Combat.CharacterAnimations)
+	  Ground(Data) -> fn(rotations) -> how much to raise a pose so that it touches the ground
 ]]
+
+local RobotMotion = require(script.Parent.RobotMotion)
 
 local CosmeticAnimations = {}
 
@@ -88,14 +93,16 @@ do
 end
 
 do
+	-- Both arms on one line, up to the left: the straight one out, the other forearm beside it, across the face. The head
+	-- goes down into that elbow, the chest leans away from the raised hand and the weight sits on the bent leg.
 	local dab = {
-		UL = { 8, 0, -128 }, FL = { 0, 0, -4 }, UR = { 118, 0, -42 }, FR = { 88, 0, -20 },
-		N = { -34, 26, 0 }, T = { -12, 14, 8 }, H = { 0, 8, 0 }, TL = { 10, 0, -16 }, TR = { 22, 0, 12 }, SL = { -14, 0, 8 }, SR = { -34, 0, -6 },
+		UL = { 8, 0, -122 }, FL = { 2, 0, 0 }, UR = { 138, 19, -58 }, FR = { 31, 0, 0 },
+		N = { -36, -26, -34 }, T = { -9, -10, -7 }, H = { 0, -6, 3 }, TL = { 12, 0, -19 }, TR = { 34, 0, 13 }, SL = { -16, 0, 9 }, SR = { -56, 0, -6 },
 	}
 	local ready = { UL = { 40, 0, -20 }, UR = { 40, 0, 20 }, FL = { 80, 0, 0 }, FR = { 80, 0, 0 }, TL = { 22, 0, -8 }, TR = { 22, 0, 8 }, SL = { -40, 0, 4 }, SR = { -40, 0, -4 }, T = { -8, 0, 0 } }
 	MOVES.Emote_Dab = { Loop = true, Keys = {
 		{ 0, ready }, { 0.26, dab }, { 0.95, dab }, { 1.2, ready }, { 1.46, mirror(dab) }, { 2.15, mirror(dab) }, { 2.4, ready },
-		{ 2.62, dab }, { 2.95, mirror(dab) }, { 3.28, dab }, { 4.0, dab }, { 4.3, ready },
+		{ 2.62, dab }, { 3.02, mirror(dab) }, { 3.42, dab }, { 4.0, dab }, { 4.3, ready },
 	} }
 end
 
@@ -112,10 +119,10 @@ do
 end
 
 sway("Emote_Twist", 0.24, {
-	{ H = { 0, 34, 0 }, T = { -6, -52, 0 }, UL = { 55, 0, -28 }, UR = { 20, 0, 30 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 34, 0, -10 }, TR = { 34, 0, 10 }, SL = { -62, 0, 4 }, SR = { -62, 0, -4 }, N = { 0, 18, 0 } },
-	{ H = { 0, 0, 0 }, T = { -4, 0, 0 }, UL = { 38, 0, -28 }, UR = { 38, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 22, 0, -10 }, TR = { 22, 0, 10 }, SL = { -40, 0, 4 }, SR = { -40, 0, -4 } },
-	{ H = { 0, -34, 0 }, T = { -8, 52, 0 }, UL = { 20, 0, -30 }, UR = { 55, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 48, 0, -10 }, TR = { 48, 0, 10 }, SL = { -86, 0, 4 }, SR = { -86, 0, -4 }, N = { 0, -18, 0 } },
-	{ H = { 0, 0, 0 }, T = { -4, 0, 0 }, UL = { 38, 0, -28 }, UR = { 38, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 36, 0, -10 }, TR = { 36, 0, 10 }, SL = { -64, 0, 4 }, SR = { -64, 0, -4 } },
+	{ H = { 0, 20, 0 }, T = { -6, -46, 0 }, UL = { 55, 0, -28 }, UR = { 20, 0, 30 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 32, 0, -21 }, TR = { 32, 0, 21 }, SL = { -58, 0, 9 }, SR = { -58, 0, -9 }, N = { 0, 18, 0 } },
+	{ H = { 0, 0, 0 }, T = { -4, 0, 0 }, UL = { 38, 0, -28 }, UR = { 38, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 22, 0, -16 }, TR = { 22, 0, 16 }, SL = { -40, 0, 7 }, SR = { -40, 0, -7 } },
+	{ H = { 0, -20, 0 }, T = { -8, 46, 0 }, UL = { 20, 0, -30 }, UR = { 55, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 40, 0, -25 }, TR = { 40, 0, 25 }, SL = { -72, 0, 10 }, SR = { -72, 0, -10 }, N = { 0, -18, 0 } },
+	{ H = { 0, 0, 0 }, T = { -4, 0, 0 }, UL = { 38, 0, -28 }, UR = { 38, 0, 28 }, FL = { 85, 0, 0 }, FR = { 85, 0, 0 }, TL = { 36, 0, -16 }, TR = { 36, 0, 16 }, SL = { -64, 0, 7 }, SR = { -64, 0, -7 } },
 })
 
 do
@@ -130,10 +137,12 @@ end
 do
 	local sky = { UR = { 12, 0, 148 }, FR = { 0, 0, 0 }, UL = { 0, 0, -38 }, FL = { 60, 0, 60 }, H = { 0, 0, -9 }, T = { 0, -14, 10 }, N = { 14, -24, 0 }, TL = { 4, 0, -8 }, TR = { 26, 0, 14 }, SL = { -6, 0, 8 }, SR = { -44, 0, -6 } }
 	local floor = { UR = { 46, 0, -36 }, FR = { 0, 0, 0 }, UL = { 0, 0, -38 }, FL = { 60, 0, 60 }, H = { 0, 0, 9 }, T = { -14, 22, -10 }, N = { -16, 20, 0 }, TL = { 26, 0, -14 }, TR = { 4, 0, 8 }, SL = { -44, 0, 6 }, SR = { -6, 0, -8 } }
+	-- Between the two the straight arm comes round in front of the chest, not through it.
+	local pass = { UR = { 82, 0, 38 }, FR = { 6, 0, 0 }, UL = { 0, 0, -38 }, FL = { 60, 0, 60 }, T = { -7, 4, 0 }, N = { -1, -2, 0 }, TL = { 15, 0, -11 }, TR = { 15, 0, 11 }, SL = { -25, 0, 7 }, SR = { -25, 0, -7 } }
 	local roll = { UL = { 80, 0, -10 }, UR = { 80, 0, 10 }, FL = { 95, 0, 30 }, FR = { 65, 0, -30 }, TL = { 26, 0, -10 }, TR = { 26, 0, 10 }, SL = { -48, 0, 4 }, SR = { -48, 0, -4 } }
 	MOVES.Emote_Disco = { Loop = true, Keys = {
-		{ 0, sky }, { 0.4, floor }, { 0.8, sky }, { 1.2, floor }, { 1.6, sky }, { 1.9, roll }, { 2.1, mirror(roll) }, { 2.3, roll }, { 2.5, mirror(roll) },
-		{ 2.8, mirror(sky) }, { 3.2, mirror(floor) }, { 3.6, mirror(sky) }, { 4, mirror(floor) }, { 4.4, sky },
+		{ 0, sky }, { 0.2, pass, "flow" }, { 0.4, floor }, { 0.6, pass, "flow" }, { 0.8, sky }, { 1, pass, "flow" }, { 1.2, floor }, { 1.4, pass, "flow" }, { 1.6, sky }, { 1.9, roll }, { 2.1, mirror(roll) }, { 2.3, roll }, { 2.5, mirror(roll) },
+		{ 2.8, mirror(sky) }, { 3, mirror(pass), "flow" }, { 3.2, mirror(floor) }, { 3.4, mirror(pass), "flow" }, { 3.6, mirror(sky) }, { 3.8, mirror(pass), "flow" }, { 4, mirror(floor) }, { 4.4, sky },
 	} }
 end
 
@@ -184,8 +193,8 @@ do
 end
 
 do
-	local stepL = { TL = { 52, 0, -4 }, SL = { -48, 0, 0 }, TR = { -4, 0, 4 }, SR = { -14, 0, 0 }, UL = { -30, 0, -16 }, UR = { -30, 0, 16 }, FL = { 40, 0, 0 }, FR = { 40, 0, 0 }, T = { -14, 8, 0 }, N = { 6, 0, 0 } }
-	local heelL = { TL = { 46, 0, -4 }, SL = { -4, 0, 0 }, TR = { 14, 0, 4 }, SR = { -40, 0, 0 }, UL = { 44, 0, -16 }, UR = { 44, 0, 16 }, FL = { 45, 0, 0 }, FR = { 45, 0, 0 }, T = { -8, -6, 0 }, N = { 0, 0, 0 } }
+	local stepL = { TL = { 64, 0, -6 }, SL = { -76, 0, 0 }, TR = { 2, 0, 6 }, SR = { -20, 0, 0 }, UL = { -46, 0, -24 }, UR = { -46, 0, 24 }, FL = { 50, 0, 0 }, FR = { 50, 0, 0 }, T = { -14, 8, 0 }, N = { 6, 0, 0 } }
+	local heelL = { TL = { 46, 0, -4 }, SL = { -4, 0, 0 }, TR = { 14, 0, 4 }, SR = { -40, 0, 0 }, UL = { 62, 0, -22 }, UR = { 62, 0, 22 }, FL = { 55, 0, 0 }, FR = { 55, 0, 0 }, T = { -8, -6, 0 }, N = { 0, 0, 0 } }
 	local goggles = { UL = { 92, 0, -26 }, UR = { 92, 0, 26 }, FL = { 122, 0, 30 }, FR = { 122, 0, -30 }, T = { 6, 0, 0 }, N = { 6, 0, 0 }, TL = { 20, 0, -8 }, TR = { 20, 0, 8 }, SL = { -34, 0, 4 }, SR = { -34, 0, -4 } }
 	MOVES.Emote_Griddy = { Loop = true, Keys = {
 		{ 0, stepL }, { 0.2, heelL }, { 0.4, mirror(stepL) }, { 0.6, mirror(heelL) }, { 0.8, stepL }, { 1, heelL }, { 1.2, mirror(stepL) }, { 1.4, mirror(heelL) },
@@ -195,11 +204,11 @@ end
 
 do
 	local hold = { UL = { 38, 0, -58 }, FL = { 60, 0, -20 }, TL = { 22, 0, -18 }, TR = { 14, 0, 16 }, SL = { -30, 0, 10 }, SR = { -20, 0, -8 }, H = { 0, -14, 0 } }
-	local strumA = with(hold, { UR = { 34, 0, 8 }, FR = { 88, 0, -52 }, T = { 6, -10, 0 }, N = { 14, 0, 0 } })
-	local strumB = with(hold, { UR = { 20, 0, 14 }, FR = { 60, 0, -24 }, T = { -4, -10, 0 }, N = { -14, 0, 0 } })
+	local strumA = with(hold, { UR = { 12, 0, 12 }, FR = { 74, 0, -48 }, T = { 6, -10, 0 }, N = { 14, 0, 0 } })
+	local strumB = with(hold, { UR = { 2, 0, 18 }, FR = { 46, 0, -24 }, T = { -4, -10, 0 }, N = { -14, 0, 0 } })
 	local mill = with(hold, { UR = { 172, 0, 10 }, FR = { 0, 0, 0 }, T = { 12, -10, 0 }, N = { 20, 0, 0 } })
-	local knees = with(hold, { UR = { 34, 0, 8 }, FR = { 88, 0, -52 }, T = { 30, 0, 0 }, N = { 26, 0, 0 }, TL = { 0, 0, -16 }, TR = { 0, 0, 16 }, SL = { -92, 0, 0 }, SR = { -92, 0, 0 } })
-	local kneesB = with(knees, { UR = { 20, 0, 14 }, FR = { 60, 0, -24 }, T = { 38, 0, 0 } })
+	local knees = with(hold, { UR = { 12, 0, 12 }, FR = { 74, 0, -48 }, T = { 30, 0, 0 }, N = { 26, 0, 0 }, TL = { 0, 0, -16 }, TR = { 0, 0, 16 }, SL = { -113, 0, 0 }, SR = { -113, 0, 0 }, At = { 0, -0.12, 0 } })
+	local kneesB = with(knees, { UR = { 2, 0, 18 }, FR = { 46, 0, -24 }, T = { 38, 0, 0 } })
 	MOVES.Emote_AirGuitar = { Loop = true, Keys = {
 		{ 0, strumA }, { 0.18, strumB }, { 0.36, strumA }, { 0.54, strumB }, { 0.72, strumA }, { 0.95, mill, "flow" }, { 1.15, strumB }, { 1.4, mill, "flow" }, { 1.6, strumB },
 		{ 1.95, knees }, { 2.1, kneesB }, { 2.25, knees }, { 2.4, kneesB }, { 2.55, knees }, { 2.7, kneesB }, { 2.85, knees }, { 3.2, strumA },
@@ -441,22 +450,138 @@ end
 ---------------------------------------------------------------- Ready for the rig
 
 local function frame(a: any): CFrame
-	return if typeof(a) == "CFrame" then a else CFrame.Angles(math.rad(a[1]), math.rad(a[2]), math.rad(a[3]))
+	if typeof(a) == "CFrame" then
+		return a
+	end
+	local turned = CFrame.Angles(math.rad(a[1]), math.rad(a[2]), math.rad(a[3]))
+	return if a[4] then CFrame.Angles(0, math.rad(a[4]), 0) * turned else turned -- a fourth number: about the vertical first
+end
+
+CosmeticAnimations.Mirror, CosmeticAnimations.With, CosmeticAnimations.Stand = mirror, with, STAND
+
+---------------------------------------------------------------- The body behind the moves
+
+-- Dances and victories get what the poses leave out, always at the same times and in the same poses, so every dance stays
+-- itself and on its beat: the hips answer the shoulders, the weight goes over the leg that carries it, the head looks
+-- where it was looking, and a held pose locks with a small recoil and then lives on, instead of standing still.
+local LOCKS = { Emote_Robot = true } -- a hard stop is the whole joke: recoil, but no pulse
+local HOLD = 0.24 -- seconds; the same pose for longer than this is a hold
+
+local function dressed(pose: Pose): Pose
+	local full = with(STAND, pose)
+	for _, v in full do
+		if type(v) ~= "table" then
+			return full -- tumbling: turned as one piece, leave it
+		end
+	end
+	local t = full.T
+	if pose.H == nil then
+		full.H = { 0, -0.3 * t[2], -0.4 * t[3] }
+	end
+	if pose.N == nil then
+		full.N = { -0.35 * t[1], -0.55 * t[2], -0.5 * t[3] }
+	end
+	-- The straighter leg carries. (Thighs: X+ is up; left is -x.)
+	local at = full.At or { 0, 0, 0 }
+	if at[1] == 0 and at[2] < 0.05 then
+		local over = math.clamp((full.TL[1] - full.TR[1]) / 40, -1, 1) * 0.22
+		full.At = { over, at[2], at[3] }
+	end
+	return full
+end
+
+-- From `a` through `b` and `much` beyond.
+local function beyond(a: Pose, b: Pose, much: number): Pose
+	local out = table.clone(b)
+	for joint, to in b do
+		local from = a[joint]
+		if joint ~= "At" and type(to) == "table" and type(from) == "table" then
+			local v = {}
+			for i = 1, 3 do
+				v[i] = to[i] + math.clamp((to[i] - from[i]) * much, -9, 9)
+			end
+			out[joint] = v
+		end
+	end
+	return out
+end
+
+local function sunk(pose: Pose, much: number): Pose
+	local out = table.clone(pose)
+	for _, side in { "L", "R" } do
+		local thigh, shin = pose["T" .. side], pose["S" .. side]
+		if type(thigh) == "table" and type(shin) == "table" then
+			out["T" .. side] = { thigh[1] + 7 * much, thigh[2], thigh[3] }
+			out["S" .. side] = { shin[1] - 13 * much, shin[2], shin[3] }
+		end
+	end
+	if type(pose.T) == "table" and type(pose.N) == "table" then
+		out.T = { pose.T[1] - 3 * much, pose.T[2] * 1.05, pose.T[3] }
+		out.N = { pose.N[1] + 4 * much, pose.N[2], pose.N[3] }
+	end
+	return out
+end
+
+local function alive(id: string, move: any): any
+	local keys: { Key } = {}
+	local before: Pose? = nil
+	local old = move.Keys
+	for i, key in old do
+		local pose = dressed(key[2])
+		table.insert(keys, { key[1], pose, key[3] })
+		local nextKey = old[i + 1]
+		local long = nextKey and nextKey[1] - key[1] or 0
+		if nextKey and nextKey[2] == key[2] and long > HOLD and type(pose.H) == "table" and type(pose.T) == "table" then
+			if before then
+				keys[#keys][2] = beyond(before, pose, 0.07)
+				table.insert(keys, { key[1] + math.min(0.13, long * 0.35), beyond(before, pose, -0.03) })
+			end
+			if not LOCKS[id] then
+				table.insert(keys, { key[1] + long * 0.62, sunk(pose, 0.7) })
+			end
+		else
+			before = pose
+		end
+	end
+	local out = table.clone(move)
+	out.Keys = keys
+	return out
 end
 
 function CosmeticAnimations.Build(data: any): { [string]: any }
-	-- The lowest corner of the body in a pose, with the hips where they are when standing.
+	local moves = {}
+	for id, move in MOVES do
+		local kind = string.sub(id, 1, 4)
+		moves[id] = if kind == "Emot" or kind == "Win_" then alive(id, move) else move
+	end
+	return CosmeticAnimations.Compile(data, moves)
+end
+
+-- fn(rotations) -> how far a pose has to be raised to stand (or lie) on the ground, with the hips where they are when
+-- standing.
+function CosmeticAnimations.Ground(data: any): ({ [string]: CFrame }) -> number
+	local parts = {}
+	for i, part in data.Parts do
+		local o, s = part.Offset, part.Size
+		parts[i] = { Name = part.Name, Boot = string.sub(part.Name, 1, 4) == "Shin", Parent = part.Parent, Joint = CFrame.new(part.Joint[1], part.Joint[2], part.Joint[3]), Middle = Vector3.new(o[1], o[2], o[3]), Half = Vector3.new(s[1], s[2], s[3]) / 2 }
+	end
+	local world: { [string]: CFrame } = {}
 	local function lowest(rot: { [string]: CFrame }): number
-		local world: { [string]: CFrame } = {}
 		local low = math.huge
-		for _, part in data.Parts do
-			local parent = if part.Parent then world[part.Parent] else CFrame.identity
-			local at = parent * CFrame.new(part.Joint[1], part.Joint[2], part.Joint[3]) * rot[part.Name]
+		for _, part in parts do
+			local at = part.Joint * rot[part.Name]
+			if part.Parent then
+				at = world[part.Parent] * at
+			end
 			world[part.Name] = at
-			local middle = at * CFrame.new(part.Offset[1], part.Offset[2], part.Offset[3])
-			local s = part.Size
-			local reach = (math.abs(middle.RightVector.Y) * s[1] + math.abs(middle.UpVector.Y) * s[2] + math.abs(middle.LookVector.Y) * s[3]) / 2
-			low = math.min(low, middle.Position.Y - reach)
+			local half = part.Half
+			local reach = math.abs(at.RightVector.Y) * half.X + math.abs(at.UpVector.Y) * half.Y + math.abs(at.LookVector.Y) * half.Z
+			local bottom = (at * part.Middle).Y - reach
+			if part.Boot then -- under an upright shin the boot lies flat, whatever the knee does (RobotRig)
+				local flat = RobotMotion.Flat(at.UpVector.Y, 0)
+				bottom += ((at * Vector3.new(0, RobotMotion.AnkleY, 0)).Y - RobotMotion.Boot - bottom) * flat
+			end
+			low = math.min(low, bottom)
 		end
 		return low
 	end
@@ -465,10 +590,17 @@ function CosmeticAnimations.Build(data: any): { [string]: any }
 		still[part.Name] = CFrame.identity
 	end
 	local ground = lowest(still)
+	return function(rot)
+		return ground - lowest(rot)
+	end
+end
+
+function CosmeticAnimations.Compile(data: any, moves: any): { [string]: any }
+	local lift = CosmeticAnimations.Ground(data)
 
 	local anims = {}
-	for id, move in MOVES do
-		local times, root, flow = {}, {}, {}
+	for id, move in moves do
+		local times, root, flow, up = {}, {}, {}, {}
 		local tracks: { [string]: { CFrame } } = {}
 		for _, joint in JOINTS do
 			tracks[joint] = {}
@@ -483,10 +615,12 @@ function CosmeticAnimations.Build(data: any): { [string]: any }
 				tracks[joint][i] = rot[joint]
 			end
 			local at = pose.At or { 0, 0, 0 }
-			root[i] = Vector3.new(at[1], at[2] + ground - lowest(rot), at[3])
+			-- Fit: put on the ground in every frame, not just in the keys (RobotRig does it).
+			up[i] = at[2]
+			root[i] = Vector3.new(at[1], at[2] + (if move.Fit then 0 else lift(rot)), at[3])
 		end
 		anims[id] = {
-			Name = id, Loop = move.Loop == true, Times = times, Length = times[#times], Tracks = tracks, Root = root, Flow = flow,
+			Name = id, Loop = move.Loop == true, Times = times, Length = times[#times], Tracks = tracks, Root = root, Flow = flow, Up = up,
 			Hold = move.Loop ~= true, FullBody = true, Down = move.Down == true, Cosmetic = true,
 		}
 	end

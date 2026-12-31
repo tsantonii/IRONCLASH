@@ -11,7 +11,7 @@
 	  SetWelding(player, on) / IsWelding(player)    set by the world service from where the character stands;
 	                                   ClickService pays only while it is on
 	  GetLevel(player) -> number
-	  GetBonus(player) -> number       added to the click multiplier (registered with ModifierService)
+	  GetBonus(player) -> number       ModifierService multiplies all click Scrap by 1 + this
 	  Upgrade(player, currentLevel) -> (ok, err?)   pays and is done at once.
 	      currentLevel is the level the player was looking at; it is only compared, so a double click can't buy twice.
 	      err = "not_loaded" | "stale" | "max_level" | "insufficient" | "failed"

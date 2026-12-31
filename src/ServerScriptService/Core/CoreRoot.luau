@@ -90,6 +90,9 @@ function CoreRoot.build(deps: BuildDeps)
 		boosts = s.boosts,
 		log = deps.log,
 		clickConfig = clickConfig,
+		stationBonus = function(player)
+			return s.station:GetBonus(player)
+		end,
 	})
 	s.currency = CurrencyService.new({ data = deps.data, log = deps.log })
 	s.season = SeasonState.new({ now = deps.now })
@@ -145,9 +148,6 @@ function CoreRoot.build(deps: BuildDeps)
 	s.controllers = ControllerService.new({ data = deps.data, currency = s.currency, shop = s.shop })
 	s.settings = SettingsService.new({ data = deps.data })
 	s.station = StationService.new({ data = deps.data, currency = s.currency })
-	s.modifiers:RegisterSource("Station", function(player, kind)
-		return if kind == "ClickScrap" then s.station:GetBonus(player) else 0
-	end)
 	s.clicks = ClickService.new({
 		data = deps.data,
 		currency = s.currency,

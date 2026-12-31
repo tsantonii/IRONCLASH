@@ -34,6 +34,8 @@
 	  InventoryService.SellComponents(player, uids) -> (ok, { Credits, Count } | err)
 	      Destroy up to PartEconomy.Value.MaxBatch parts for Scrap / Credits (PartMath values).
 	      All or nothing: if any part is locked, equipped or not owned, nothing happens.
+	      Parts that can't be sold (sellValue 0: from the Scrap Heap) are never destroyed by selling: the rest of
+	      the batch is sold and Count says how many. "salvage_only" when none of them can be sold.
 	  InventoryService.SetLocked(player, uid, locked) -> (ok, err?)
 	  InventoryService.TransferComponent(fromPlayer, toPlayer, uid, reason, opts?) -> (ok, err?)
 	      For trading (Person 4). Refuses locked/equipped items and, unless
@@ -50,7 +52,7 @@
 
 	Errors: "not_loaded", "not_owned", "locked", "equipped", "full", "bad_definition",
 	        "bad_rarity", "bad_mutation", "bad_condition", "sold_out", "unavailable", "paid_item", "same_player",
-	        "max_level", "insufficient", "invalid", "bad_request"
+	        "max_level", "insufficient", "invalid", "bad_request", "salvage_only"
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -198,7 +200,7 @@ function Class._insert(self: any, player: any, component: any): (boolean, any, n
 		stats.ComponentsObtained = (stats.ComponentsObtained or 0) + 1
 		return stats
 	end)
-	-- Collection achievement: first part of this definition at this rarity pays Credits once.
+	-- Collection reward: first part of this definition at this rarity pays Credits once.
 	local reward = 0
 	if isNewRarity and not PartEconomy.Discovery.NoRewardSources[component.Source] then
 		local amount = PartMath.discoveryReward(component.Rarity)
@@ -335,6 +337,12 @@ function Class.SetLocked(self: any, player: any, uid: string, locked: boolean): 
 	return true, nil
 end
 
+-- SourceId of a part that changes hands: who it came from. A part that can't be sold keeps its machine's name
+-- instead, or passing it to a friend (or over the market) and back would make it sellable.
+local function tradedSourceId(part: any, fromUserId: number): string
+	return if PartMath.salvageOnly(part) then part.SourceId else tostring(fromUserId)
+end
+
 function Class.TransferComponent(self: any, from: any, to: any, uid: string, reason: string, opts: any?): (boolean, string?)
 	if from == to then
 		return false, "same_player"
@@ -358,7 +366,7 @@ function Class.TransferComponent(self: any, from: any, to: any, uid: string, rea
 	moved.RolledStats = table.clone(original.RolledStats)
 	moved.Visual = table.clone(original.Visual)
 	moved.Source = "Trade"
-	moved.SourceId = tostring(from.UserId)
+	moved.SourceId = tradedSourceId(original, from.UserId)
 	moved.AcquiredAt = self._deps.now()
 	moved.Locked = false
 
@@ -426,7 +434,7 @@ function Class.PutBack(self: any, player: any, component: any, reason: string, o
 	part.Locked = false
 	if opts and type(opts.FromUserId) == "number" then
 		part.Source = "Trade"
-		part.SourceId = tostring(opts.FromUserId)
+		part.SourceId = tradedSourceId(part, opts.FromUserId)
 		part.AcquiredAt = self._deps.now()
 	end
 	local ok, err = self:_insert(player, part)
@@ -522,7 +530,8 @@ function Class.RepairComponent(self: any, player: any, uid: string): (boolean, a
 	return true, frozen(updated)
 end
 
--- Destroys parts and pays `valueOf(part)` of `currency` for each. All or nothing. Never yields.
+-- Destroys parts and pays `valueOf(part)` of `currency` for each. All or nothing, except that parts worth 0 are
+-- left alone. Never yields.
 function Class._cashOut(self: any, player: any, uids: any, currency: string, valueOf: (any) -> number, reason: string): (boolean, any)
 	if not self._deps.data:IsLoaded(player) then
 		return false, "not_loaded"
@@ -541,9 +550,15 @@ function Class._cashOut(self: any, player: any, uids: any, currency: string, val
 			if err then
 				return false, err
 			end
-			total += valueOf(self:_components(player)[uid])
-			table.insert(list, uid)
+			local value = valueOf(self:_components(player)[uid])
+			if value > 0 then
+				total += value
+				table.insert(list, uid)
+			end
 		end
+	end
+	if #list == 0 then
+		return false, "salvage_only"
 	end
 	self._deps.data:Update(player, "Inventory", function(inventory)
 		for _, uid in list do
@@ -551,12 +566,10 @@ function Class._cashOut(self: any, player: any, uids: any, currency: string, val
 		end
 		return inventory
 	end)
-	if total > 0 then
-		local paid, err = self._deps.currency:Add(player, currency, total, reason)
-		if not paid then
-			-- Can't happen for a loaded player with a sane total; logged so support can refund.
-			self._deps.log(`[InventoryService] {reason}: removed {#list} part(s) but paying {total} {currency} failed ({tostring(err)})`)
-		end
+	local paid, err = self._deps.currency:Add(player, currency, total, reason)
+	if not paid then
+		-- Can't happen for a loaded player with a sane total; logged so support can refund.
+		self._deps.log(`[InventoryService] {reason}: removed {#list} part(s) but paying {total} {currency} failed ({tostring(err)})`)
 	end
 	self.Changed:Fire(player, { Added = {}, Removed = list })
 	return true, { Total = total, Count = #list }

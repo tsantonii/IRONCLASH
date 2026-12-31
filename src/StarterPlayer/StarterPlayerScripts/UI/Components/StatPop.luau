@@ -12,6 +12,7 @@
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local Settings = require(script.Parent.Parent.Lib.Settings)
+local Fluid = require(script.Parent.Fluid)
 
 local StatPop = {}
 
@@ -68,6 +69,7 @@ function StatPop.Play(host: GuiObject, gains: { { Stat: string, Amount: number }
 				Text = entry.Text, BackgroundTransparency = 1, Font = Ui.Theme.Fonts.Display, TextSize = if entry.Big then 19 else 17, TextColor3 = GREEN,
 				AnchorPoint = Vector2.new(0.5, 0.5), Position = if calm then rest else rest + UDim2.fromOffset(0, 14), Size = UDim2.new(1, 0, 0, height), TextTransparency = if calm then 0 else 1, ZIndex = 11, Parent = host,
 			})
+			Fluid.fitText(line, if entry.Big then 21 else 18) -- a small picture gets smaller words
 			local edge = Ui.make("UIStroke", { Color = Color3.fromRGB(6, 32, 18), Thickness = 2, Transparency = if calm then 0 else 1, Parent = line })
 			if not calm then
 				Ui.tween(line, 0.28, { Position = rest, TextTransparency = 0 }, Enum.EasingStyle.Back)

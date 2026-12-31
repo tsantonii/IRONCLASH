@@ -4,9 +4,9 @@
 	Owner: Person 3 (World, UI and Events)
 
 	Draws the fights happening in this server on the world's TVs:
-	  - each ring's hanging scoreboard (parts tagged "FightScreen" with a RingId): the two robots,
+	  - each ring's own screen, on the gate in front of it (parts tagged "FightScreen" with a RingId): the two robots,
 	    their owners and health, and the winner, or "OPEN" when the ring is free;
-	  - the six big screens flying around the hub (FightScreen with Billboard = true): a live picture of a
+	  - the four big screens flying around the hub (FightScreen with Billboard = true): a live picture of a
 	    fight from its camera drones (World/LiveBoard), and the weather with its boost. World/FlyingScreens
 	    keeps them in the air.
 	Data comes from Person 2's BattleFeed (one message per battle start and end; health is replayed
@@ -20,6 +20,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local UI = script.Parent.Parent:WaitForChild("UI")
 local WorldState = require(UI:WaitForChild("Lib"):WaitForChild("WorldState"))
@@ -97,7 +98,7 @@ local function surface(part: BasePart, face: Enum.NormalId, pixelsPerStud: numbe
 end
 
 ----------------------------------------------------------------------
--- Ring scoreboards
+-- Ring screens
 ----------------------------------------------------------------------
 
 local function ringPanel(gui: SurfaceGui, ringId: number): Panel
@@ -114,6 +115,13 @@ local function ringPanel(gui: SurfaceGui, ringId: number): Panel
 	return { Root = root, Title = title, NameA = nameA, NameB = nameB, OwnerA = ownerA, OwnerB = ownerB, BarA = barA, BarB = barB, Status = status, Versus = versus }
 end
 
+-- Health is read four times a second: the bars glide from one reading to the next.
+local REDRAW = 0.25
+local GLIDE = TweenInfo.new(REDRAW, Enum.EasingStyle.Linear)
+local function setBar(fill: Frame, side: any)
+	TweenService:Create(fill, GLIDE, { Size = UDim2.fromScale(math.clamp(side.Health / side.MaxHealth, 0, 1), 1) }):Play()
+end
+
 local function drawPanel(panel: Panel, b: any?)
 	local live = b ~= nil
 	panel.NameA.Visible = live
@@ -123,8 +131,12 @@ local function drawPanel(panel: Panel, b: any?)
 	panel.Versus.Visible = live
 	panel.BarA.Parent.Visible = live
 	panel.BarB.Parent.Visible = live
+	-- A free ring just shows its number, large.
+	panel.Title.Position = UDim2.fromScale(0.05, if live then 0.03 else 0.14)
+	panel.Title.Size = UDim2.fromScale(0.9, if live then 0.2 else 0.46)
+	panel.Status.Position = UDim2.fromScale(0.05, if live then 0.76 else 0.66)
 	if not b then
-		panel.Status.Text = "OPEN · WALK UP TO WATCH"
+		panel.Status.Text = "OPEN"
 		panel.Status.TextColor3 = DIM
 		return
 	end
@@ -132,8 +144,8 @@ local function drawPanel(panel: Panel, b: any?)
 	panel.NameB.Text = string.upper(tostring(b.B.Name or "?"))
 	panel.OwnerA.Text = if b.A.Owner then "@" .. tostring(b.A.Owner) else ""
 	panel.OwnerB.Text = if b.B.Owner then "@" .. tostring(b.B.Owner) else (if b.Mode == "Pve" then "CAMPAIGN" else "")
-	panel.BarA.Size = UDim2.fromScale(math.clamp(b.A.Health / b.A.MaxHealth, 0, 1), 1)
-	panel.BarB.Size = UDim2.fromScale(math.clamp(b.B.Health / b.B.MaxHealth, 0, 1), 1)
+	setBar(panel.BarA, b.A)
+	setBar(panel.BarB, b.B)
 	if b.Winner == "Draw" then
 		panel.Status.Text = "DRAW!"
 		panel.Status.TextColor3 = GOLD
@@ -179,7 +191,7 @@ local function attach(part: Instance)
 	local ringId = part:GetAttribute("RingId")
 	if type(ringId) == "number" then
 		local list = {}
-		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } do
+		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
 			table.insert(list, ringPanel(surface(part, face, 25), ringId))
 		end
 		ringPanels[ringId] = list
@@ -210,7 +222,7 @@ function FightScreens.Init()
 		return
 	end
 	BattleFeed.Start()
-	RunService.Heartbeat:Connect(function(dt)
+	RunService.RenderStepped:Connect(function(dt)
 		for _, board in boards do
 			board:Step(dt)
 		end
@@ -237,7 +249,7 @@ function FightScreens.Init()
 			for _, board in boards do
 				board:Draw(live, weatherLine)
 			end
-			task.wait(0.25)
+			task.wait(REDRAW)
 		end
 	end)
 end

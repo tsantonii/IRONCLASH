@@ -1,4 +1,4 @@
--- Person 4: seasonal shop and quests, and the weekly, seasonal and all-time leaderboards.
+-- Person 4: seasonal shop and battle tokens, and the weekly, seasonal and all-time leaderboards.
 return function(t)
 	local ServerScriptService = game:GetService("ServerScriptService")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7,6 +7,8 @@ return function(t)
 	local LeaderboardService = require(Progression.LeaderboardService)
 	local SeasonClock = require(Progression.SeasonClock)
 	local Leaderboards = require(ReplicatedStorage.Config.Leaderboards)
+	local SeasonalEconomy = require(ReplicatedStorage.Config.SeasonalEconomy)
+	local LootPools = require(ReplicatedStorage.Config.LootPools)
 	local expect = t.expect
 
 	local WEEK = 7 * 86400
@@ -80,34 +82,36 @@ return function(t)
 		expect.truthy(kit.eco.Seasons:Buy(p, "SystemsEpic"))
 	end)
 
-	t.test("quests count only progress made during the season, and pay once", function()
-		local kit = ProgressionTestKit.new()
-		local p = kit:join()
-		kit:set(p, "Stats", function(s)
-			s.MachinesOpened = 100
-		end)
-		kit.season = "Winter"
-		kit:tick(1)
-		expect.equal(kit:balance(p, "EventTokens"), 0)
-		kit:set(p, "Stats", function(s)
-			s.MachinesOpened = 125
-		end)
-		kit:tick(1)
-		kit:set(p, "Stats", function(s)
-			s.MachinesOpened = 126
-		end)
-		kit:tick(2)
-		expect.equal(kit:balance(p, "EventTokens"), 75)
-		expect.equal(#kit:notices(p, "Quest"), 1)
-	end)
-
 	t.test("battle tokens stop at the daily limit", function()
 		local kit = ProgressionTestKit.new({ season = "Winter" })
 		local p = kit:join()
 		for _ = 1, 100 do
 			kit.eco.Seasons:BattleWon(p, false)
 		end
-		expect.equal(kit:balance(p, "EventTokens"), 150)
+		expect.equal(kit:balance(p, "EventTokens"), SeasonalEconomy.Battle.MaxPerDay)
+	end)
+
+	t.test("fights alone keep the Season Forge going: at least two openings from 20 PvE and 10 PvP wins", function()
+		local kit = ProgressionTestKit.new({ season = "Winter" })
+		local p = kit:join()
+		for i = 1, 20 do
+			kit.eco:BattleFinished(p, { BattleId = "pve" .. i, Mode = "Pve", Won = true, Level = 1, DeclaredRewards = {} })
+		end
+		for i = 1, 10 do
+			kit.eco:BattleFinished(p, { BattleId = "pvp" .. i, Mode = "Casual", Won = true, OpponentUserId = i })
+		end
+		expect.truthy(kit:balance(p, "EventTokens") >= 2 * LootPools.EventCrate.Cost.Amount)
+	end)
+
+	t.test("a season saved with the old quests goes on where it was", function()
+		local kit = ProgressionTestKit.new({ season = "Winter" })
+		local p = kit:join()
+		kit:set(p, "Progression", function(x)
+			x.Season = { Key = "WinterTest1", Bought = { CorePouch = 3 }, QuestStart = { Clicks = 5 }, QuestsDone = { Clicks = true }, Earned = 40, Day = 0, DayTokens = 0 }
+		end)
+		kit:give(p, "EventTokens", 1000)
+		expect.equal(kit.eco.Seasons:GetState(p).Earned, 1040)
+		expect.equal(select(2, kit.eco.Seasons:Buy(p, "CorePouch")), "limit")
 	end)
 
 	-- Weekly board
@@ -137,7 +141,7 @@ return function(t)
 		expect.equal(entries[2].Value, 15)
 	end)
 
-	t.test("a new week resets points, pays the old one once, and leaves lifetime stats alone", function()
+	t.test("a new week resets points, pays nothing, and leaves lifetime stats alone", function()
 		local kit = ProgressionTestKit.new()
 		local p = kit:join()
 		kit:set(p, "Progression", function(x)
@@ -147,39 +151,10 @@ return function(t)
 		kit.eco.Boards:Flush()
 		kit.base.time += WEEK
 		expect.equal(kit.eco.Boards:PlayerWeek(p).Points, 0)
-		kit.eco.Boards:Settle(p)
-		kit.eco.Boards:Settle(p)
-		local prizes = kit:notices(p, "WeeklyPrize")
-		expect.equal(#prizes, 1)
-		expect.equal(prizes[1].Rank, 1)
+		kit:tick(3)
+		expect.equal(kit:balance(p, "Credits"), 0)
+		expect.equal(kit:balance(p, "Cores"), 0)
 		expect.equal(kit.core.area(p, "Progression").Counters.PvpWins, 50)
-	end)
-
-	t.test("no prize is paid before the old board has settled", function()
-		local kit = ProgressionTestKit.new()
-		local p = kit:join()
-		kit.eco.Boards:AddPoints(p, 100)
-		kit.eco.Boards:Flush()
-		kit.base.time = LeaderboardService.weekStart(LeaderboardService.weekOf(kit.base.time) + 1) + 60
-		kit.eco.Boards:Settle(p)
-		expect.equal(#kit:notices(p, "WeeklyPrize"), 0)
-		kit.base.time += 900
-		kit.eco.Boards:Settle(p)
-		expect.equal(#kit:notices(p, "WeeklyPrize"), 1)
-	end)
-
-	t.test("when the board can't be read the prize waits instead of being lost", function()
-		local kit = ProgressionTestKit.new()
-		local p = kit:join()
-		kit.eco.Boards:AddPoints(p, 100)
-		kit.eco.Boards:Flush()
-		kit.base.time += WEEK
-		kit.boardsDown = true
-		kit.eco.Boards:Settle(p)
-		expect.equal(#kit:notices(p, "WeeklyPrize"), 0)
-		kit.boardsDown = false
-		kit.eco.Boards:Settle(p)
-		expect.equal(#kit:notices(p, "WeeklyPrize"), 1)
 	end)
 
 	t.test("last week's list is never shown as this week's", function()

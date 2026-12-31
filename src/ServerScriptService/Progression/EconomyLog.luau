@@ -22,8 +22,6 @@ end
 -- Names match Enum.AnalyticsEconomyTransactionType, which the dashboard groups by.
 local TYPES = {
 	Store = "IAP",
-	DailyReward = "TimedReward",
-	WeeklyPrize = "TimedReward",
 	OfflineScavenge = "TimedReward",
 	Upgrade = "Shop",
 	Machine = "Shop",

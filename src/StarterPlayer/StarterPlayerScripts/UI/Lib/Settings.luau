@@ -14,6 +14,7 @@ local Settings = {}
 
 local values: { [string]: any } = {
 	ReduceEffects = false, -- fewer particles, no screen shake/rays, no animated gradients
+	CameraShake = 1, -- 0 | 0.5 | 1: the fight camera
 	TextSize = "Medium", -- "Small" | "Medium" | "Large"
 	WeatherParticles = true,
 	Music = true,
@@ -27,6 +28,7 @@ local values: { [string]: any } = {
 -- Here -> Core's saved setting.
 local SAVED = {
 	ReduceEffects = "ReducedMotion",
+	CameraShake = "CameraShake",
 	Music = "Music",
 	MusicVolume = "MusicVolume",
 	SoundEffects = "SoundEffects",

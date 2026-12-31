@@ -3,18 +3,19 @@
 	Players screen: anyone's stats, and the leaderboards
 	Owner: Person 3 (World, UI and Events)
 
-	Stats: who is in this server on the left, one player's public card on the right, and a search box that finds
-	any Roblox player by username whether they are here, in another server or offline. Leaderboards: the shared
-	boards; a row opens that player's card. Everything shown comes from the server
+	Players: who is in this server on the left, one player's public card on the right. The search box finds any
+	Roblox player by username, whether they are here, in another server or offline. On your own card a button
+	picks the title over your head from the ones you own (ProgressionClient.EquipTitle), or none.
+	Leaderboards: the shared boards; a row opens that player's card. Everything shown comes from the server
 	(ProgressionClient.GetPlayerStats, FindPlayer, GetLeaderboard).
 
 	  Screen.Show(userId)      opens the screen on this player (World/PlayerClick, RobotInspect)
 ]]
-
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local ScreenKit = require(script.Parent.Parent.Lib.ScreenKit)
 local Settings = require(script.Parent.Parent.Lib.Settings)
 local ScreenManager = require(script.Parent.ScreenManager)
 local PartIcon = require(script.Parent.Parent.Components.PartIcon)
@@ -34,32 +35,31 @@ local P = Ui.P
 local Screen = { Title = "Players" }
 
 local ERRORS = {
-	no_player = "No Roblox player has that username",
-	no_stats = "They haven't played IRONCLASH yet, so there are no stats",
-	bad_name = "Type a username: letters, numbers and _ only",
-	unavailable = "Stats of offline players can't be read right now",
-	rate_limited = "One moment, then try again",
+	no_player = "No Roblox player has that username.",
+	no_stats = "They haven't played IRONCLASH yet, so there are no stats.",
+	bad_name = "Type a username: letters, numbers and _ only.",
+	unavailable = "Stats of offline players can't be read right now.",
+	rate_limited = "One moment, then try again.",
 	busy = "Still searching...",
-	network = "Couldn't reach the server",
-	not_loaded = "Still loading, try again",
+	network = "Couldn't reach the server.",
+	not_loaded = "Still loading. Try again in a moment.",
 }
-
 local me = Players.LocalPlayer :: Player
+local root: Frame
 local pages: { [string]: Frame } = {}
-local tabs: { [string]: TextButton } = {}
+local markTab: (any) -> ()
 local card: ScrollingFrame
-local message: TextLabel
+local message: Frame
 local here: ScrollingFrame
 local searchBox: TextBox
-local boardList: ScrollingFrame
 local boardRows: ScrollingFrame
 local boardTitle: TextLabel
-local boardNote: TextLabel
+local boardNote: Frame
+local markBoard: (any) -> ()
 local current: number? = nil -- whose card is shown
 local request = 0
 local board = "Victories"
 local boardRequest = 0
-
 ----------------------------------------------------------------------
 -- Helpers
 ----------------------------------------------------------------------
@@ -75,18 +75,6 @@ local function headshot(parent: Instance, userId: number, size: number, props: {
 	Ui.make("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = image })
 	image.Parent = parent
 	return image
-end
-
-local function clear(parent: Instance)
-	for _, c in parent:GetChildren() do
-		if c:IsA("GuiObject") then
-			c:Destroy()
-		end
-	end
-end
-
-local function scroller(parent: Instance, position: UDim2, size: UDim2): ScrollingFrame
-	return Ui.make("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Position = position, Size = size, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 5, ScrollBarImageColor3 = P.Steel600, Parent = parent })
 end
 
 local function percent(wins: number, losses: number): number?
@@ -141,67 +129,152 @@ end
 
 -- A big number with its name; `share` 0..1 draws a bar under it. `icon` is a currency.
 local function highlight(parent: Instance, order: number, name: string, value: number?, format: (number) -> string, color: Color3, detail: string, share: number?, icon: string?)
-	local tile = Ui.make("Frame", { BackgroundColor3 = P.Steel900, BorderSizePixel = 0, LayoutOrder = order, Parent = parent })
-	Ui.corner(tile, 10)
-	Ui.stroke(tile, color, 1.5, 0.55)
-	Ui.gradient(tile, { color:Lerp(P.Steel900, 0.78), P.Steel900 }, false, 90)
-	tile.BackgroundColor3 = Color3.new(1, 1, 1)
-	Ui.label({ Text = string.upper(name), Font = Theme.Fonts.Heading, TextSize = 12, TextColor3 = color:Lerp(P.White, 0.25), Position = UDim2.fromOffset(12, 9), Size = UDim2.new(1, -20, 0, 14), AutomaticSize = Enum.AutomaticSize.None, Parent = tile })
+	local tile = Ui.panel({ BackgroundColor3 = P.Steel900, LayoutOrder = order, Parent = parent })
+	local stroke = tile:FindFirstChildOfClass("UIStroke") :: UIStroke
+	stroke.Color, stroke.Transparency = color, 0.5
+	ScreenKit.text({ Text = name, Font = Theme.Fonts.Heading, TextSize = 14, TextColor3 = color:Lerp(P.White, 0.25), Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -20, 0, 18), Parent = tile })
 	local x = 12
 	if icon then
-		CurrencyIcon.new({ Size = 22, Position = UDim2.fromOffset(12, 30), Parent = tile }, icon)
-		x = 40
+		CurrencyIcon.new({ Size = 24, Position = UDim2.fromOffset(12, 30), Parent = tile }, icon)
+		x = 42
 	end
-	local number = Ui.label({ Text = "-", Font = Theme.Fonts.Display, TextSize = 23, TextWrapped = false, Position = UDim2.fromOffset(x, 27), Size = UDim2.new(1, -x - 8, 0, 28), AutomaticSize = Enum.AutomaticSize.None, Parent = tile })
+	local number = ScreenKit.text({ Text = "-", Font = Theme.Fonts.Display, TextSize = 24, Position = UDim2.fromOffset(x, 27), Size = UDim2.new(1, -x - 8, 0, 30), Parent = tile })
 	if value then
 		count(number, value, format)
 	end
-	Ui.label({ Text = detail, TextSize = 12, TextColor3 = P.Steel400, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.new(0, 12, 1, -22), Size = UDim2.new(1, -20, 0, 14), AutomaticSize = Enum.AutomaticSize.None, Parent = tile })
+	CurrencyIcon.line({ TextSize = 13, TextColor3 = P.Steel400, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -8), Size = UDim2.new(1, -18, 0, 0), Parent = tile }, detail)
 	if share then
-		local bar = Ui.make("Frame", { BackgroundColor3 = P.WarningRed:Lerp(P.Steel800, 0.45), BorderSizePixel = 0, Position = UDim2.fromOffset(12, 58), Size = UDim2.new(1, -24, 0, 5), Parent = tile })
+		local bar = Ui.make("Frame", { BackgroundColor3 = P.WarningRed:Lerp(P.Steel800, 0.45), BorderSizePixel = 0, Position = UDim2.fromOffset(12, 60), Size = UDim2.new(1, -24, 0, 5), Parent = tile })
 		Ui.corner(bar, 3)
 		local fill = Ui.make("Frame", { BackgroundColor3 = P.SuccessGreen, BorderSizePixel = 0, Size = UDim2.fromScale(0, 1), Parent = bar })
 		Ui.corner(fill, 3)
-		Ui.tween(fill, 0.6, { Size = UDim2.fromScale(share, 1) }, Enum.EasingStyle.Quint)
+		Ui.tween(fill, 0.25, { Size = UDim2.fromScale(share, 1) })
 	end
 end
 
+-- Facts in two columns: { name, value, colour? }. A value with {Currency:n} in it is drawn with its picture.
 local function section(order: number, title: string, color: Color3, rows: { { any } })
-	local box = Ui.make("Frame", { BackgroundColor3 = P.Steel900, BackgroundTransparency = 0.25, BorderSizePixel = 0, LayoutOrder = order, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), Parent = card })
+	local box = Ui.make("Frame", { BackgroundColor3 = P.Steel900, BorderSizePixel = 0, LayoutOrder = order, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), Parent = card })
 	Ui.corner(box, 10)
-	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), Parent = box })
-	Ui.label({ Text = title, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Small, TextColor3 = color, Parent = box })
-	local grid = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 24), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = box })
-	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.5, -14, 0, 24), CellPadding = UDim2.fromOffset(28, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	Ui.padding(box, 12)
+	ScreenKit.text({ Text = title, Font = Theme.Fonts.Display, TextSize = 17, TextColor3 = color, Parent = box })
+	local grid = ScreenKit.box({ Position = UDim2.fromOffset(0, 27), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = box })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.5, -14, 0, 26), CellPadding = UDim2.fromOffset(28, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 	for i, row in rows do
-		local line = Ui.make("Frame", { BackgroundTransparency = 1, LayoutOrder = i, Parent = grid })
-		Ui.label({ Text = row[1], TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, TextWrapped = false, Position = UDim2.fromOffset(0, 4), Size = UDim2.new(0.6, 0, 0, 16), AutomaticSize = Enum.AutomaticSize.None, Parent = line })
-		Ui.label({ Text = tostring(row[2]), Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, TextColor3 = row[3] or P.White, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.new(0.4, 0, 0, 4), Size = UDim2.new(0.6, 0, 0, 16), AutomaticSize = Enum.AutomaticSize.None, Parent = line })
+		local line = ScreenKit.box({ LayoutOrder = i, Parent = grid })
+		ScreenKit.text({ Text = row[1], TextSize = 15, TextColor3 = P.Steel400, Size = UDim2.new(0.5, 0, 1, 0), Parent = line })
+		local place = { Font = Theme.Fonts.Heading, TextSize = 15, TextColor3 = row[3] or P.White, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromScale(0.45, 0), Size = UDim2.fromScale(0.55, 1), Parent = line } :: { [string]: any }
+		if string.find(row[2], "{", 1, true) then
+			place.Position, place.AnchorPoint, place.Size = UDim2.fromScale(0.45, 0.5), Vector2.new(0, 0.5), UDim2.fromScale(0.55, 0)
+			CurrencyIcon.line(place, row[2])
+		else
+			place.Text = row[2]
+			ScreenKit.text(place)
+		end
 	end
+end
+
+-- The player's own titles, over the card: one press wears one, "No title" takes it off.
+local function pickTitle()
+	local shade: TextButton = Ui.make("TextButton", { Name = "Titles", Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.4, Size = UDim2.fromScale(1, 1), ZIndex = 50, Parent = root })
+	local box = Ui.panel({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.8, 0, 0.94, 0), BackgroundColor3 = P.Steel900, BackgroundTransparency = 0, Active = true, ZIndex = 51, Parent = shade })
+	Ui.make("UISizeConstraint", { MaxSize = Vector2.new(720, 560), Parent = box })
+	ScreenKit.text({ Text = "Your title", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, Position = UDim2.fromOffset(18, 13), Size = UDim2.new(1, -80, 0, 28), ZIndex = 52, Parent = box })
+	local function shut()
+		shade:Destroy()
+	end
+	shade.Activated:Connect(shut)
+	Ui.button({ Name = "Close", Text = "X", Font = Theme.Fonts.Display, TextSize = 18, Sound = "Cancel", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 6), Size = UDim2.fromOffset(44, 44), ZIndex = 53, Parent = box }, "Ghost").Activated:Connect(shut)
+	local area = ScreenKit.scroll({ Position = UDim2.fromOffset(15, 58), Size = UDim2.new(1, -20, 1, -66), ZIndex = 52, Parent = box })
+	local waiting = ScreenKit.empty(area, "Looking for your titles...")
+	task.spawn(function()
+		local getTitles = (ProgressionClient :: any).GetTitles
+		local reply = if getTitles then getTitles() else { ok = false }
+		if not area.Parent then
+			return
+		end
+		waiting:Destroy()
+		if not reply.ok then
+			ScreenKit.empty(area, ERRORS[reply.err or ""] or "Your titles can't be read right now.")
+			return
+		end
+		local owned = {}
+		for _, title in reply.Value.Titles do
+			local rarity = title.Rarity and Theme.GetRarity(title.Rarity)
+			table.insert(owned, { Id = title.Id, Text = title.DisplayName, Color = if rarity then rarity.Color else nil, Order = if rarity then rarity.Order else 0 })
+		end
+		if #owned == 0 then
+			ScreenKit.empty(area, "You don't have a title yet.")
+			return
+		end
+		table.sort(owned, function(a, b)
+			return if a.Order ~= b.Order then a.Order > b.Order else a.Text < b.Text
+		end)
+		local options: { ScreenKit.Option } = { { Id = "", Text = "No title" } }
+		for _, title in owned do
+			table.insert(options, { Id = title.Id, Text = title.Text, Color = title.Color })
+		end
+		Ui.make("UIGridLayout", { CellSize = UDim2.new(0.5, -5, 0, 52), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = area })
+		local worn = reply.Value.Worn or ""
+		local set: (any) -> ()
+		set = ScreenKit.choices(area, options, function(id)
+			local answer = ProgressionClient.EquipTitle(if id == "" then nil else id)
+			if answer.ok then
+				worn = id
+				SoundKit.Play("Equip")
+			else
+				SoundKit.Play("Error")
+			end
+			set(worn)
+		end)
+		set(worn)
+	end)
+end
+
+local function titleOf(userId: number): string?
+	local player = Players:GetPlayerByUserId(userId)
+	local title = player and player:GetAttribute("Title")
+	return if type(title) == "string" and title ~= "" then title else nil
 end
 
 local function render(s: any)
-	clear(card)
+	ScreenKit.clear(card)
 	card.CanvasPosition = Vector2.zero
 	local n = Ui.formatNumber
 
 	-- Who it is, with their robot.
-	local hero = Ui.make("Frame", { BackgroundTransparency = 1, LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 150), Parent = card })
-	local ring = Ui.make("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Position = UDim2.fromOffset(4, 22), Size = UDim2.fromOffset(98, 98), Parent = hero })
-	Ui.make("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = ring })
-	Ui.gradient(ring, { P.ElectricBlue, P.EnergyPurple, P.NeonOrange }, true)
-	headshot(ring, s.UserId, 90, { Position = UDim2.fromOffset(4, 4) })
-	Ui.label({ Text = s.DisplayName or s.Name, Font = Theme.Fonts.Display, TextSize = 26, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(118, 26), Size = UDim2.new(1, -300, 0, 30), AutomaticSize = Enum.AutomaticSize.None, Parent = hero })
-	local player = Players:GetPlayerByUserId(s.UserId)
-	local title = player and player:GetAttribute("Title")
-	Ui.label({ Text = "@" .. tostring(s.Name) .. (if type(title) == "string" then "  ·  " .. title else ""), TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small, TextWrapped = false, Position = UDim2.fromOffset(118, 58), Size = UDim2.new(1, -300, 0, 16), AutomaticSize = Enum.AutomaticSize.None, Parent = hero })
-	local dot = Ui.make("Frame", { BackgroundColor3 = if s.Online then P.SuccessGreen else P.Steel400, BorderSizePixel = 0, Position = UDim2.fromOffset(119, 84), Size = UDim2.fromOffset(9, 9), Parent = hero })
-	Ui.make("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = dot })
-	Ui.label({ Text = if s.Online then "In this server" else "Last seen " .. ago(Ui.serverNow() - (s.UpdatedAt or 0)), TextSize = Theme.TextSize.Small, TextColor3 = if s.Online then P.SuccessGreen else P.Steel400, Position = UDim2.fromOffset(134, 80), Size = UDim2.new(1, -310, 0, 0), Parent = hero })
+	local hero = ScreenKit.box({ LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 150), Parent = card })
+	headshot(hero, s.UserId, 96, { Position = UDim2.fromOffset(4, 4) })
+	ScreenKit.text({ Text = s.DisplayName or s.Name, Font = Theme.Fonts.Display, TextSize = 26, Position = UDim2.fromOffset(116, 4), Size = UDim2.new(1, -306, 0, 32), Parent = hero })
+	local under = ScreenKit.text({ Text = "", TextColor3 = P.Steel400, TextSize = 15, Position = UDim2.fromOffset(116, 36), Size = UDim2.new(1, -306, 0, 20), Parent = hero })
+	ScreenKit.text({ Text = if s.Online then "In this server" else "Last seen " .. ago(Ui.serverNow() - (s.UpdatedAt or 0)), Font = Theme.Fonts.Heading, TextSize = 15, TextColor3 = if s.Online then P.SuccessGreen else P.Steel400, Position = UDim2.fromOffset(116, 56), Size = UDim2.new(1, -306, 0, 20), Parent = hero })
 	local controller = s.Controller and Controllers.List[s.Controller]
 	if controller then
-		ControllerIcon.new({ Size = UDim2.fromOffset(38, 27), Position = UDim2.fromOffset(117, 104), Parent = hero }, s.Controller)
-		Ui.label({ Text = string.format("%s +%d%%", controller.Name, controller.Buff * 100 + 0.5), Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, TextColor3 = Theme.GetRarity(controller.Rarity).Color, Position = UDim2.fromOffset(162, 109), Size = UDim2.new(1, -340, 0, 0), Parent = hero })
+		ControllerIcon.new({ Size = UDim2.fromOffset(38, 27), Position = UDim2.fromOffset(115, 78), Parent = hero }, s.Controller)
+		ScreenKit.text({ Text = string.format("%s +%d%%", controller.Name, controller.Buff * 100 + 0.5), Font = Theme.Fonts.Heading, TextSize = 15, TextColor3 = Theme.GetRarity(controller.Rarity).Color, Position = UDim2.fromOffset(160, 81), Size = UDim2.new(1, -350, 0, 20), Parent = hero })
+	end
+	local mine = s.UserId == me.UserId
+	local titleButton: TextButton? = nil
+	if mine then
+		local button = Ui.button({ Name = "ChooseTitle", Text = "", TextSize = 16, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(3, 106), Size = UDim2.new(1, -194, 0, 44), Parent = hero }, "Ghost")
+		Ui.make("UISizeConstraint", { MaxSize = Vector2.new(420, 44), Parent = button })
+		button.Activated:Connect(pickTitle)
+		titleButton = button
+	end
+	local function showTitle()
+		local title = titleOf(s.UserId)
+		under.Text = "@" .. tostring(s.Name) .. (if title and not mine then "   " .. title else "")
+		if titleButton then
+			titleButton.Text = "Title: " .. (title or "none") .. "   (change)"
+		end
+	end
+	showTitle()
+	local player = Players:GetPlayerByUserId(s.UserId)
+	if player then
+		local connection = player:GetAttributeChangedSignal("Title"):Connect(showTitle)
+		hero.Destroying:Once(function()
+			connection:Disconnect()
+		end)
 	end
 	if type(s.Robot) == "table" and next(s.Robot) then
 		local picture = PartIcon.robot({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 2), Size = UDim2.fromOffset(170, 146), Parent = hero }, s.Robot, {})
@@ -211,53 +284,53 @@ local function render(s: any)
 	-- The four numbers people compare first.
 	local fights = s.Pvp.Wins + s.Pvp.Losses + s.Pvp.Draws
 	local pvpRate, pveRate = percent(s.Pvp.Wins, s.Pvp.Losses), percent(s.Pve.Wins, s.Pve.Losses)
-	local tiles = Ui.make("Frame", { BackgroundTransparency = 1, LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 90), Parent = card })
+	local tiles = ScreenKit.box({ LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 96), Parent = card })
 	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.25, -8, 1, 0), CellPadding = UDim2.fromOffset(10, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tiles })
-	highlight(tiles, 1, "Win rate", pvpRate, percentText, P.SuccessGreen, if fights > 0 then string.format("%s W  ·  %s L vs players", n(s.Pvp.Wins), n(s.Pvp.Losses)) else "No player fights yet", if pvpRate then pvpRate / 100 else nil)
-	highlight(tiles, 2, "Net worth", s.NetWorth, n, CurrencyIcon.Colors.Credits, "All they own, in Credits", nil, "Credits")
-	highlight(tiles, 3, "Robot power", s.Power, n, P.NeonOrange, "Best ever " .. n(s.BestPower or 0))
-	highlight(tiles, 4, "Best streak", s.BestStreak, n, P.Gold, "Player fights won in a row")
+	highlight(tiles, 1, "Net worth", s.NetWorth, n, CurrencyIcon.Colors.Credits, "Everything except {Scrap}", nil, "Credits")
+	highlight(tiles, 2, "Robot power", s.Power, n, P.NeonOrange, "Best ever " .. n(s.BestPower or 0))
+	highlight(tiles, 3, "PvP wins", pvpRate, percentText, P.SuccessGreen, if fights > 0 then string.format("%s won, %s lost", n(s.Pvp.Wins), n(s.Pvp.Losses)) else "No fights yet", if pvpRate then pvpRate / 100 else nil)
+	highlight(tiles, 4, "Best streak", s.BestStreak, n, P.Gold, "PvP wins in a row")
 
-	section(3, "FIGHTS", P.WarningRed, {
-		{ "Total wins", n(s.Pvp.Wins + s.Pve.Wins) },
-		{ "Total win rate", percentText(percent(s.Pvp.Wins + s.Pve.Wins, s.Pvp.Losses + s.Pve.Losses)), P.SuccessGreen },
-		{ "Player fights", string.format("%s W / %s L / %s D", n(s.Pvp.Wins), n(s.Pvp.Losses), n(s.Pvp.Draws)) },
-		{ "Challenge fights", string.format("%s W / %s L", n(s.Pve.Wins), n(s.Pve.Losses)) },
-		{ "Challenge win rate", percentText(pveRate) },
-		{ "Challenge level reached", n(s.PveCleared) },
+	section(3, "Money", CurrencyIcon.Colors.Credits, {
+		{ "Scrap", string.format("{Scrap:%d}", s.Scrap) },
+		{ "Credits", string.format("{Credits:%d}", s.Credits) },
+		{ "Cores", string.format("{Cores:%d}", s.Cores) },
+		{ "Parts are worth", string.format("{Credits:%d}", s.PartsWorth) },
+	})
+	section(4, "Fights", P.WarningRed, {
+		{ "Fights won", n(s.Pvp.Wins + s.Pve.Wins) },
+		{ "Win rate", percentText(percent(s.Pvp.Wins + s.Pve.Wins, s.Pvp.Losses + s.Pve.Losses)) },
+		{ "PvP", string.format("%s won, %s lost, %s drawn", n(s.Pvp.Wins), n(s.Pvp.Losses), n(s.Pvp.Draws)) },
+		{ "Campaign", string.format("%s won, %s lost", n(s.Pve.Wins), n(s.Pve.Losses)) },
+		{ "Campaign level", n(s.PveCleared) },
+		{ "Campaign win rate", percentText(pveRate) },
 		{ "Bosses beaten", n(s.BossWins) },
-		{ "Championships won", n(s.Cups), if s.Cups > 0 then P.Gold else nil },
-		{ "Tournaments played", n(s.CupsPlayed) },
+		{ "Cups won", string.format("%s of %s", n(s.Cups), n(s.CupsPlayed)), if s.Cups > 0 then P.Gold else nil },
 	})
 	local best = s.BestPart and Components.Definitions[s.BestPart.DefinitionId]
-	section(4, "WEALTH", CurrencyIcon.Colors.Credits, {
-		{ "Scrap", n(s.Scrap), CurrencyIcon.Colors.Scrap },
-		{ "Credits", n(s.Credits), CurrencyIcon.Colors.Credits },
-		{ "Cores", n(s.Cores), CurrencyIcon.Colors.Cores },
-		{ "Parts are worth", n(s.PartsWorth) },
-	})
 	local style = s.Style and CombatConfig.Styles[s.Style]
-	section(5, "COLLECTION AND WORKSHOP", P.EnergyPurple, {
-		{ "Parts owned", n(s.Parts) },
+	section(5, "Collection", P.EnergyPurple, {
 		{ "Best part", if best then s.BestPart.Rarity .. " " .. best.DisplayName else "-", if best then Theme.GetRarity(s.BestPart.Rarity).Color else nil },
-		{ "Collection entries", n(s.Finds) },
-		{ "Mythic or better finds", n(s.RareFinds) },
+		{ "Parts owned", n(s.Parts) },
+		{ "Different finds", n(s.Finds) },
+		{ "Mythic or better", n(s.RareFinds) },
 		{ "Mutations found", n(s.Mutations) },
-		{ "Capsules opened", n(s.MachinesOpened) },
+		{ "Crafts", n(s.MachinesOpened) },
+	})
+	section(6, "Workshop", P.NeonOrange, {
 		{ "Welds", n(s.Welds) },
-		{ "Station", if Weld.Levels[s.StationLevel] then string.format("%s (level %d)", Weld.Levels[s.StationLevel].Name, s.StationLevel) else "-" },
+		{ "Welding station", if Weld.Levels[s.StationLevel] then Weld.Levels[s.StationLevel].Name else "-" },
 		{ "Fighting style", if style then style.DisplayName else "-" },
 		{ "Time played", playTime(s.PlayMinutes or 0) },
 		{ "First joined", if s.FirstJoin > 0 then os.date("%d %b %Y", s.FirstJoin) else "-" },
 	})
 end
-
 local function say(text: string)
-	clear(card)
-	message.Text = text
+	ScreenKit.clear(card)
+	ScreenKit.clear(message)
+	ScreenKit.empty(message, text)
 	message.Visible = true
 end
-
 local function show(fetch: () -> any)
 	request += 1
 	local mine = request
@@ -273,7 +346,7 @@ local function show(fetch: () -> any)
 			render(reply.Value)
 		else
 			current = nil
-			say(ERRORS[reply.err or ""] or "Something went wrong, try again")
+			say(ERRORS[reply.err or ""] or "Something went wrong. Try again.")
 		end
 	end)
 end
@@ -290,7 +363,7 @@ end
 ----------------------------------------------------------------------
 
 local function renderHere()
-	clear(here)
+	ScreenKit.clear(here)
 	local list = Players:GetPlayers()
 	table.sort(list, function(a, b)
 		if a == me or b == me then
@@ -299,18 +372,17 @@ local function renderHere()
 		return a.DisplayName < b.DisplayName
 	end)
 	for i, player in list do
-		local row = Ui.button({ Text = "", LayoutOrder = i, Size = UDim2.new(1, -8, 0, 46), Parent = here }, "Ghost")
-		headshot(row, player.UserId, 34, { Position = UDim2.fromOffset(6, 6) })
-		Ui.label({ Text = player.DisplayName, Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(48, if player == me then 7 else 15), Size = UDim2.new(1, -54, 0, 16), AutomaticSize = Enum.AutomaticSize.None, Parent = row })
+		local row = Ui.button({ Name = player.Name, Text = "", LayoutOrder = i, Size = UDim2.new(1, 0, 0, 54), Parent = here }, "Ghost")
+		headshot(row, player.UserId, 40, { Position = UDim2.fromOffset(7, 7) })
+		ScreenKit.text({ Text = player.DisplayName, Font = Theme.Fonts.Heading, TextSize = 16, Position = UDim2.fromOffset(56, if player == me then 8 else 16), Size = UDim2.new(1, -62, 0, 21), Parent = row })
 		if player == me then
-			Ui.label({ Text = "You", TextSize = 12, TextColor3 = P.ElectricBlue, Position = UDim2.fromOffset(48, 24), Size = UDim2.new(1, -54, 0, 14), AutomaticSize = Enum.AutomaticSize.None, Parent = row })
+			ScreenKit.text({ Text = "You", TextSize = 14, TextColor3 = P.ElectricBlue, Position = UDim2.fromOffset(56, 29), Size = UDim2.new(1, -62, 0, 17), Parent = row })
 		end
 		row.Activated:Connect(function()
 			pick(player.UserId)
 		end)
 	end
 end
-
 ----------------------------------------------------------------------
 -- Leaderboards
 ----------------------------------------------------------------------
@@ -331,73 +403,88 @@ do
 		table.insert(ORDER, { Id = id, Name = Boards[id].DisplayName })
 	end
 end
-local boardButtons: { [string]: TextButton } = {}
-
-local function boardValue(id: string, entry: any): string
-	if id == "PlayTime" then
-		return playTime(entry.Value)
-	end
-	return Ui.formatNumber(entry.Value)
+if not Boards[board] then
+	board = ORDER[1].Id
 end
 
-local function renderBoard(value: any)
-	clear(boardRows)
-	boardTitle.Text = value.DisplayName
-	local note = value.ValueName or ""
+-- Boards that count money: the picture beside every number, and what the number is.
+local MONEY: { [string]: { Id: string, Name: string } } = {
+	NetWorth = { Id = "Credits", Name = "Highest ever, in {Credits}, without {Scrap}" },
+	Season = { Id = "EventTokens", Name = "{EventTokens} earned this season" },
+}
+
+local function boardMessage(text: string, button: string?, onClick: (() -> ())?)
+	ScreenKit.clear(boardRows)
+	ScreenKit.empty(boardRows, text, button, onClick)
+end
+
+-- True while the server hasn't read this board yet.
+local function renderBoard(value: any): boolean
+	local money = MONEY[value.Id]
+	local note = if money then money.Name else value.ValueName or ""
 	if value.EndsAt then
-		note ..= "  ·  starts again in " .. Ui.formatDuration(value.EndsAt - Ui.serverNow())
+		note ..= ", starts again in " .. Ui.formatDuration(value.EndsAt - Ui.serverNow())
 	end
-	local waiting = value.UpdatedAt == nil and #value.Entries == 0
-	local own = nil
+	if #value.Entries == 0 then
+		CurrencyIcon.setLine(boardNote, note)
+		if value.UpdatedAt == nil then
+			return true
+		end
+		boardMessage("Nobody is on this board yet. Be the first!")
+		return false
+	end
+	ScreenKit.clear(boardRows)
 	for i, entry in value.Entries do
 		local mine = entry.UserId == me.UserId
 		if mine then
-			own = entry.Rank
+			note ..= ". You are #" .. entry.Rank
 		end
 		local medal = MEDALS[entry.Rank]
-		local row = Ui.button({ Text = "", LayoutOrder = i, Size = UDim2.new(1, -10, 0, if medal then 52 else 42), BackgroundTransparency = if mine or medal then 0 else 0.35, Parent = boardRows }, "Ghost")
+		local row = Ui.button({ Name = "Rank" .. entry.Rank, Text = "", LayoutOrder = i, Size = UDim2.new(1, 0, 0, if medal then 56 else 46), BackgroundTransparency = if mine or medal then 0 else 0.35, Parent = boardRows }, "Ghost")
 		if medal or mine then
 			local stroke = row:FindFirstChildOfClass("UIStroke") :: UIStroke
 			stroke.Color = if mine then P.ElectricBlue else medal
 		end
-		Ui.label({ Text = "#" .. entry.Rank, Font = Theme.Fonts.Display, TextSize = if medal then 20 else 15, TextColor3 = medal or P.Steel400, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Size = UDim2.fromOffset(46, 0), Parent = row })
-		local size = if medal then 38 else 30
-		headshot(row, entry.UserId, size, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 60, 0.5, 0) })
-		Ui.label({ Text = entry.Name .. (if mine then "  (you)" else ""), Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small + 1, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 108, 0.5, 0), Size = UDim2.new(0.62, -108, 0, 0), Parent = row })
-		Ui.label({ Text = boardValue(value.Id, entry), Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Small + 1, TextColor3 = medal or P.White, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.new(0.38, -14, 0, 0), Parent = row })
+		ScreenKit.text({ Text = "#" .. entry.Rank, Font = Theme.Fonts.Display, TextSize = if medal then 21 else 16, TextColor3 = medal or P.Steel400, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(0, 48, 1, 0), Parent = row })
+		headshot(row, entry.UserId, if medal then 42 else 34, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 62, 0.5, 0) })
+		ScreenKit.text({ Text = entry.Name .. (if mine then "  (you)" else ""), Font = Theme.Fonts.Heading, TextSize = 16, Position = UDim2.fromOffset(114, 0), Size = UDim2.new(0.62, -114, 1, 0), Parent = row })
+		local number = { Font = Theme.Fonts.Display, TextSize = 17, TextColor3 = medal or P.White, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.new(0.38, -14, 0, 0), Parent = row } :: { [string]: any }
+		if money then
+			CurrencyIcon.line(number, string.format("{%s:%d}", money.Id, entry.Value))
+		else
+			number.Text, number.Size = if value.Id == "PlayTime" then playTime(entry.Value) else Ui.formatNumber(entry.Value), UDim2.new(0.38, -14, 1, 0)
+			ScreenKit.text(number)
+		end
 		row.Activated:Connect(function()
 			Screen.Tab("Stats")
 			pick(entry.UserId)
 		end)
 	end
-	if #value.Entries == 0 then
-		Ui.label({ Text = if waiting then "Reading the board..." else "Nobody is on this board yet. Be the first!", TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -10, 0, 60), Parent = boardRows })
-	end
-	boardNote.Text = note .. (if own then "  ·  you are #" .. own else "")
-	return waiting
+	CurrencyIcon.setLine(boardNote, note)
+	return false
 end
 
 local function loadBoard(id: string)
 	board = id
 	boardRequest += 1
 	local mine = boardRequest
-	for key, button in boardButtons do
-		(button:FindFirstChildOfClass("UIStroke") :: UIStroke).Color = if key == id then P.Gold else P.Steel600
-		button.TextColor3 = if key == id then P.Gold else P.White
-	end
-	clear(boardRows)
-	boardNote.Text = ""
+	markBoard(id)
+	boardTitle.Text = Boards[id].DisplayName
+	CurrencyIcon.setLine(boardNote, "")
+	boardMessage("Reading the board...")
 	task.spawn(function()
 		-- A board this server hasn't read yet comes within seconds: ask again until it does.
-		for _ = 1, 12 do
+		for try = 1, 12 do
 			local reply = ProgressionClient.GetLeaderboard(id)
 			if mine ~= boardRequest then
 				return
 			end
 			if reply.ok and not renderBoard(reply.Value) then
 				return
-			elseif not reply.ok then
-				boardNote.Text = ERRORS[reply.err or ""] or "Couldn't load this board"
+			elseif not reply.ok or try >= 4 then
+				boardMessage("The leaderboards can't be reached right now.", "Try again", function()
+					loadBoard(id)
+				end)
 			end
 			task.wait(4)
 			if mine ~= boardRequest or not ScreenManager.IsOpen("Players") then
@@ -412,32 +499,29 @@ end
 function Screen.Tab(name: string)
 	for key, page in pages do
 		page.Visible = key == name
-		local tab = tabs[key]
-		tab.TextColor3 = if key == name then P.Gold else P.Steel400
-		;(tab:FindFirstChildOfClass("UIStroke") :: UIStroke).Color = if key == name then P.Gold else P.Steel600
 	end
+	markTab(name)
 	if name == "Leaderboards" then
 		loadBoard(board)
 	end
 end
 
 function Screen.Build(container: Frame)
-	for i, name in { "Stats", "Leaderboards" } do
-		local tab = Ui.button({ Text = if name == "Stats" then "📊 Stats" else "🏆 Leaderboards", Sound = "Tab", Position = UDim2.fromOffset((i - 1) * 172, 0), Size = UDim2.fromOffset(164, 38), Parent = container }, "Ghost")
-		tabs[name] = tab
-		tab.Activated:Connect(function()
-			Screen.Tab(name)
-		end)
-		pages[name] = Ui.make("Frame", { Name = name, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 50), Size = UDim2.new(1, 0, 1, -50), Visible = false, Parent = container })
+	root = container
+	local tabs = ScreenKit.box({ Name = "Tabs", Position = UDim2.fromOffset(2, 0), Size = UDim2.new(0, 360, 0, 46), Parent = container })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.5, -8, 1, 0), CellPadding = UDim2.fromOffset(8, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabs })
+	markTab = ScreenKit.choices(tabs, { { Id = "Stats", Text = "Players" }, { Id = "Leaderboards", Text = "Leaderboards" } }, Screen.Tab)
+	for _, name in { "Stats", "Leaderboards" } do
+		pages[name] = ScreenKit.box({ Name = name, Position = UDim2.fromOffset(0, 56), Size = UDim2.new(1, 0, 1, -56), Visible = false, Parent = container })
 	end
 
 	-- Search, always there.
-	local find = Ui.button({ Text = "Search", Sound = "", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 0), Size = UDim2.fromOffset(92, 38), Parent = container }, "Primary")
-	local field = Ui.make("Frame", { BackgroundColor3 = P.Steel900, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -102, 0, 0), Size = UDim2.new(1, -454, 0, 38), Parent = container })
-	Ui.make("UISizeConstraint", { MaxSize = Vector2.new(330, 38), Parent = field })
+	local find = Ui.button({ Name = "Search", Text = "Search", Sound = "", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -3, 0, 0), Size = UDim2.fromOffset(110, 46), Parent = container }, "Primary")
+	local field = Ui.make("Frame", { BackgroundColor3 = P.Steel900, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -121, 0, 0), Size = UDim2.new(1, -500, 0, 46), Parent = container })
+	Ui.make("UISizeConstraint", { MaxSize = Vector2.new(380, 46), Parent = field })
 	Ui.corner(field, 8)
 	local edge = Ui.stroke(field, P.Steel600, 1.5)
-	searchBox = Ui.make("TextBox", { BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -20, 1, 0), Text = "", PlaceholderText = "Any player's username", PlaceholderColor3 = P.Steel400, ClearTextOnFocus = false, Font = Theme.Fonts.Body, TextSize = Theme.TextSize.Small + 1, TextColor3 = P.White, TextXAlignment = Enum.TextXAlignment.Left, Parent = field })
+	searchBox = Ui.make("TextBox", { BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -22, 1, 0), Text = "", PlaceholderText = "Any player's username", PlaceholderColor3 = P.Steel400, ClearTextOnFocus = false, Font = Theme.Fonts.Body, TextSize = 16, TextColor3 = P.White, TextXAlignment = Enum.TextXAlignment.Left, Parent = field })
 	searchBox.Focused:Connect(function()
 		Ui.tween(edge, 0.15, { Color = P.ElectricBlue })
 	end)
@@ -459,34 +543,25 @@ function Screen.Build(container: Frame)
 	end)
 	find.Activated:Connect(search)
 
-	-- Stats page.
+	-- Players page.
 	local stats = pages.Stats
-	Ui.label({ Text = "IN THIS SERVER", Font = Theme.Fonts.Display, TextSize = 12, TextColor3 = P.Steel400, Position = UDim2.fromOffset(4, 2), Size = UDim2.fromOffset(190, 0), Parent = stats })
-	here = scroller(stats, UDim2.fromOffset(0, 22), UDim2.new(0, 206, 1, -22))
-	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 3), PaddingTop = UDim.new(0, 3), Parent = here })
-	Ui.list(here, Enum.FillDirection.Vertical, 6)
-	card = scroller(stats, UDim2.fromOffset(222, 0), UDim2.new(1, -222, 1, 0))
-	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4), Parent = card })
-	Ui.list(card, Enum.FillDirection.Vertical, 10)
-	message = Ui.label({ Text = "", TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 222, 0.4, 0), Size = UDim2.new(1, -222, 0, 0), Visible = false, Parent = stats })
+	ScreenKit.text({ Text = "In this server", Font = Theme.Fonts.Heading, TextSize = 15, TextColor3 = P.Steel400, Position = UDim2.fromOffset(4, 0), Size = UDim2.fromOffset(220, 22), Parent = stats })
+	here = ScreenKit.scroll({ Position = UDim2.fromOffset(0, 24), Size = UDim2.new(0, 240, 1, -24), Parent = stats }, 7)
+	card = ScreenKit.scroll({ Position = UDim2.fromOffset(250, 0), Size = UDim2.new(1, -250, 1, 0), Parent = stats }, 10)
+	message = ScreenKit.box({ Position = UDim2.fromOffset(250, 0), Size = UDim2.new(1, -250, 1, 0), Visible = false, Parent = stats })
 
 	-- Leaderboards page.
 	local boards = pages.Leaderboards
-	boardList = scroller(boards, UDim2.fromOffset(0, 0), UDim2.new(0, 206, 1, 0))
-	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 3), PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3), Parent = boardList })
-	Ui.list(boardList, Enum.FillDirection.Vertical, 6)
-	for i, b in ORDER do
-		local button = Ui.button({ Text = b.Name, Sound = "Tab", TextSize = Theme.TextSize.Small + 1, LayoutOrder = i, Size = UDim2.new(1, -10, 0, 38), Parent = boardList }, "Ghost")
-		boardButtons[b.Id] = button
-		button.Activated:Connect(function()
-			loadBoard(b.Id)
-		end)
+	local boardList = ScreenKit.scroll({ Size = UDim2.new(0, 240, 1, 0), Parent = boards })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(1, 0, 0, 44), CellPadding = UDim2.fromOffset(0, 7), SortOrder = Enum.SortOrder.LayoutOrder, Parent = boardList })
+	local options: { ScreenKit.Option } = {}
+	for _, b in ORDER do
+		table.insert(options, { Id = b.Id, Text = b.Name })
 	end
-	boardTitle = Ui.label({ Text = "", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, TextColor3 = P.Gold, Position = UDim2.fromOffset(226, 0), Size = UDim2.new(1, -230, 0, 0), Parent = boards })
-	boardNote = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Position = UDim2.fromOffset(226, 28), Size = UDim2.new(1, -230, 0, 0), Parent = boards })
-	boardRows = scroller(boards, UDim2.fromOffset(222, 54), UDim2.new(1, -222, 1, -54))
-	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 3), PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3), Parent = boardRows })
-	Ui.list(boardRows, Enum.FillDirection.Vertical, 6)
+	markBoard = ScreenKit.choices(boardList, options, loadBoard)
+	boardTitle = ScreenKit.text({ Text = "", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, TextColor3 = P.Gold, Position = UDim2.fromOffset(254, 0), Size = UDim2.new(0.5, -254, 0, 30), Parent = boards })
+	boardNote = CurrencyIcon.line({ TextSize = 15, TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 6), Size = UDim2.new(0.5, -12, 0, 0), Parent = boards }, "")
+	boardRows = ScreenKit.scroll({ Position = UDim2.fromOffset(250, 34), Size = UDim2.new(1, -250, 1, -34), Parent = boards }, 7)
 
 	Players.PlayerAdded:Connect(renderHere)
 	Players.PlayerRemoving:Connect(function()

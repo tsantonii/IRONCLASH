@@ -4,7 +4,7 @@
 	Owner: Person 4 (Economy and Progression). Merged into Remotes.Definitions (Person 1's file), the single
 	list Core creates remotes from. Same format and rules as Definitions (SHARED_CONTRACTS section 4).
 	Handlers: ServerScriptService.Progression.ProgressionBootstrap, bound through Core's RemoteGuard.
-	Clients call these through Shared.ProgressionClient and Shared.DailyRewardsClient.
+	Clients call these through Shared.ProgressionClient.
 
 	Every function replies { ok = true, Value } or { ok = false, err }. No remote takes a price, an amount or a result.
 ]]
@@ -21,16 +21,10 @@ local function act(args: { any }?, perSecond: number?)
 end
 
 return {
-	-- () -> DailyRewardService State
-	Progression_GetDailyReward = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 5, PerSecond = 1 } },
-	-- () -> ClaimResult   err = "not_loaded" | "already_claimed" | "full" | "failed"
-	Progression_ClaimDailyReward = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 }, Exclusive = true },
-
-	-- (goal: 1..#State.Month.Goals) -> { Goal, Reward, Granted, State }   err also "not_reached"
-	Progression_ClaimMonthReward = { Kind = "Function", From = "Client", Args = { { Type = "integer", Min = 1, Max = 31 } }, Rate = { Capacity = 3, PerSecond = 1 }, Exclusive = true },
-
-	-- () -> goals, milestones, machines, production line and active bonuses (ProgressionRoot:GetOverview)
+	-- () -> titles, collection, machines, production line and active bonuses (ProgressionRoot:GetOverview)
 	Progression_GetOverview = get(),
+	-- () -> { Worn?, Titles = { { Id, DisplayName, Rarity? } } }: the titles the player owns (TitleService:GetTitles)
+	Progression_GetTitles = get(),
 	-- (titleId?) -> true   nil takes the title off
 	Progression_EquipTitle = act({ { Type = "string", MaxLength = 40, Optional = true } }),
 
@@ -41,20 +35,10 @@ return {
 	-- (poolId?) -> Production   nil stops the production line
 	Progression_SetProduction = act({ { Type = "string", MaxLength = 40, Optional = true } }),
 
-	-- () -> the running season's shop, quests and balance (SeasonService:GetState)
+	-- () -> the running season's shop and balance (SeasonService:GetState)
 	Progression_GetSeason = get(),
 	-- (itemId) -> { Id, Bought, Granted }
 	Progression_BuySeasonItem = act({ ID }),
-
-	-- () -> daily, weekly and event missions with progress (MissionService:GetState)
-	Progression_GetMissions = get(),
-	-- (groupId, missionId) -> { Group, Id, Granted }
-	Progression_ClaimMission = act({ { Type = "enum", Values = { "Daily", "Weekly", "Event" } }, ID }),
-
-	-- () -> the Achievement Book (AchievementService:GetState)
-	Progression_GetAchievements = get(),
-	-- (achievementId) -> { Id, Granted }
-	Progression_ClaimAchievement = act({ ID }, 3),
 
 	-- () -> emotes, KO finishers and victory cutscenes: owned, equipped, crates (CosmeticService:GetState)
 	Progression_GetCosmetics = get(),

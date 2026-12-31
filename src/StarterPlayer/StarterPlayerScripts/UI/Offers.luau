@@ -3,8 +3,8 @@
 	Offers (shop pop-ups)
 	Owner: Person 4 (Economy and Progression)
 
-	A small card in the bottom left that shows one shop item: what it does, its real Robux price, "See it"
-	(opens the Robux Store) and a close button. Kept polite on purpose:
+	A small card at the left (above the effect icons; on phones at the top, clear of the thumbstick) that shows one shop item: what it does, its real Robux price, "See it"
+	(opens the Store) and a close button. Kept polite on purpose:
 	  - the first one after 4 minutes of play, then at most one every 15 minutes, 4 per session
 	  - never during a fight, never over an open screen, never for a pass the player owns
 	  - no countdowns or "limited time" claims: it only says what the item is and costs
@@ -64,12 +64,14 @@ end
 local function show(item: any)
 	close(false)
 	local price = Store.GetPrice(item.Kind, item.Key)
-	local card = Ui.panel({ Name = "Offer", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, if Ui.isTouch() then -190 else -16), Size = UDim2.fromOffset(320, 116), Parent = gui })
-	Ui.stroke(card, P.Gold, 2)
-	Ui.label({ Text = "🛒 " .. item.DisplayName .. (if price then "  ·  " .. ROBUX .. " " .. Ui.formatNumber(price) else ""), Font = Theme.Fonts.Heading, Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -44, 0, 0), Parent = card })
-	Ui.label({ Text = item.Description or "", TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small, Position = UDim2.fromOffset(12, 36), Size = UDim2.new(1, -24, 0, 0), Parent = card })
-	local see = Ui.button({ Text = "SEE IT", TextSize = Theme.TextSize.Small + 1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -10), Size = UDim2.fromOffset(120, 32), Parent = card }, "Primary")
-	local x = Ui.button({ Text = "X", Font = Theme.Fonts.Display, TextSize = 16, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 6), Size = UDim2.fromOffset(28, 28), Parent = card }, "Ghost")
+	local touch = Ui.isTouch()
+	local card = Ui.panel({ Name = "Offer", BackgroundColor3 = P.Steel900, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, if touch then 0 else 1), Position = if touch then UDim2.fromOffset(212, 10) else UDim2.new(0, 16, 1, -100), Size = UDim2.fromOffset(340, 134), Parent = gui })
+	local edge = card:FindFirstChildOfClass("UIStroke") :: UIStroke
+	edge.Color, edge.Thickness, edge.Transparency = P.Gold, 2, 0
+	Ui.label({ Text = item.DisplayName, Font = Theme.Fonts.Heading, TextSize = 18, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(14, 10), Size = UDim2.new(1, -76, 0, 22), Parent = card })
+	Ui.label({ Text = item.Description or "", TextColor3 = P.White, TextSize = 15, TextTruncate = Enum.TextTruncate.AtEnd, TextYAlignment = Enum.TextYAlignment.Top, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(14, 34), Size = UDim2.new(1, -76, 0, 36), Parent = card })
+	local see = Ui.button({ Name = "See", Text = "See it" .. (if price then "  ·  " .. ROBUX .. " " .. Ui.formatNumber(price) else ""), TextSize = 18, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -10), Size = UDim2.new(1, -24, 0, 48), Parent = card }, "Primary")
+	local x = Ui.button({ Name = "Close", Text = "X", Font = Theme.Fonts.Display, TextSize = 18, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(44, 44), Parent = card }, "Ghost")
 	see.Activated:Connect(function()
 		dismissedInARow = 0
 		close(false)

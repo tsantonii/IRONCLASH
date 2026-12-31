@@ -1,0 +1,184 @@
+{
+  "name": "IRONCLASH fight moves only",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$ignoreUnknownInstances": true,
+      "Config": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Settings": {
+          "$path": "../../../src/ReplicatedStorage/Config/Settings.luau"
+        },
+        "Sounds": {
+          "$path": "../../../src/ReplicatedStorage/Config/Sounds.luau"
+        }
+      },
+      "Shared": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "PartMeshes": {
+          "$path": "../../../src/ReplicatedStorage/Shared/PartMeshes.luau"
+        },
+        "SoundKit": {
+          "$path": "../../../src/ReplicatedStorage/Shared/SoundKit.luau"
+        },
+        "Combat": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "BossScenes": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/BossScenes.luau"
+          },
+          "CombatEffects": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/CombatEffects.luau"
+          },
+          "CombatPresenter": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/CombatPresenter.luau"
+          },
+          "CosmeticAnimations": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/CosmeticAnimations.luau"
+          },
+          "CutsceneFx": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/CutsceneFx.luau"
+          },
+          "FightAnimations": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/FightAnimations.luau"
+          },
+          "FightChoreography": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/FightChoreography.luau"
+          },
+          "FightDamage": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/FightDamage.luau"
+          },
+          "RobotMotion": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/RobotMotion.luau"
+          },
+          "RobotRig": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/RobotRig.luau"
+          },
+          "MeshRobots": {
+            "$path": "../../../src/ReplicatedStorage/Shared/Combat/MeshRobots"
+          }
+        }
+      }
+    },
+    "StarterPlayer": {
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$ignoreUnknownInstances": true,
+        "IRONCLASH": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "UI": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "Lib": {
+              "$className": "Folder",
+              "$ignoreUnknownInstances": true,
+              "Settings": {
+                "$path": "../../../src/StarterPlayer/StarterPlayerScripts/UI/Lib/Settings.luau"
+              }
+            },
+            "Screens": {
+              "$className": "Folder",
+              "$ignoreUnknownInstances": true,
+              "SettingsScreen": {
+                "$path": "../../../src/StarterPlayer/StarterPlayerScripts/UI/Screens/SettingsScreen.luau"
+              }
+            }
+          },
+          "World": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "FightStage": {
+              "$path": "../../../src/StarterPlayer/StarterPlayerScripts/World/FightStage.luau"
+            },
+            "Companions": {
+              "$path": "../../../src/StarterPlayer/StarterPlayerScripts/World/Companions.luau"
+            },
+            "Dances": {
+              "$path": "../../../src/StarterPlayer/StarterPlayerScripts/World/Dances.luau"
+            }
+          }
+        }
+      }
+    },
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "UnitTest": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Cases": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "Combat": {
+            "$className": "Folder",
+            "$ignoreUnknownInstances": true,
+            "Combat_FightMoves_Test": {
+              "$path": "../../../tests/Cases/Combat/Combat_FightMoves_Test.luau"
+            },
+            "Combat_PartMeshes_Test": {
+              "$path": "../../../tests/Cases/Combat/Combat_PartMeshes_Test.luau"
+            }
+          }
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$ignoreUnknownInstances": true,
+      "Combat": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "PartBodies": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "Extra_dent": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_dent.luau"
+          },
+          "Extra_cracks": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_cracks.luau"
+          },
+          "Extra_glass": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_glass.luau"
+          },
+          "Extra_breach": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_breach.luau"
+          },
+          "Extra_ruin": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_ruin.luau"
+          },
+          "Extra_gash": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_gash.luau"
+          },
+          "Extra_piston": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_piston.luau"
+          },
+          "Extra_cable": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_cable.luau"
+          },
+          "Extra_ice": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_ice.luau"
+          },
+          "Extra_oil": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_oil.luau"
+          },
+          "Extra_scrap": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_scrap.luau"
+          },
+          "Extra_dentround": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_dentround.luau"
+          },
+          "Extra_cracksround": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_cracksround.luau"
+          },
+          "Extra_breachround": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_breachround.luau"
+          },
+          "Extra_gashround": {
+            "$path": "../../../src/ServerScriptService/Combat/PartBodies/Extra_gashround.luau"
+          }
+        }
+      }
+    }
+  }
+}

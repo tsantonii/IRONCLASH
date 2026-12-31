@@ -3,34 +3,37 @@
 	Robots screen (parts and robots in one place)
 	Owner: Person 3 (World, UI and Events)
 
-	Left: every part you own, with slot filters, sorted rarest first. Each card shows its level and
-	condition. The "+" by the part count sells more space (Components.SpacePopup).
-	"Bulk sell or salvage" turns on picking: tap parts, or a rarity to pick (or drop) every part of it on show.
-	Locked and equipped parts can't be picked, totals come from PartMath (the server's own numbers), and
-	Mythic-or-better or serialized parts ask for a second confirmation.
-	Right: robot preset tabs (with Delete, confirmed, disabled for the last preset), the robot's
-	five slots, and the selected part: condition, level, stats, equip/remove, upgrade and lock.
-	Under the robot: "Equip best" puts on the strongest parts you own (Shared.BestParts). Whatever got
-	better pops up over the robot in green (Components.StatPop).
+	Left: every part the player owns (Components/PartGrid) with a tab per slot, and a bar with the part count, "+" for more
+	space (Components/SpacePopup), the sorting, and "Sell many".
+	Right: the robot's presets, "Equip best" and its five slots (RobotsBench). Below them the selected part with its
+	pinned action bar (Components/PartPanel), or the robot itself while no part is selected: tapping a preset shows it.
+	A tap on a slot shows only that kind of part and selects the one the robot is wearing.
 
+	"Sell many" turns on picking: tap parts, or take a whole rarity, and RobotsBulk takes the right side. Locked and
+	equipped parts can't be picked, parts without a sell value can only be salvaged, totals come from PartMath (the server's own numbers), and Mythic-or-better or
+	serialized parts ask for a second confirmation.
+
+	When the selected part is sold, the next one in the list is selected, so clearing out is quick.
 	Everything goes through GameData (Core's CoreClient). The server decides every outcome.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Ui = require(script.Parent.Parent.Lib.Ui)
-local GameData = require(script.Parent.Parent.Lib.GameData)
-local Dialog = require(script.Parent.Parent.Lib.Dialog)
-local ItemCard = require(script.Parent.Parent.Components.ItemCard)
-local PartIcon = require(script.Parent.Parent.Components.PartIcon)
-local PartAbility = require(script.Parent.Parent.Components.PartAbility)
-local StatPop = require(script.Parent.Parent.Components.StatPop)
-local SpacePopup = require(script.Parent.Parent.Components.SpacePopup)
+local UI = script.Parent.Parent
+local Ui = require(UI.Lib.Ui)
+local GameData = require(UI.Lib.GameData)
+local Dialog = require(UI.Lib.Dialog)
+local PartFilter = require(UI.Lib.PartFilter)
+local Fluid = require(UI.Components.Fluid)
+local PartGrid = require(UI.Components.PartGrid)
+local PartPanel = require(UI.Components.PartPanel)
+local SpacePopup = require(UI.Components.SpacePopup)
+local Toast = require(UI.Components.Toast)
+local RobotsBench = require(script.Parent.RobotsBench)
+local RobotsBulk = require(script.Parent.RobotsBulk)
 local BestParts = require(ReplicatedStorage.Shared.BestParts)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
-local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
-local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
 local Rarities = require(ReplicatedStorage.Config.Rarities)
 
 local Theme = Ui.Theme
@@ -38,56 +41,37 @@ local P = Ui.P
 
 local Screen = { Title = "Robots" }
 
-local RARE_ORDER = 6 -- Mythic and above ask twice before salvaging or selling
+local RARE_ORDER = 6 -- parts rarer than Legendary ask twice before salvaging or selling
 local MAX_NAMED = 6 -- names listed in that second question
+local SORTS = { "Rarest", "Strongest", "Newest", "Level" }
+local ALL = "All"
+local ROW = 44 -- tabs, and the bar under the list
+local GAP = 6
 
 local root: Frame
-local filterRow: Frame
-local grid: ScrollingFrame
-local recycleBar: Frame -- the bottom of the parts list: a button to start, or the picking tools
-local startBar: Frame
-type Chip = { Button: TextButton, Stroke: UIStroke, Name: TextLabel, Count: TextLabel, Dot: Frame }
-local chips: { [string]: Chip } = {} -- one per rarity
-local salvageButton: TextButton
-local sellButton: TextButton
-local recycleLabel: TextLabel
-local tabs: Frame
-local slotsRow: Frame
-local readyRow: Frame
-local detail: ScrollingFrame
-local pops: Frame -- over the robot's picture
-local bestButton: TextButton
-local equipping = false
-local status: TextLabel
+local screens: any = nil -- ScreenManager
+local grid: any
+local panel: any
+local bench: any
+local bulk: any
+local tabs: { [string]: { Button: TextButton, Stroke: UIStroke } } = {}
+local empty: Frame
+local emptyText: TextLabel
+local emptyButton: TextButton
+local countLabel: TextLabel
+local sortButton: TextButton
+local bulkButton: TextButton
+local below: Frame -- the panel under the robot's slots
+local say: (string, boolean?) -> () = function() end
 
-local setPreview: (any) -> () = function() end -- shows the robot wearing its parts
-local previewKey = ""
-
-local filter = "All"
+local filter = PartFilter.new(SORTS[1])
+local tab = ALL
+local order: { string } = {} -- the uids on show, in order
 local selectedUid: string? = nil
 local selecting = false
 local picked: { [string]: boolean } = {}
 local robotId: number? = nil
-
-local function clear(parent: Instance)
-	for _, c in parent:GetChildren() do
-		if c:IsA("GuiObject") then
-			c:Destroy()
-		end
-	end
-end
-
-local function statText(value: number): string
-	return string.format("%g", math.floor(value * 100 + 0.5) / 100)
-end
-
-local function setStatus(text: string, good: boolean?)
-	if text ~= "" and not good then
-		SoundKit.Play("Error")
-	end
-	status.Text = text
-	status.TextColor3 = if good then P.SuccessGreen else P.NeonOrange
-end
+local equipping = false
 
 local function currentRobot(): GameData.Robot?
 	local robots = GameData.GetRobots()
@@ -110,58 +94,42 @@ local function canPick(item: GameData.Item): boolean
 	return not item.Locked and not GameData.IsEquipped(item.Uid)
 end
 
-local renderAll: () -> ()
-
-----------------------------------------------------------------------
--- Parts list
-----------------------------------------------------------------------
-
-local function badge(card: GuiObject, item: GameData.Item)
-	local text = string.format("Lv %d · %d%%", item.Level, math.floor(item.Condition + 0.5))
-	local tag = Ui.make("TextLabel", {
-		Text = text,
-		Font = Theme.Fonts.Heading,
-		TextSize = 11,
-		TextColor3 = P.White,
-		BackgroundColor3 = P.Steel900,
-		BackgroundTransparency = 0.15,
-		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, 16),
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 66),
-		ZIndex = 3,
-		Parent = card,
-	})
-	Ui.corner(tag, 4)
-	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5), Parent = tag })
-	if item.Locked then
-		Ui.make("TextLabel", { Text = "🔒", BackgroundTransparency = 1, TextSize = 14, Size = UDim2.fromOffset(18, 18), Position = UDim2.new(1, -24, 1, -42), ZIndex = 3, Parent = card })
+-- What a robot is wearing: { [slot] = item }.
+local function wornBy(robot: GameData.Robot?, inventory: { [string]: GameData.Item }): { [string]: GameData.Item }
+	local parts = {}
+	if robot then
+		for slot, uid in robot.Parts do
+			parts[slot] = inventory[uid]
+		end
 	end
+	return parts
 end
 
-local function sortedParts(): { GameData.Item }
-	local list = {}
-	for _, item in GameData.GetInventory() do
-		if filter == "All" or item.Slot == filter then
-			table.insert(list, item)
-		end
+----------------------------------------------------------------------
+-- Drawing
+----------------------------------------------------------------------
+
+local function partsOnShow(inventory: { [string]: GameData.Item }): { GameData.Item }
+	local entries = {}
+	for _, item in inventory do
+		table.insert(entries, { Item = item })
 	end
-	table.sort(list, function(a, b)
-		local ra, rb = Theme.GetRarity(a.Rarity).Order, Theme.GetRarity(b.Rarity).Order
-		if ra ~= rb then
-			return ra > rb
-		end
-		if a.Level ~= b.Level then
-			return a.Level > b.Level
-		end
-		if a.DisplayName ~= b.DisplayName then
-			return a.DisplayName < b.DisplayName
-		end
-		return a.Uid < b.Uid
-	end)
+	filter.Slot = if tab == ALL then nil else tab
+	local list = {}
+	for i, entry in PartFilter.apply(entries, filter) do
+		list[i] = entry.Item
+	end
 	return list
 end
 
+local function mark(item: GameData.Item): string?
+	if selecting then
+		return if picked[item.Uid] then "Picked" elseif canPick(item) then nil else "Dim"
+	end
+	return if item.Uid == selectedUid then "Selected" else nil
+end
+
+-- Those that can still be sold; the others are forgotten.
 local function pickedItems(): { GameData.Item }
 	local inventory = GameData.GetInventory()
 	local list = {}
@@ -176,209 +144,192 @@ local function pickedItems(): { GameData.Item }
 	return list
 end
 
-local PICK_HEIGHT = 192 -- the picking tools
-
--- Each rarity's chip: how many can be picked on show, and whether they are.
-local function refreshChips()
-	local total, on = {}, {}
-	for _, item in sortedParts() do
+local function renderBulk(list: { GameData.Item }?)
+	local pickable = {}
+	for _, item in list or partsOnShow(GameData.GetInventory()) do
 		if canPick(item) then
-			total[item.Rarity] = (total[item.Rarity] or 0) + 1
-			if picked[item.Uid] then
-				on[item.Rarity] = (on[item.Rarity] or 0) + 1
-			end
+			table.insert(pickable, item)
 		end
 	end
-	for rarity, chip in chips do
-		local all, some = total[rarity] or 0, on[rarity] or 0
-		local color = Theme.GetRarity(rarity).Color
-		local full = all > 0 and some == all
-		chip.Button.BackgroundColor3 = if full then P.Steel700:Lerp(color, 0.45) else P.Steel700
-		chip.Button.BackgroundTransparency = if all == 0 then 0.6 else 0
-		chip.Button.AutoButtonColor = all > 0
-		chip.Stroke.Color = if some > 0 then P.White else P.Steel600
-		chip.Stroke.Thickness = if full then 2 else 1.5
-		chip.Name.TextTransparency = if all == 0 then 0.6 else 0
-		chip.Dot.BackgroundTransparency = if all == 0 then 0.6 else 0
-		chip.Count.Text = if all == 0 then "" elseif full then "✓ " .. all elseif some > 0 then some .. "/" .. all else tostring(all)
+	bulk.Render(pickable, pickedItems())
+end
+
+-- The right side: the picking tools, the selected part, or the robot.
+local function renderRight(inventory: { [string]: GameData.Item })
+	local robot = currentRobot()
+	local worn = wornBy(robot, inventory)
+	local item = if selectedUid then inventory[selectedUid] else nil
+	bulk.Frame.Parent.Visible = selecting
+	bench.Top.Visible = not selecting
+	below.Visible = not selecting
+	bench.Render(robot, worn, item == nil, tab, selectedUid)
+	panel.Frame.Visible = item ~= nil
+	if item then
+		panel.Show(item, robot, worn[item.Slot])
 	end
 end
 
-local function refreshRecycleBar()
-	recycleBar.Visible = selecting
-	startBar.Visible = not selecting
-	grid.Size = UDim2.new(1, 0, 1, -44 - (if selecting then PICK_HEIGHT + 6 else 58))
-	if not selecting then
+local function render()
+	if not root then
 		return
 	end
-	refreshChips()
-	local items = pickedItems()
-	local scrap, credits = 0, 0
-	for _, item in items do
-		scrap += PartMath.salvageValue(item.Raw)
-		credits += PartMath.sellValue(item.Raw)
+	local inventory = GameData.GetInventory()
+	local list = partsOnShow(inventory)
+	if next(inventory) == nil then
+		selecting = false -- nothing left to pick
 	end
-	recycleLabel.Text = if #items == 0 then "Tap a rarity to pick all of it, or tap single parts" else string.format("%d part%s picked", #items, if #items == 1 then "" else "s")
-	salvageButton.Text = if #items == 0 then "Salvage" else "Salvage · " .. Ui.formatNumber(scrap) .. " Scrap"
-	sellButton.Text = if #items == 0 then "Sell" else "Sell · " .. Ui.formatNumber(credits) .. " Credits"
-	for _, b in { salvageButton, sellButton } do
-		b.TextTransparency = if #items == 0 then 0.5 else 0
+	if selectedUid and inventory[selectedUid] == nil then
+		-- Sold or salvaged: on to the one that took its place.
+		local at = table.find(order, selectedUid)
+		local after = at and list[math.min(at, #list)]
+		selectedUid = if after then after.Uid else nil
 	end
-end
-
--- What the list looked like last time: picking or selecting a part only moves the marks, so the pictures stay.
-local gridKey = ""
-local gridCards: { [string]: GuiObject } = {}
-
-local function markCards()
-	for uid, card in gridCards do
-		local mark = card:FindFirstChild("Mark")
-		if mark then
-			mark:Destroy()
-		end
-		if selecting and picked[uid] then
-			local tick = Ui.make("TextLabel", { Name = "Mark", Text = "✓", Font = Theme.Fonts.Display, TextSize = 26, TextColor3 = P.White, BackgroundColor3 = P.SuccessGreen, Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.32), ZIndex = 4, Parent = card })
-			Ui.corner(tick, 17)
-		elseif not selecting and uid == selectedUid then
-			local ring = Ui.make("Frame", { Name = "Mark", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = card })
-			Ui.corner(ring, 10)
-			Ui.stroke(ring, P.White, 3)
-		end
-	end
-end
-
-local function renderGrid()
-	local list = sortedParts()
-	local keys = { filter, tostring(selecting), tostring(GameData.IsReady()) }
-	for _, item in list do
-		table.insert(keys, string.format("%s:%d:%g:%s:%s", item.Uid, item.Level, item.Condition, tostring(item.Locked), tostring(GameData.IsEquipped(item.Uid))))
-	end
-	local key = table.concat(keys, "|")
-	if key == gridKey then
-		markCards()
-		return
-	end
-	gridKey = key
-	table.clear(gridCards)
-	clear(grid)
+	table.clear(order)
 	for i, item in list do
-		local card = ItemCard.new({
-			DisplayName = item.DisplayName,
-			Rarity = item.Rarity,
-			Slot = item.Slot,
-			Variant = item.Look,
-			Model = item.Model,
-			Tag = item.Tag,
-			Equipped = GameData.IsEquipped(item.Uid),
-			LayoutOrder = i,
-		})
-		badge(card, item)
-		gridCards[item.Uid] = card
-		if selecting and not canPick(item) then
-			card.BackgroundTransparency = 0.5
-		end
-		card.Activated:Connect(function()
-			if selecting then
-				if canPick(item) then
-					picked[item.Uid] = if picked[item.Uid] then nil else true
-					renderGrid()
-					refreshRecycleBar()
-				else
-					setStatus(if item.Locked then "Unlock that part to pick it" else "Take it off your robot first")
-				end
-			else
-				selectedUid = item.Uid
-				renderAll()
-			end
-		end)
-		card.Parent = grid
+		order[i] = item.Uid
 	end
-	markCards()
+	grid.Set(list, inventory)
+	grid.Mark(mark)
+
+	for name, t in tabs do
+		local on = name == tab
+		t.Button.BackgroundColor3 = if on then P.ElectricBlue else P.Steel700
+		t.Stroke.Color = if on then P.White else P.Steel600
+	end
+	local used, room = GameData.GetCapacity()
+	local full = room > 0 and used >= room
+	countLabel.Text = string.format("%d / %d%s", used, room, if full then " full" else " parts")
+	countLabel.TextColor3 = if full then P.NeonOrange else P.White
+	sortButton.Text = "Sort: " .. PartFilter.Sorts[filter.Sort]
+	bulkButton.Text = if selecting then "Done" else "Sell many"
+
+	empty.Visible = #list == 0
 	if #list == 0 then
-		Ui.label({ Text = if GameData.IsReady() then "No parts here yet. Craft some at the Craft station!" else "Loading your parts...", TextColor3 = P.Steel400, Parent = grid })
+		local loaded = GameData.IsReady()
+		emptyText.Text = if not loaded then "Loading your parts..." elseif tab == ALL then "No parts yet. Craft one!" else "No " .. tab .. " part yet. Craft one!"
+		emptyButton.Visible = loaded
+	end
+
+	renderRight(inventory)
+	if selecting then
+		renderBulk(list)
 	end
 end
 
-local function renderFilters()
-	clear(filterRow)
-	local options = { "All" }
-	for _, s in GameData.GetSlots() do
-		table.insert(options, s)
-	end
-	for i, opt in options do
-		local b = Ui.button({ Text = opt, TextSize = 13, Size = UDim2.fromOffset(if opt == "All" then 44 else 76, 34), LayoutOrder = i, Parent = filterRow }, if opt == filter then "Primary" else "Ghost")
-		b.Activated:Connect(function()
-			filter = opt
-			renderFilters()
-			renderGrid()
-			refreshRecycleBar() -- the rarities count what is on show
-		end)
-	end
-	local count, cap = GameData.GetCapacity()
-	Ui.label({ Text = string.format("%d/%d", count, cap), TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, AutomaticSize = Enum.AutomaticSize.None, TextXAlignment = Enum.TextXAlignment.Right, TextWrapped = false, Size = UDim2.fromOffset(58, 34), LayoutOrder = 60, Parent = filterRow })
-	local more = Ui.button({ Name = "MoreSpace", Text = "+", Font = Theme.Fonts.Display, TextSize = 20, Size = UDim2.fromOffset(28, 28), LayoutOrder = 61, Parent = filterRow }, "Primary")
-	more.Activated:Connect(function()
-		if cap > 0 then
-			SpacePopup.Show(root, cap)
-		end
-	end)
+local function select(uid: string?)
+	selectedUid = uid
+	grid.Mark(mark)
+	renderRight(GameData.GetInventory())
 end
 
-local function setSelecting(on: boolean)
-	selecting = on
-	table.clear(picked)
-	renderGrid()
-	refreshRecycleBar()
+local function setTab(name: string)
+	tab = name
+	grid.Frame.CanvasPosition = Vector2.zero
+	render()
 end
 
--- Picks every part on show, or only those of one rarity. If all of those are picked already, drops them instead.
-local function togglePick(rarity: string?)
-	local list, all = {}, true
-	for _, item in sortedParts() do
-		if canPick(item) and (rarity == nil or item.Rarity == rarity) then
-			table.insert(list, item.Uid)
-			all = all and picked[item.Uid] == true
-		end
-	end
-	for _, uid in list do
-		picked[uid] = if all then nil else true
-	end
-	markCards()
-	refreshRecycleBar()
+----------------------------------------------------------------------
+-- What the buttons do
+----------------------------------------------------------------------
+
+local function failed(err: string?)
+	say(GameData.ErrorText(err))
 end
 
-local function recycle(kind: string, only: { GameData.Item }?)
-	local items = only or pickedItems()
-	if #items == 0 then
-		setStatus("Pick some parts first")
+local function equip(item: GameData.Item)
+	local robot = currentRobot()
+	if not robot then
 		return
 	end
-	local total, uids, rare = 0, {}, {}
+	local before = wornBy(robot, GameData.GetInventory())
+	local ok, err = GameData.RequestEquip(robot.Id, item.Uid)
+	if not ok then
+		return failed(err)
+	end
+	SoundKit.Play("Equip")
+	if before[item.Slot] then
+		panel.Pop(before[item.Slot], item)
+	end
+end
+
+local function remove(item: GameData.Item)
+	local robot = currentRobot()
+	if not robot then
+		return
+	end
+	local ok, err = GameData.RequestUnequip(robot.Id, item.Slot)
+	if ok then
+		SoundKit.Play("Unequip")
+	else
+		failed(err)
+	end
+end
+
+-- Upgrade or repair, then show over the picture what it gave.
+local function improve(item: GameData.Item, sound: string, request: (string) -> (boolean, string?))
+	local ok, err = request(item.Uid)
+	if not ok then
+		return failed(err)
+	end
+	SoundKit.Play(sound)
+	local after = GameData.GetInventory()[item.Uid]
+	if after and selectedUid == item.Uid then
+		panel.Pop(item, after)
+	end
+end
+
+local function lock(item: GameData.Item)
+	local ok, err = GameData.RequestLock(item.Uid, not item.Locked)
+	if ok then
+		SoundKit.Play("Lock")
+	else
+		failed(err)
+	end
+end
+
+-- Sells or salvages these parts, after asking (twice when something rare is among them). Parts that are worth nothing in
+-- Credits can only be salvaged: selling leaves them out, and they stay picked.
+local function recycle(kind: string, all: { GameData.Item })
+	local items: { GameData.Item } = {}
+	for _, item in all do
+		if kind ~= "Sell" or PartMath.sellValue(item.Raw) > 0 then
+			table.insert(items, item)
+		end
+	end
+	local left = #all - #items
+	if #items == 0 then
+		return
+	end
+	-- Best first, so the second question names the ones that hurt most.
+	table.sort(items, function(a, b)
+		return Theme.GetRarity(a.Rarity).Order > Theme.GetRarity(b.Rarity).Order
+	end)
+	local total, uids, rare, perRarity = 0, {}, {}, {}
 	for _, item in items do
 		total += if kind == "Sell" then PartMath.sellValue(item.Raw) else PartMath.salvageValue(item.Raw)
 		table.insert(uids, item.Uid)
+		perRarity[item.Rarity] = (perRarity[item.Rarity] or 0) + 1
 		if Theme.GetRarity(item.Rarity).Order >= RARE_ORDER or item.Serial then
 			table.insert(rare, item.DisplayName .. " (" .. item.Rarity .. (if item.Serial then " #" .. item.Serial else "") .. ")")
 		end
 	end
-	local currency = if kind == "Sell" then "Credits" else "Scrap"
+	local one = #items == 1
+	local what = if one then items[1].DisplayName else #items .. " parts"
+	local money = if kind == "Sell" then "Credits" else "Scrap"
 	local function go()
-		setStatus("...", true)
 		local ok, paid, err = GameData.RequestRecycle(kind, uids)
 		if ok then
 			SoundKit.Play(kind)
-			setStatus(string.format("%s %s for %s %s", if kind == "Sell" then "Sold" else "Salvaged", if #uids == 1 then items[1].DisplayName else #uids .. " parts", Ui.formatNumber(paid), currency), true)
-			table.clear(picked)
-			refreshRecycleBar()
+			say(string.format("%s for {%s:%d}", if kind == "Sell" then "Sold" else "Salvaged", money, paid), true)
 		else
-			setStatus(GameData.ErrorText(err))
+			failed(err)
+		end
+		if selecting then
+			renderBulk()
 		end
 	end
 	-- What is in there, by rarity: "12 Common, 3 Rare".
-	local perRarity, summary = {}, {}
-	for _, item in items do
-		perRarity[item.Rarity] = (perRarity[item.Rarity] or 0) + 1
-	end
+	local summary = {}
 	for _, rarity in Rarities.Order do
 		if perRarity[rarity] then
 			table.insert(summary, perRarity[rarity] .. " " .. rarity)
@@ -390,90 +341,44 @@ local function recycle(kind: string, only: { GameData.Item }?)
 		table.insert(rare, "and " .. more .. " more")
 	end
 	Dialog.Confirm(root, {
-		Title = (if kind == "Sell" then "Sell " else "Salvage ") .. (if #uids == 1 then items[1].DisplayName else #uids .. " parts") .. "?",
-		Text = (if #uids == 1 then "" else table.concat(summary, ", ") .. ".\n") .. string.format("You get %s %s. %s gone for good.", Ui.formatNumber(total), currency, if #uids == 1 then "It is" else "They are"),
+		Title = kind .. " " .. what .. "?",
+		Text = (if one then "" else table.concat(summary, ", ") .. "\n") .. string.format("You get {%s:%d}. %s gone for good.", money, total, if one then "It is" else "They are")
+			.. (if left > 0 then string.format("\n%d can only be salvaged and stay%s.", left, if left == 1 then "s" else "") else ""),
 		Yes = kind,
 		Danger = true,
 	}, function()
 		if #rare == 0 then
-			go()
-			return
+			return go()
 		end
 		Dialog.Confirm(root, {
-			Title = "These are rare!",
-			Text = "This includes " .. table.concat(rare, ", ") .. ". Are you really sure?",
+			Title = if one then "This one is rare!" else "These are rare!",
+			Text = table.concat(rare, ", ") .. ". Are you really sure?",
 			Yes = "Yes, " .. string.lower(kind),
 			Danger = true,
 		}, go)
 	end)
 end
 
-----------------------------------------------------------------------
--- Robot presets
-----------------------------------------------------------------------
-
-local function renderTabs()
-	clear(tabs)
-	local robots = GameData.GetRobots()
-	local robot = currentRobot()
-	for i, r in robots do
-		local b = Ui.button({ Text = r.Name .. (if r.Active then " ★" else ""), TextSize = 14, Size = UDim2.fromOffset(98, 38), LayoutOrder = i, Parent = tabs }, if robot and r.Id == robot.Id then "Primary" else "Ghost")
-		b.Activated:Connect(function()
-			robotId = r.Id
-			renderAll()
-		end)
-	end
-	if #robots < GameData.GetMaxRobots() then
-		local add = Ui.button({ Text = "+", TextSize = 20, Size = UDim2.fromOffset(38, 38), LayoutOrder = 90, Parent = tabs }, "Ghost")
-		add.Activated:Connect(function()
-			local ok, err = GameData.RequestNewRobot()
-			if not ok then
-				setStatus(GameData.ErrorText(err))
+local function blocked(item: GameData.Item, action: string, reason: string)
+	if reason == "Not enough" then
+		local currency = if action == "Repair" then "Scrap" else "Credits"
+		local cost = if action == "Repair" then PartMath.repairCost(item.Rarity, item.Condition) else PartMath.upgradeCost(item.Rarity, item.Level)
+		say(string.format("You need {%s:%d} more", currency, math.max(1, math.ceil((cost or 0) - (GameData.GetCurrencies()[currency] or 0)))))
+	elseif reason == "Locked" then
+		say("Unlock it first")
+	elseif reason == "On a robot" then
+		for _, robot in GameData.GetRobots() do
+			if robot.Parts[item.Slot] == item.Uid then
+				return say("Take it off " .. robot.Name .. " first")
 			end
-		end)
-	end
-	if robot then
-		local only = #robots <= 1
-		local del = Ui.button({ Text = "Delete", TextSize = 13, Size = UDim2.fromOffset(70, 38), LayoutOrder = 100, AutoButtonColor = false, Parent = tabs }, if only then "Ghost" else "Danger")
-		if only then
-			del.TextTransparency = 0.5
 		end
-		del.Activated:Connect(function()
-			if only then
-				setStatus("You need at least one robot")
-				return
-			end
-			Dialog.Confirm(root, {
-				Title = "Delete " .. robot.Name .. "?",
-				Text = "Its parts go back to your parts list. The robot preset itself is gone.",
-				Yes = "Delete",
-				Danger = true,
-			}, function()
-				local ok, err = GameData.RequestDeleteRobot(robot.Id)
-				if ok then
-					robotId = nil
-					setStatus(robot.Name .. " deleted", true)
-				else
-					setStatus(GameData.ErrorText(err))
-				end
-			end)
-		end)
+	elseif reason == "Salvage only" then
+		say("This part can't be sold, only salvaged")
+	elseif reason == "Max level" then
+		say("This part is at its highest level")
+	else
+		say("Repairs can't improve it any further")
 	end
-end
-
--- What a robot is wearing: { [slot] = item }.
-local function worn(robot: GameData.Robot): { [string]: GameData.Item }
-	local inventory = GameData.GetInventory()
-	local parts = {}
-	for slot, uid in robot.Parts do
-		parts[slot] = inventory[uid]
-	end
-	return parts
-end
-
-local function showGains(before: { [string]: GameData.Item }, after: { [string]: GameData.Item })
-	local slots = GameData.GetSlots()
-	StatPop.Play(pops, BestParts.gains(before, after, slots), BestParts.power(after) - BestParts.power(before))
 end
 
 local function equipBest()
@@ -481,17 +386,16 @@ local function equipBest()
 	if equipping or not robot then
 		return
 	end
-	local before = worn(robot)
+	local inventory = GameData.GetInventory()
+	local before = wornBy(robot, inventory)
 	local items = {}
-	for _, item in GameData.GetInventory() do
+	for _, item in inventory do
 		table.insert(items, item)
 	end
 	if #items == 0 then
-		setStatus("Craft some parts first")
-		return
+		return say("Craft some parts first")
 	end
 	equipping = true
-	bestButton.Text = "..."
 	local after, changed, problem = table.clone(before), 0, nil :: string?
 	local best = BestParts.pick(items, GameData.GetSlots(), before)
 	for _, slot in GameData.GetSlots() do
@@ -507,379 +411,233 @@ local function equipBest()
 		end
 	end
 	equipping = false
-	bestButton.Text = "Equip best"
+	select(nil) -- the robot itself comes into view
 	if changed > 0 then
 		SoundKit.Play("Equip")
-		showGains(before, after)
+		bench.Gains(before, after)
 	end
 	if problem then
-		setStatus(GameData.ErrorText(problem))
+		failed(problem)
 	elseif changed == 0 then
-		setStatus("Already wearing your best parts", true)
-	else
-		setStatus(string.format("Best parts on: %d swapped", changed), true)
+		say("Already wearing your best parts", true)
 	end
 end
 
-local function renderSlots()
-	clear(slotsRow)
-	clear(readyRow)
-	local robot = currentRobot()
-	if not robot then
-		Ui.label({ Text = if GameData.IsReady() then "No robots yet." else "Loading...", TextColor3 = P.Steel400, Parent = slotsRow })
-		return
-	end
-	local inventory = GameData.GetInventory()
-	local visual, visualKey = {}, {}
-	for slot, uid in robot.Parts do
-		local item = inventory[uid]
-		if item then
-			visual[slot] = item.Model
-			table.insert(visualKey, slot .. uid .. item.Condition)
-		end
-	end
-	table.sort(visualKey)
-	local newKey = table.concat(visualKey, "|")
-	if newKey ~= previewKey then
-		previewKey = newKey
-		setPreview(visual)
-	end
-	local filled = 0
-	for i, slot in GameData.GetSlots() do
-		local uid = robot.Parts[slot]
-		local item = uid and inventory[uid]
-		if item then
-			filled += 1
-		end
-		local holder = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(84, 118), LayoutOrder = i, Parent = slotsRow })
-		Ui.label({ Text = string.upper(slot), Font = Theme.Fonts.Display, TextSize = 10, TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, Parent = holder })
-		local card: GuiButton
-		if item then
-			card = ItemCard.new({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = slot, Variant = item.Look, Model = item.Model, Tag = item.Tag, Size = UDim2.fromOffset(132, 150) })
-			Ui.make("UIScale", { Scale = 84 / 132, Parent = card })
+local function deleteRobot(robot: GameData.Robot)
+	Dialog.Confirm(root, {
+		Title = "Delete " .. robot.Name .. "?",
+		Text = "Its parts go back to your list.",
+		Yes = "Delete",
+		Danger = true,
+	}, function()
+		local ok, err = GameData.RequestDeleteRobot(robot.Id)
+		if ok then
+			robotId = nil
+			say(robot.Name .. " deleted", true)
+			render()
 		else
-			card = Ui.make("TextButton", { Text = "+\nEmpty", Font = Theme.Fonts.Heading, TextSize = 14, TextColor3 = P.Steel400, BackgroundColor3 = P.Steel900, AutoButtonColor = false, Size = UDim2.fromOffset(84, 96) })
-			Ui.corner(card, 8)
-			Ui.stroke(card, if filter == slot then P.ElectricBlue else P.Steel600, 2)
-		end
-		card.Position = UDim2.fromOffset(0, 18)
-		card.Parent = holder
-		card.Activated:Connect(function()
-			-- Show only this kind of part, with the equipped one selected.
-			filter = slot
-			selectedUid = item and item.Uid or nil
-			renderAll()
-		end)
-	end
-	local total = #GameData.GetSlots()
-	Ui.label({
-		Text = if filled == total then "✔ Ready to fight" else string.format("%d/%d slots filled", filled, total),
-		TextColor3 = if filled == total then P.SuccessGreen else P.NeonOrange,
-		TextSize = Theme.TextSize.Small,
-		AutomaticSize = Enum.AutomaticSize.None,
-		Size = UDim2.fromOffset(170, 34),
-		LayoutOrder = 1,
-		Parent = readyRow,
-	})
-	if robot.Active then
-		Ui.label({ Text = "★ Fights with this robot", TextColor3 = P.ElectricBlue, TextSize = Theme.TextSize.Small, AutomaticSize = Enum.AutomaticSize.None, Size = UDim2.fromOffset(200, 34), LayoutOrder = 2, Parent = readyRow })
-	else
-		local use = Ui.button({ Text = "Fight with this robot", TextSize = 13, Size = UDim2.fromOffset(190, 34), LayoutOrder = 2, Parent = readyRow }, "Primary")
-		use.Activated:Connect(function()
-			local ok, err = GameData.RequestSetActiveRobot(robot.Id)
-			if not ok then
-				setStatus(GameData.ErrorText(err))
-			end
-		end)
-	end
-end
-
-----------------------------------------------------------------------
--- Selected part
-----------------------------------------------------------------------
-
-local function line(text: string, color: Color3?, order: number, font: Enum.Font?)
-	return Ui.label({ Text = text, TextColor3 = color or P.White, Font = font or Theme.Fonts.Body, TextSize = Theme.TextSize.Small + 1, LayoutOrder = order, Parent = detail })
-end
-
-local renderDetail: () -> ()
-renderDetail = function()
-	clear(detail)
-	local item = if selectedUid then GameData.GetInventory()[selectedUid] else nil
-	if not item then
-		selectedUid = nil
-		line("Tap a part to see it here. Tap a slot to show only that kind of part.", P.Steel400, 1)
-		return
-	end
-	local rarity = Theme.GetRarity(item.Rarity)
-	local serial = if item.Serial then string.format("  #%d%s", item.Serial, if item.EditionCap then "/" .. item.EditionCap else "") else ""
-	line(item.DisplayName, P.White, 1, Theme.Fonts.Display)
-	line(item.Rarity .. " · " .. item.Slot .. serial, rarity.Color, 2, Theme.Fonts.Heading)
-	if item.Mutation ~= "None" then
-		local style = Theme.GetVariant(item.Mutation)
-		line("Mutation: " .. item.Mutation, if style then style.Color else P.White, 3)
-	end
-	if item.Variant ~= "Standard" then
-		local style = Theme.GetVariant(item.Variant)
-		line("Finish: " .. item.Variant, if style then style.Color else P.Steel400, 4)
-	end
-	if item.Tag then
-		line("From: " .. item.Tag, P.Gold, 4)
-	end
-	PartAbility.panel({ LayoutOrder = 9, Parent = detail }, item.DefinitionId)
-	local maxLevel = PartEconomy.Upgrade.MaxLevel
-	line(string.format("Condition: %d%% (%s)", math.floor(item.Condition + 0.5), PartMath.conditionLabel(item.Condition)), P.White, 5)
-	line(string.format("Level: %d / %d", item.Level, maxLevel), P.White, 6)
-
-	-- Stats exactly as the server has them (rarity, condition, finish and upgrades applied).
-	local names = {}
-	for stat in item.Stats do
-		table.insert(names, stat)
-	end
-	table.sort(names)
-	for i, stat in names do
-		local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 10 + i, Parent = detail })
-		Ui.label({ Text = stat, Size = UDim2.new(0.6, 0, 0, 0), TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Parent = row })
-		local v = Ui.label({ Text = statText(item.Stats[stat]), Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, Position = UDim2.fromScale(0.6, 0), Size = UDim2.new(0.4, 0, 0, 0), Parent = row })
-		v.TextXAlignment = Enum.TextXAlignment.Right
-	end
-
-	local buttons = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 50, Parent = detail })
-	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.5, -4, 0, 40), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = buttons })
-	local robot = currentRobot()
-	if robot then
-		local onRobot = robot.Parts[item.Slot] == item.Uid
-		local equip = Ui.button({ Text = if onRobot then "Remove" else "Equip", TextSize = 14, Sound = "", LayoutOrder = 1, Parent = buttons }, if onRobot then "Ghost" else "Primary")
-		equip.Activated:Connect(function()
-			local ok, err
-			local before = worn(robot)
-			if onRobot then
-				ok, err = GameData.RequestUnequip(robot.Id, item.Slot)
-			else
-				ok, err = GameData.RequestEquip(robot.Id, item.Uid)
-			end
-			if ok then
-				SoundKit.Play(if onRobot then "Unequip" else "Equip")
-				if not onRobot then
-					local after = table.clone(before)
-					after[item.Slot] = item
-					showGains(before, after)
-				end
-			else
-				setStatus(GameData.ErrorText(err))
-			end
-		end)
-	end
-	-- What costs something gets a row of its own, so the picture, the words and the price all fit.
-	local costs = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 51, Parent = detail })
-	Ui.list(costs, Enum.FillDirection.Vertical, 8)
-	local cost = PartMath.upgradeCost(item.Rarity, item.Level)
-	if cost then
-		local up = Ui.button({ Text = "Upgrade · " .. Ui.formatNumber(cost), TextSize = 14, Sound = "", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 40), Parent = costs }, "Accent")
-		CurrencyIcon.onButton(up, "Credits")
-		up.Activated:Connect(function()
-			up.Text = "..."
-			local ok, err = GameData.RequestUpgrade(item.Uid)
-			if ok then
-				SoundKit.Play("Upgrade")
-				setStatus(item.DisplayName .. " is now level " .. (item.Level + 1), true)
-			else
-				setStatus(GameData.ErrorText(err, "Credits"))
-				up.Text = "Upgrade · " .. Ui.formatNumber(cost)
-			end
-		end)
-	end
-	-- Scrap keeps its use: a repair raises the condition, and with it the part's stats.
-	local repair = PartMath.repairCost(item.Rarity, item.Condition)
-	if repair then
-		local better = PartMath.repairedCondition(item.Condition)
-		local fix = Ui.button({ Text = "Repair to " .. math.floor(better + 0.5) .. "% · " .. Ui.formatNumber(repair), TextSize = 14, Sound = "", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 40), Parent = costs }, "Accent")
-		CurrencyIcon.onButton(fix, "Scrap")
-		fix.Activated:Connect(function()
-			fix.Text = "..."
-			local ok, err = GameData.RequestRepair(item.Uid)
-			if ok then
-				SoundKit.Play("Repair")
-				setStatus(string.format("%s repaired to %d%%", item.DisplayName, math.floor(better + 0.5)), true)
-			else
-				setStatus(GameData.ErrorText(err, "Scrap"))
-				renderDetail()
-			end
-		end)
-	end
-	local lock = Ui.button({ Text = if item.Locked then "Unlock" else "Lock", TextSize = 14, Sound = "Lock", LayoutOrder = 4, Parent = buttons }, "Ghost")
-	lock.Activated:Connect(function()
-		local ok, err = GameData.RequestLock(item.Uid, not item.Locked)
-		if not ok then
-			setStatus(GameData.ErrorText(err))
+			failed(err)
 		end
 	end)
-	if canPick(item) then
-		for i, kind in { "Salvage", "Sell" } do
-			local value = if kind == "Sell" then PartMath.sellValue(item.Raw) else PartMath.salvageValue(item.Raw)
-			local b = Ui.button({ Text = kind .. " · " .. Ui.formatNumber(value), TextSize = 14, LayoutOrder = 4 + i, Parent = buttons }, "Ghost")
-			CurrencyIcon.onButton(b, if kind == "Sell" then "Credits" else "Scrap")
-			b.Activated:Connect(function()
-				recycle(kind, { item })
-			end)
-		end
-	else
-		line(if item.Locked then "Unlock it to sell or salvage it." else "Take it off your robot to sell or salvage it.", P.Steel400, 60)
-	end
 end
 
-renderAll = function()
-	if not root then
-		return
+-- Picks every part on show, or only those of one rarity. If all of those are picked already, drops them instead.
+local function togglePick(rarity: string?)
+	local list, all = {}, true
+	for _, item in partsOnShow(GameData.GetInventory()) do
+		if canPick(item) and (rarity == nil or item.Rarity == rarity) then
+			table.insert(list, item.Uid)
+			all = all and picked[item.Uid] == true
+		end
 	end
-	renderFilters()
-	renderGrid()
-	refreshRecycleBar()
-	renderTabs()
-	renderSlots()
-	renderDetail()
+	for _, uid in list do
+		picked[uid] = if all then nil else true
+	end
+	grid.Mark(mark)
+	renderBulk()
+end
+
+local function setSelecting(on: boolean)
+	selecting = on
+	table.clear(picked)
+	render()
+end
+
+local function tapped(item: GameData.Item)
+	if not selecting then
+		SoundKit.Play("Click")
+		select(item.Uid)
+	elseif canPick(item) then
+		picked[item.Uid] = if picked[item.Uid] then nil else true
+		grid.Mark(mark)
+		renderBulk()
+	else
+		say(if item.Locked then "Unlock that part to pick it" else "Take it off your robot first")
+	end
 end
 
 ----------------------------------------------------------------------
 
-function Screen.Build(container: Frame)
+function Screen.Build(container: Frame, manager: any)
 	root = container
+	screens = manager
 
 	-- Left: parts.
-	local left = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.55, -8, 1, 0), Parent = container })
-	filterRow = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Parent = left })
-	Ui.list(filterRow, Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-	grid = Ui.make("ScrollingFrame", {
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 44),
-		Size = UDim2.new(1, 0, 1, -44 - 58),
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 6,
-		ScrollBarImageColor3 = P.Steel600,
-		Parent = left,
-	})
-	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(132, 150), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
-	Ui.make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), Parent = grid })
-	startBar = Ui.panel({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 52), BackgroundColor3 = P.Steel900, Parent = left })
-	Ui.label({ Text = "Too many parts? Clear out lots at once.", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -260, 0, 40), AutomaticSize = Enum.AutomaticSize.None, TextYAlignment = Enum.TextYAlignment.Center, Parent = startBar })
-	local begin = Ui.button({ Text = "Bulk sell or salvage", TextSize = 15, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(230, 40), Parent = startBar }, "Accent")
-	begin.Activated:Connect(function()
-		setSelecting(true)
-	end)
-
-	recycleBar = Ui.panel({ Name = "PickTools", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, PICK_HEIGHT), BackgroundColor3 = P.Steel900, Visible = false, Parent = left })
-	recycleLabel = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -262, 0, 28), AutomaticSize = Enum.AutomaticSize.None, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Center, Parent = recycleBar })
-	local tools = Ui.make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(236, 28), Parent = recycleBar })
-	Ui.list(tools, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
-	local function tool(order: number, text: string, fn: () -> ())
-		Ui.button({ Name = text, Text = text, TextSize = 12, LayoutOrder = order, Size = UDim2.fromOffset(74, 28), Parent = tools }, "Ghost").Activated:Connect(fn)
+	local left = Ui.make("Frame", { Name = "Left", BackgroundTransparency = 1, Parent = container })
+	local tabRow = Ui.make("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, ROW), Parent = left })
+	local names = { ALL }
+	for _, slot in GameData.GetSlots() do
+		table.insert(names, slot)
 	end
-	tool(1, "Pick all", function()
-		togglePick(nil)
-	end)
-	tool(2, "Clear", function()
-		table.clear(picked)
-		markCards()
-		refreshRecycleBar()
-	end)
-	tool(3, "Done", function()
-		setSelecting(false)
-	end)
-
-	-- Every rarity, lowest first.
-	local rarityGrid = Ui.make("Frame", { Name = "Rarities", BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 44), Size = UDim2.new(1, -16, 0, 94), Parent = recycleBar })
-	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.2, -5, 0, 28), CellPadding = UDim2.fromOffset(6, 5), SortOrder = Enum.SortOrder.LayoutOrder, Parent = rarityGrid })
-	for i, rarity in Rarities.Order do
-		local chip = Ui.make("TextButton", { Name = rarity, Text = "", BackgroundColor3 = P.Steel700, LayoutOrder = i, Parent = rarityGrid })
-		Ui.corner(chip, 7)
-		Ui.sounds(chip)
-		local dot = Ui.make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(9, 9), Parent = chip })
-		Ui.corner(dot, 5)
-		Ui.stroke(dot, P.White, 1, 0.6) -- Secret is nearly black
-		Ui.styleWith(dot, Theme.GetRarity(rarity))
-		local function text(props: { [string]: any }): TextLabel
-			props.Font, props.TextSize, props.TextWrapped = Theme.Fonts.Heading, 12, false
-			props.AutomaticSize, props.TextYAlignment = Enum.AutomaticSize.None, Enum.TextYAlignment.Center
-			props.Position, props.Size, props.Parent = UDim2.fromOffset(21, 0), UDim2.new(1, -27, 1, 0), chip
-			return Ui.label(props)
-		end
-		chips[rarity] = {
-			Button = chip,
-			Dot = dot,
-			Stroke = Ui.stroke(chip, P.Steel600, 1.5),
-			Name = text({ Text = rarity }),
-			Count = text({ Text = "", TextXAlignment = Enum.TextXAlignment.Right }),
-		}
-		chip.Activated:Connect(function()
-			togglePick(rarity)
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / #names, -5, 1, 0), CellPadding = UDim2.fromOffset(6, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabRow })
+	for i, name in names do
+		local b = Ui.make("TextButton", { Name = name, Text = name, Font = Theme.Fonts.Heading, TextColor3 = P.White, AutoButtonColor = true, BackgroundColor3 = P.Steel700, BorderSizePixel = 0, LayoutOrder = i, Parent = tabRow })
+		Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5), Parent = b })
+		Fluid.fitText(b, 15)
+		Ui.corner(b, 8)
+		Ui.sounds(b)
+		tabs[name] = { Button = b, Stroke = Ui.stroke(b, P.Steel600, 1.5) }
+		b.Activated:Connect(function()
+			setTab(name)
 		end)
 	end
-
-	salvageButton = Ui.button({ Name = "Salvage", Text = "Salvage", TextSize = 14, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -8), Size = UDim2.new(0.5, -11, 0, 38), Parent = recycleBar }, "Accent")
-	sellButton = Ui.button({ Name = "Sell", Text = "Sell", TextSize = 14, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -8), Size = UDim2.new(0.5, -11, 0, 38), Parent = recycleBar }, "Primary")
-	salvageButton.Activated:Connect(function()
-		recycle("Salvage")
+	local gridHost = Ui.make("Frame", { Name = "PartList", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, ROW + GAP), Size = UDim2.new(1, 0, 1, -2 * (ROW + GAP)), Parent = left })
+	grid = PartGrid.new(gridHost, tapped)
+	grid.Frame.Size = UDim2.fromScale(1, 1)
+	empty = Ui.make("Frame", { Name = "Empty", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.new(1, -20, 0, 110), Visible = false, Parent = gridHost })
+	emptyText = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Center, Parent = empty })
+	emptyButton = Ui.button({ Name = "CraftOne", Text = "Craft", TextSize = 20, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromOffset(200, 54), Parent = empty }, "Accent")
+	emptyButton.Activated:Connect(function()
+		screens.Open("Craft")
 	end)
-	sellButton.Activated:Connect(function()
-		recycle("Sell")
-	end)
 
-	-- Right: robot.
-	local right = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.new(0.55, 8, 0, 0), Size = UDim2.new(0.45, -8, 1, 0), Parent = container })
-	tabs = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 40), Parent = right })
-	Ui.list(tabs, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-	slotsRow = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 48), Size = UDim2.new(1, 0, 0, 118), Parent = right })
-	Ui.list(slotsRow, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center)
-	readyRow = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 170), Size = UDim2.new(1, 0, 0, 34), Parent = right })
-	Ui.list(readyRow, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-	status = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, TextColor3 = P.NeonOrange, Position = UDim2.fromOffset(0, 208), Size = UDim2.new(1, 0, 0, 18), AutomaticSize = Enum.AutomaticSize.None, Parent = right })
-	local preview
-	preview, setPreview = PartIcon.robot({ Name = "RobotPreview", Position = UDim2.fromOffset(0, 230), Size = UDim2.new(0.36, -6, 1, -278), Parent = right }, {})
-	Ui.stroke(preview, P.Steel600, 1.5, 0.3)
-	pops = Ui.make("Frame", { Name = "StatPops", BackgroundTransparency = 1, Position = preview.Position, Size = preview.Size, ZIndex = 10, Parent = right })
-	bestButton = Ui.button({ Name = "EquipBest", Text = "Equip best", TextSize = 15, Sound = "", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(0.36, -6, 0, 40), Parent = right }, "Primary")
-	bestButton.Activated:Connect(equipBest)
-	local panel = Ui.panel({ Position = UDim2.new(0.36, 2, 0, 230), Size = UDim2.new(0.64, -2, 1, -230), BackgroundColor3 = P.Steel900, Parent = right })
-	detail = Ui.make("ScrollingFrame", {
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 4,
-		Parent = panel,
-	})
-	Ui.padding(detail, 12)
-	Ui.list(detail, Enum.FillDirection.Vertical, 6)
-
-	-- The slot row scales down to fit narrow windows.
-	local scale = Ui.make("UIScale", { Parent = slotsRow })
-	local function fit()
-		-- On-screen sizes include any ancestor UIScale; the tab row (40 tall) tells us that scale.
-		local ancestor = tabs.AbsoluteSize.Y / 40
-		if ancestor <= 0 then
-			return
+	-- Under the list: how many parts fit, their order, and selling many.
+	local bar = Ui.make("Frame", { Name = "ListBar", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, ROW), Parent = left })
+	countLabel = Ui.label({ Name = "Count", Text = "", Font = Theme.Fonts.Heading, TextYAlignment = Enum.TextYAlignment.Center, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(4, 0), Size = UDim2.new(0.3, -56, 1, 0), Parent = bar })
+	Fluid.fitText(countLabel, 16)
+	local more = Ui.button({ Name = "MoreSpace", Text = "+", Font = Theme.Fonts.Display, TextSize = 24, Position = UDim2.new(0.3, -48, 0, 0), Size = UDim2.fromOffset(44, ROW), Parent = bar }, "Primary")
+	more.Activated:Connect(function()
+		local _, room = GameData.GetCapacity()
+		if room > 0 then
+			SpacePopup.Show(root, room)
 		end
-		local want = #GameData.GetSlots() * 90 * ancestor
-		scale.Scale = math.clamp(right.AbsoluteSize.X / want, 0.6, 1)
-	end
-	right:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-	task.defer(fit)
+	end)
+	sortButton = Ui.button({ Name = "Sort", Text = "", TextSize = 15, Position = UDim2.new(0.3, 4, 0, 0), Size = UDim2.new(0.38, -10, 1, 0), Parent = bar }, "Ghost")
+	sortButton.Activated:Connect(function()
+		filter.Sort = SORTS[(table.find(SORTS, filter.Sort) or 0) % #SORTS + 1]
+		grid.Frame.CanvasPosition = Vector2.zero
+		render()
+	end)
+	bulkButton = Ui.button({ Name = "SellMany", Text = "", TextSize = 15, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0.32, 0, 1, 0), Parent = bar }, "Ghost")
+	bulkButton.Activated:Connect(function()
+		setSelecting(not selecting)
+	end)
 
-	renderAll()
+	-- Right: the robot, and the selected part or the robot itself.
+	local right = Ui.make("Frame", { Name = "Right", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Parent = container })
+	below = Ui.panel({ Name = "Details", BackgroundColor3 = P.Steel900, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Parent = right })
+	bench = RobotsBench.new(right, {
+		PickRobot = function(id)
+			robotId = id
+			select(nil)
+		end,
+		NewRobot = function()
+			local ok, err = GameData.RequestNewRobot()
+			if not ok then
+				failed(err)
+			end
+		end,
+		EquipBest = equipBest,
+		PickSlot = function(slot, item)
+			selectedUid = item and item.Uid or nil
+			setTab(slot)
+			if item then
+				grid.Reveal(item.Uid)
+			end
+		end,
+		Use = function(robot)
+			local ok, err = GameData.RequestSetActiveRobot(robot.Id)
+			if not ok then
+				failed(err)
+			end
+		end,
+		Delete = deleteRobot,
+	})
+	bench.View.Size = UDim2.fromScale(1, 1)
+	bench.View.Parent = below
+	panel = PartPanel.new(below, {
+		Equip = equip,
+		Remove = remove,
+		Upgrade = function(item)
+			improve(item, "Upgrade", GameData.RequestUpgrade)
+		end,
+		Repair = function(item)
+			improve(item, "Repair", GameData.RequestRepair)
+		end,
+		Sell = function(item)
+			recycle("Sell", { item })
+		end,
+		Salvage = function(item)
+			recycle("Salvage", { item })
+		end,
+		Lock = lock,
+		Blocked = blocked,
+	})
+	local bulkPanel = Ui.panel({ Name = "Bulk", BackgroundColor3 = P.Steel900, Size = UDim2.fromScale(1, 1), Visible = false, Parent = right })
+	bulk = RobotsBulk.new(bulkPanel, {
+		Rarity = togglePick,
+		All = function()
+			togglePick(nil)
+		end,
+		Clear = function()
+			table.clear(picked)
+			grid.Mark(mark)
+			renderBulk()
+		end,
+		Sell = function()
+			recycle("Sell", pickedItems())
+		end,
+		Salvage = function()
+			recycle("Salvage", pickedItems())
+		end,
+	})
+	say = Toast.new(gridHost, { Bottom = 10 })
+
+	Fluid.watch(container, function(size)
+		local side = if size.X < Fluid.NARROW then 0.44 else 0.4
+		left.Size = UDim2.new(1 - side, -12, 1, 0)
+		right.Size = UDim2.new(side, 0, 1, 0)
+		below.Size = UDim2.new(1, 0, 1, -bench.Layout(size.Y < Fluid.SHORT) - GAP)
+	end)
+	GameData.Changed:Connect(function(what)
+		if what == "Currencies" and root.Visible then
+			panel.RefreshMoney()
+		end
+	end)
+	render()
 end
 
 function Screen.Refresh()
-	renderAll()
+	render()
 end
 
--- Opens the screen showing one part (used by the tutorial and other screens).
+-- Selling many is over once the screen was closed.
+function Screen.OnOpen()
+	if selecting then
+		setSelecting(false)
+	end
+end
+
+-- Shows one part the next time the screen opens (or now, when it is open).
 function Screen.Focus(uid: string?)
 	selectedUid = uid
-	filter = "All"
-	renderAll()
+	tab = ALL
+	if root then
+		render()
+		if uid then
+			grid.Reveal(uid)
+		end
+	end
 end
 
 return Screen

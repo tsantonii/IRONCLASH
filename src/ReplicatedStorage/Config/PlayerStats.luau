@@ -10,8 +10,9 @@
 ]]
 
 return {
-	-- What one of each currency counts for, in Credits.
-	Worth = { Credits = 1, Scrap = 0.1, Cores = 25 } :: { [string]: number },
+	-- What one of each currency counts for, in Credits. Scrap counts for nothing: a high station makes millions a minute
+	-- and none of it can become Credits, so any share of it would drown everything else.
+	Worth = { Credits = 1, Cores = 25 } :: { [string]: number },
 	ControllerShare = 0.5,
 
 	SaveSeconds = 300, -- how often an online player's public card is saved for other servers

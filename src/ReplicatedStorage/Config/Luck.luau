@@ -20,7 +20,7 @@ Luck.MaxLuck = 10
 -- Collection bonus: +PerDiscovery luck for each distinct definition discovered, capped.
 Luck.Collection = {
 	PerDiscovery = 0.005,
-	MaxBonus = 0.1,
+	MaxBonus = 0.18,
 }
 
 return Luck

@@ -8,7 +8,7 @@
 	"now" (UTC). Nothing here is hard-wired to a calendar script.
 
 	Person 3 owns the theme, decorations, lighting and presentation.
-	Person 4 owns the currency, shop, quests and rewards. The reference
+	Person 4 owns the currency, shop and rewards. The reference
 	fields (CurrencyId, ShopId, ...) are the ids Person 4's systems use
 	for this season. Contents of the reward lists live in Person 4's config.
 
@@ -38,8 +38,6 @@ export type SeasonDef = {
 	CurrencyId: string?,
 	ShopId: string?,
 	MachineId: string?,
-	QuestSetId: string?,
-	LoginRewardsId: string?,
 	LeaderboardId: string?,
 	TournamentId: string?,
 	BossId: string?, -- Person 2 PvE boss id
@@ -69,8 +67,6 @@ Seasons.List = {
 		CurrencyId = "Gifts",
 		ShopId = "WinterShop",
 		MachineId = "GiftForge",
-		QuestSetId = "WinterQuests",
-		LoginRewardsId = "WinterAdvent",
 		LeaderboardId = "WinterGifts",
 		TournamentId = "WinterCup",
 		BossId = "FrostTitan",
@@ -104,7 +100,6 @@ Seasons.List = {
 		ReturnPolicy = "Returning",
 		CurrencyId = "Seeds",
 		ShopId = "SpringShop",
-		QuestSetId = "SpringChallenges",
 		DecorationSet = "Spring",
 		Palette = { Primary = Color3.fromRGB(120, 230, 110), Secondary = Color3.fromRGB(255, 180, 220) },
 		LightingOverride = { ColorTint = Color3.fromRGB(245, 255, 240) },
@@ -134,7 +129,6 @@ Seasons.List = {
 		CurrencyId = "Shells",
 		ShopId = "SummerShop",
 		MachineId = "TidalPress",
-		QuestSetId = "SummerQuests",
 		TournamentId = "SummerSlam",
 		DecorationSet = "Summer",
 		Variants = { "Infernal" },
@@ -152,7 +146,6 @@ Seasons.List = {
 		CurrencyId = "Candy",
 		ShopId = "HalloweenShop",
 		MachineId = "CursedCrucible",
-		QuestSetId = "HalloweenQuests",
 		LeaderboardId = "HalloweenCandy",
 		BossId = "PhantomForgemaster",
 		DecorationSet = "Halloween",
