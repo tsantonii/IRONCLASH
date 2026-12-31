@@ -6,6 +6,14 @@
 	Reads the server's world state from attributes on ReplicatedStorage.WorldState
 	(SHARED_CONTRACTS.md 9.4) and turns it into Lua tables with config attached.
 	Display only: nothing here can change weather, events or rewards.
+
+	  WorldState.Get() -> Snapshot            WorldState.Changed (snapshot)
+	  WorldState.FormatKind(kind, s)          "Luck x2", short, for chips
+	  WorldState.Effect(kind, mode, value)    the same in plain words, with currency pictures ({Scrap}: CurrencyIcon.line)
+	  WorldState.Effects(modifiers)           one such line for each of a definition's Modifiers
+	  WorldState.NameOf(id)                   what players call a weather or an event
+	  WorldState.Icon(id)                     a sign for a weather, an event or a season
+	  WorldState.NextSeason(now) -> (Def, startsAt)
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -65,6 +73,64 @@ function WorldState.FormatKind(kind: string, s: { Add: number, Multiply: number 
 		return nil
 	end
 	return (KIND_NAMES[kind] or kind) .. " " .. table.concat(parts, " then ")
+end
+
+-- What a boost does, in plain words. Text in {} is a currency's picture.
+local PLAIN: { [string]: { Add: string, Multiply: string } } = {
+	Luck = { Add = "+%g luck when you craft", Multiply = "%gx luck when you craft" },
+	ClickScrap = { Add = "+%g {Scrap} for every weld", Multiply = "%gx {Scrap} from welding" },
+	AutoScavenge = { Add = "+%g automatic {Scrap}", Multiply = "%gx automatic {Scrap}" },
+	MutationChance = { Add = "Mutations more likely (+%g)", Multiply = "Mutations %gx more likely" },
+	VariantChance = { Add = "Special finishes more likely (+%g)", Multiply = "Special finishes %gx more likely" },
+	ShopLuck = { Add = "Better parts in the Shop (+%g)", Multiply = "Rare parts %gx more likely in the Shop" },
+}
+
+function WorldState.Effect(kind: string, mode: string, value: number): string
+	local words = PLAIN[kind]
+	if not words then
+		return kind .. (if mode == "Add" then " +" else " x") .. string.format("%g", value)
+	end
+	return string.format(if mode == "Add" then words.Add else words.Multiply, value)
+end
+
+function WorldState.Effects(modifiers: { { Kind: string, Mode: string, Value: number } }?): { string }
+	local lines = {}
+	for _, m in modifiers or {} do
+		table.insert(lines, WorldState.Effect(m.Kind, m.Mode, m.Value))
+	end
+	return lines
+end
+
+-- A sign for each weather and season (events have their own in Config.World.GlobalEvents).
+local ICONS: { [string]: string } = {
+	Clear = "\u{2600}\u{FE0F}", ElectricalStorm = "\u{26C8}\u{FE0F}", Blizzard = "\u{1F328}\u{FE0F}", RadiationLeak = "\u{2622}\u{FE0F}", GoldenAtmosphere = "\u{1F305}",
+	VoidDistortion = "\u{1F30C}", AuroraBorealis = "\u{1F30C}", DeepFreeze = "\u{1F9CA}",
+	Winter = "\u{2744}\u{FE0F}", Valentines = "\u{1F49E}", Spring = "\u{1F331}", AprilEvent = "\u{1F916}", Summer = "\u{1F3D6}\u{FE0F}", Halloween = "\u{1F383}",
+}
+
+function WorldState.Icon(id: string): string
+	local event = GlobalEvents.Get(id)
+	return if event then event.Icon elseif ICONS[id] then ICONS[id] elseif Weather.Get(id) then "\u{1F326}\u{FE0F}" else "\u{1F4C5}"
+end
+
+function WorldState.NameOf(id: string): string
+	local def = GlobalEvents.Get(id) or Weather.Get(id)
+	return if def then def.DisplayName else id
+end
+
+-- The next season to start after `now` (unix seconds), and when that is. One-time seasons only in their own year.
+function WorldState.NextSeason(now: number): (any?, number?)
+	local year = os.date("!*t", now).year
+	local best, bestAt = nil, math.huge
+	for _, def in Seasons.List do
+		for y = def.Year or year, def.Year or year + 1 do
+			local at = os.time({ year = y, month = def.Start.Month, day = def.Start.Day, hour = 0 })
+			if at > now and at < bestAt then
+				best, bestAt = def, at
+			end
+		end
+	end
+	return best, if best then bestAt else nil
 end
 
 function WorldState.Get(): Snapshot

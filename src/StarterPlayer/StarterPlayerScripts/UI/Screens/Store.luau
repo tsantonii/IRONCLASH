@@ -3,18 +3,24 @@
 	Store screen (Robux store)
 	Owner: Person 4 (Economy and Progression), in Person 3's screen style (Lib/Ui, ScreenManager)
 
-	Game passes and developer products from Person 4's StoreService (ProgressionClient.GetStore). The server
-	decides what may be shown to this player and opens Roblox's own purchase window; prices are read live from
-	Roblox, never from code. Opened by the HUD's Store button, the "+" by Cores and the offer pop-ups (UI/Offers).
+	Game passes and developer products from Person 4's StoreService (ProgressionClient.GetStore), in four groups:
+	Cores, boosts, passes and show-only packs. The server decides what may be shown to this player and opens
+	Roblox's own purchase window; prices are read live from Roblox, never from code. What isn't on sale yet
+	(Id 0 in Config.Store) shows as "Coming soon" and can't be pressed; things that would change random odds
+	are left out until the server offers them, because some players may not be sold those.
+	Opened by the HUD's Store button, the "+" by Cores and the offer pop-ups (UI/Offers).
 
 	  Store.Load()            fetches the store again
-	  Store.GetItems()        the last list (for UI/Offers): { Kind, Key, Id, DisplayName, Description, Owned }
+	  Store.GetItems()        the last list (for UI/Offers): { Kind, Key, Id, DisplayName, Description, Owned, Blocked? }
+	  Store.GetPrice(kind, key)   its live Robux price, once it is known
 	  Store.Changed           fires after every load
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local ScreenKit = require(script.Parent.Parent.Lib.ScreenKit)
+local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 local Announcer = require(script.Parent.Parent.Announcer)
 local ProgressionClient = require(ReplicatedStorage.Shared.ProgressionClient)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
@@ -24,100 +30,197 @@ local P = Ui.P
 
 local ROBUX = utf8.char(0xE002) -- Roblox's Robux icon in its own fonts
 
-local Store = { Title = "Robux Store" }
+local Store = { Title = "Store" }
 
 local changed = Instance.new("BindableEvent")
 Store.Changed = changed.Event
 
-local ICONS = {
-	DoubleLuck = "🍀", DoubleScrap = "⚙", VipWorkshop = "👑", AutoScavenge = "🧲", AutoOpen = "📦", FasterProduction = "⏩",
-	CoresSmall = "◆", CoresMedium = "◆◆", CoresLarge = "💎", DanceFloorPack = "🕺", FinisherPack = "☄️", ShowstopperPack = "👑", LuckBoost = "🍀", ScrapBoost = "⚡",
+-- Pictures: a currency's own (its id), or a sign.
+local ICONS: { [string]: string } = {
+	DoubleLuck = "🍀", DoubleScrap = "Scrap", VipWorkshop = "👑", AutoScavenge = "Scrap", AutoOpen = "📦", FasterProduction = "⏩",
+	CoresSmall = "Cores", CoresMedium = "Cores", CoresLarge = "Cores", DanceFloorPack = "🕺", FinisherPack = "☄️", ShowstopperPack = "🎬",
+	LuckBoost = "🍀", ScrapBoost = "Scrap", InventorySpace = "🎒",
 }
 
-local store: any = nil
+local GROUPS = { { Id = "Cores", Text = "Cores" }, { Id = "Boosts", Text = "Boosts" }, { Id = "Passes", Text = "Passes" }, { Id = "Packs", Text = "Show packs" } }
+local ABOUT: { [string]: string } = {
+	Cores = "Use them on the Market and for premium crates.",
+	Boosts = "Work right away, for everything you do.",
+	Passes = "Buy once, yours forever.",
+	Packs = "Only for show, yours forever.",
+}
+
+local BLOCKED = { boost_full = "Boost is full", space_full = "All space bought" }
+
+local loaded = false
+local loading = false
 local items: { any } = {}
 local prices: { [string]: number } = {}
-local loading = false
-local list: ScrollingFrame
+local group = "Cores"
+local shownKey = ""
+local grid: Frame? = nil
 local note: TextLabel
+local priceTags: { [string]: () -> () } = {} -- sets a card's button right again
 
 local function itemKey(kind: string, key: string): string
 	return kind .. ":" .. key
 end
 
-local function card(item: any, order: number, parent: Instance)
-	local tile = Ui.panel({ Size = UDim2.fromOffset(220, 200), LayoutOrder = order, BackgroundColor3 = P.Steel700, Parent = parent })
+local function configOf(item: any): any
+	return (if item.Kind == "Pass" then StoreConfig.Passes else StoreConfig.Products)[item.Key]
+end
+
+local function groupOf(item: any): string
+	local config = configOf(item)
 	if item.Kind == "Pass" then
-		Ui.stroke(tile, P.Gold, 2)
+		return if config and config.Cosmetics then "Packs" else "Passes"
 	end
-	Ui.label({ Text = ICONS[item.Key] or "★", TextSize = 34, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 10), Parent = tile })
-	Ui.label({ Text = item.DisplayName, Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Body, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(8, 56), Size = UDim2.new(1, -16, 0, 0), Parent = tile })
-	Ui.label({ Text = item.Description or "", TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(8, 80), Size = UDim2.new(1, -16, 0, 0), Parent = tile })
-	local price = prices[itemKey(item.Kind, item.Key)]
-	local buy = Ui.button({
-		Text = if item.Owned then "OWNED ✔" elseif price then ROBUX .. " " .. Ui.formatNumber(price) else ROBUX .. " …",
-		Font = Theme.Fonts.Display, TextSize = 20,
-		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -20, 0, 42),
-		Parent = tile,
-	}, if item.Owned then "Ghost" else "Primary")
-	if item.Owned then
-		buy.AutoButtonColor = false
+	local reward = config and config.Rewards and config.Rewards[1]
+	return if reward and reward.Kind == "Currency" then "Cores" else "Boosts"
+end
+
+-- What isn't on sale yet but may be shown to everyone: Id 0, and nothing in it touches random odds.
+local function comingSoon(): { any }
+	local list = {}
+	for kind, all in { Pass = StoreConfig.Passes, Product = StoreConfig.Products } do
+		for key, config in all do
+			local odds = false
+			for _, m in config.Modifiers or {} do
+				odds = odds or m.Kind ~= "ClickScrap" and m.Kind ~= "AutoScavenge"
+			end
+			for _, r in config.Rewards or {} do
+				odds = odds or r.Kind == "Boost" and r.Modifier ~= "ClickScrap" and r.Modifier ~= "AutoScavenge"
+			end
+			if config.Id == 0 and not odds then
+				table.insert(list, { Kind = kind, Key = key, Id = 0, DisplayName = config.DisplayName, Description = config.Description, Soon = true })
+			end
+		end
+	end
+	return list
+end
+
+-- "110 Cores." -> "{Cores:110}.": the store's own texts with the currencies' pictures.
+local function pictured(text: string): string
+	for id, name in CurrencyIcon.Names do
+		text = string.gsub(text, "(%d+) " .. name, "{" .. id .. ":%1}")
+		text = string.gsub(text, "(%f[%a])" .. name .. "(%f[%A])", function()
+			return "{" .. id .. "}"
+		end)
+	end
+	-- The first pass put names inside braces too; those stay as they are.
+	return (string.gsub(string.gsub(text, "{{(%a+)}:(%d+)}", "{%1:%2}"), "{{(%a+)}}", "{%1}"))
+end
+
+local function card(item: any, order: number, parent: Instance)
+	local accent = if item.Soon then P.Steel600 elseif item.Kind == "Pass" then P.Gold else P.ElectricBlue
+	local tile = Ui.panel({ Name = item.Key, LayoutOrder = order, BackgroundColor3 = P.Steel900, Parent = parent })
+	local stroke = tile:FindFirstChildOfClass("UIStroke") :: UIStroke
+	stroke.Color, stroke.Transparency = accent, 0.2
+
+	local back = ScreenKit.box({ BackgroundTransparency = 0, BackgroundColor3 = P.Steel900:Lerp(accent, 0.14), Position = UDim2.fromOffset(10, 10), Size = UDim2.new(0.32, -10, 1, -78), Parent = tile })
+	Ui.corner(back, 8)
+	local sign = ICONS[item.Key] or "★"
+	if CurrencyIcon.Names[sign] then
+		-- As big as fits; the icon itself has a fixed size, so a scale does it.
+		local icon = CurrencyIcon.new({ Size = 60, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = back }, sign)
+		local scale = icon:FindFirstChildOfClass("UIScale") :: UIScale
+		local function fit()
+			local size = ScreenKit.units(back)
+			scale.Scale = math.clamp(math.min(size.X, size.Y) * 0.62 / 60, 0.6, 1.9)
+		end
+		back:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		fit()
+	else
+		ScreenKit.center({ Text = sign, TextSize = 46, Size = UDim2.fromScale(1, 1), Parent = back })
+	end
+
+	local info = ScreenKit.box({ Position = UDim2.new(0.32, 12, 0, 10), Size = UDim2.new(0.68, -22, 1, -76), Parent = tile })
+	Ui.list(info, Enum.FillDirection.Vertical, 4, nil, Enum.VerticalAlignment.Center)
+	local config = configOf(item)
+	local reward = config and config.Rewards and config.Rewards[1]
+	if reward and reward.Kind == "Currency" then
+		ScreenKit.text({ Text = Ui.formatNumber(reward.Amount), Font = Theme.Fonts.Display, TextSize = 40, TextColor3 = CurrencyIcon.Colors[reward.Currency]:Lerp(P.White, 0.35), Size = UDim2.new(1, 0, 0, 42), LayoutOrder = 1, Parent = info })
+		ScreenKit.text({ Text = item.DisplayName, Font = Theme.Fonts.Heading, TextSize = 16, LayoutOrder = 2, Parent = info })
+	else
+		Ui.label({ Text = item.DisplayName, Font = Theme.Fonts.Display, TextSize = 19, LayoutOrder = 1, Parent = info })
+		CurrencyIcon.line({ TextSize = 15, TextColor3 = P.Steel400:Lerp(P.White, 0.4), LayoutOrder = 2, Parent = info }, pictured(item.Description or ""))
+	end
+
+	local open = not (item.Owned or item.Soon or item.Blocked)
+	local buy = Ui.button({ Name = "Buy", Text = "", Font = Theme.Fonts.Display, TextSize = 21, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, -10), Size = UDim2.new(1, -20, 0, 50), Active = open, Parent = tile }, if open then "Primary" else "Ghost")
+	local k = itemKey(item.Kind, item.Key)
+	local function set()
+		buy.Text = if item.Soon then "Coming soon"
+			elseif item.Owned then "Owned ✓"
+			elseif item.Blocked then BLOCKED[item.Blocked] or "Not available now"
+			else ROBUX .. " " .. (if prices[k] then Ui.formatNumber(prices[k]) else "...")
+	end
+	priceTags[k] = set
+	set()
+	if not open then
+		buy.TextColor3 = if item.Owned then P.SuccessGreen else P.Steel400
+		buy.TextSize = 18
 		return
 	end
 	buy.Activated:Connect(function()
 		local reply = ProgressionClient.BuyStoreItem(item.Kind, item.Key)
 		if not reply.ok then
-			note.Text = if reply.err == "owned" then "You already own this." else "Couldn't open the purchase, try again."
+			note.Text = if reply.err == "owned" then "You already own this." else "Couldn't open the purchase. Try again."
 		end
 	end)
 end
 
--- A titled block of cards that grows to fit them.
-local function sectionFrame(title: string, order: number): Frame
-	Ui.label({ Text = title, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, LayoutOrder = order, Size = UDim2.new(1, -12, 0, 30), Parent = list })
-	local grid = Ui.make("Frame", { BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, -12, 0, 0), LayoutOrder = order + 1, Parent = list })
-	Ui.make("UIGridLayout", {
-		CellSize = UDim2.fromOffset(220, 200), CellPadding = UDim2.fromOffset(12, 12),
-		HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid,
-	})
-	return grid
-end
-
 local function render()
-	if not list then
+	if not grid then
 		return
 	end
-	for _, c in list:GetChildren() do
-		if c:IsA("GuiObject") then
-			c:Destroy()
+	local list = {}
+	for _, item in items do
+		table.insert(list, item)
+	end
+	for _, item in comingSoon() do
+		table.insert(list, item)
+	end
+	local key = { group, tostring(loaded), tostring(loading and not loaded) }
+	local mine = {}
+	for _, item in list do
+		if groupOf(item) == group then
+			table.insert(mine, item)
+			table.insert(key, string.format("%s%s%s", item.Key, tostring(item.Owned), tostring(item.Blocked)))
 		end
 	end
-	if not store then
-		note.Text = if loading then "Loading the shop..." else "Couldn't load the shop, try again in a moment."
+	local now = table.concat(key, "|")
+	if now == shownKey then
 		return
 	end
-	note.Text = "Purchases go through Roblox. Passes are yours forever; Cores and boosts are used up."
-	local order = 0
-	local function section(title: string, kind: string, looks: boolean)
-		local grid: Frame? = nil
-		for i, item in items do
-			-- Packs that are only for show have their own place.
-			local pass = if kind == "Pass" then StoreConfig.Passes[item.Key] else nil
-			if item.Kind == kind and (pass ~= nil and pass.Cosmetics ~= nil) == looks then
-				if grid == nil then
-					order += 2
-					grid = sectionFrame(title, order)
-				end
-				card(item, i, grid :: Frame)
-			end
+	shownKey = now
+	note.Text = ABOUT[group]
+	ScreenKit.clear(grid)
+	table.clear(priceTags)
+	local layout = grid:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout
+	if not loaded then
+		-- One cell as big as the page, for the message.
+		layout.CellSize = UDim2.fromScale(1, 1)
+		if loading then
+			ScreenKit.empty(grid, "Opening the store...")
+		else
+			ScreenKit.empty(grid, "The store can't be reached right now.", "Try again", Store.Load)
 		end
+		return
 	end
-	section("Game passes · yours forever", "Pass", false)
-	section("Exclusive cosmetics · only for show, yours forever", "Pass", true)
-	section("Cores and boosts", "Product", false)
+	table.sort(mine, function(a, b)
+		local ca, cb = configOf(a), configOf(b)
+		if (a.Soon == true) ~= (b.Soon == true) then
+			return b.Soon == true
+		end
+		return (ca and ca.Order or 99) < (cb and cb.Order or 99)
+	end)
+	for i, item in mine do
+		card(item, i, grid)
+	end
 end
 
--- Live prices from Roblox, one request each, then the cards are redrawn.
+-- Live prices from Roblox, one request each; each button gets its price when it arrives.
 local function fetchPrices()
 	for _, item in items do
 		local k = itemKey(item.Kind, item.Key)
@@ -126,7 +229,9 @@ local function fetchPrices()
 				local price = ProgressionClient.GetPrice(item.Kind, item.Id)
 				if price then
 					prices[k] = price
-					render()
+					if priceTags[k] then
+						priceTags[k]()
+					end
 				end
 			end)
 		end
@@ -142,10 +247,10 @@ function Store.Load()
 		local reply = ProgressionClient.GetStore()
 		loading = false
 		if reply.ok and type(reply.Value) == "table" then
-			store = reply.Value
+			loaded = true
 			items = {}
 			for _, kind in { "Pass", "Product" } do
-				for _, item in store[kind == "Pass" and "Passes" or "Products"] or {} do
+				for _, item in reply.Value[if kind == "Pass" then "Passes" else "Products"] or {} do
 					local entry = table.clone(item)
 					entry.Kind = kind
 					table.insert(items, entry)
@@ -156,6 +261,7 @@ function Store.Load()
 		render()
 		changed:Fire()
 	end)
+	render()
 end
 
 function Store.GetItems(): { any }
@@ -168,12 +274,27 @@ function Store.GetPrice(kind: string, key: string): number?
 end
 
 function Store.Build(container: Frame)
-	note = Ui.label({ Text = "", TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small, TextXAlignment = Enum.TextXAlignment.Center, Parent = container })
-	list = Ui.make("ScrollingFrame", {
-		BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 1, -28),
-		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 6, Parent = container,
-	})
-	Ui.list(list, Enum.FillDirection.Vertical, 10, Enum.HorizontalAlignment.Center)
+	local tabs = ScreenKit.box({ Name = "Tabs", Position = UDim2.fromOffset(2, 0), Size = UDim2.new(0.56, 0, 0, 46), Parent = container })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / #GROUPS, -8, 1, 0), CellPadding = UDim2.fromOffset(8, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabs })
+	ScreenKit.choices(tabs, GROUPS, function(id)
+		group = id
+		render()
+	end)(group)
+	note = ScreenKit.text({ Text = "", TextSize = 16, TextColor3 = P.Steel400, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.new(0.44, -14, 0, 46), Parent = container })
+	local area = ScreenKit.box({ Name = "Cards", Position = UDim2.fromOffset(2, 58), Size = UDim2.new(1, -4, 1, -60), Parent = container })
+	grid = area
+	local layout = Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = area })
+	-- Three beside each other in two rows, never taller than they need to be.
+	local function fit()
+		if loaded then
+			local size = ScreenKit.units(area)
+			local columns = if size.X < 760 then 2 else 3
+			layout.CellSize = UDim2.new(1 / columns, -math.ceil(12 * (columns - 1) / columns), 0, math.clamp((size.Y - 12) / 2, 150, 270))
+		end
+	end
+	area:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	changed.Event:Connect(fit)
+	fit()
 	render()
 	Store.Load()
 end

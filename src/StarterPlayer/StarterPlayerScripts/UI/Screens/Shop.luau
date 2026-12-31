@@ -1,342 +1,364 @@
 --!strict
 --[[
-	Shop screen: the shop's six parts, its three controllers, and the time until new ones
+	Shop screen: six parts, three controllers, and the time until new ones
 	Owner: Person 3 (World, UI and Events)
 
-	Two pages, Parts and Controllers. The controllers page also shows the ones the player owns; pressing one
-	puts it in use (or away).
+	Two pages, Parts and Controllers, each with all its offers in view and the price on the button that buys it.
+	The controllers page also shows the ones the player owns; pressing one puts it in use (or away).
+	Buttons change in place when the player's money does; offers are only built again when the stock changes.
 
 	What is for sale, the prices and every sale are the server's (Core.PartShopService). The part shown is
 	exactly the part you get: its condition, mutation, look and stats are already rolled.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local ScreenKit = require(script.Parent.Parent.Lib.ScreenKit)
+local InfoPanel = require(script.Parent.Parent.Lib.InfoPanel)
 local GameData = require(script.Parent.Parent.Lib.GameData)
-local Settings = require(script.Parent.Parent.Lib.Settings)
-local ItemCard = require(script.Parent.Parent.Components.ItemCard)
+local PartIcon = require(script.Parent.Parent.Components.PartIcon)
+local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
+local ControllerIcon = require(script.Parent.Parent.Components.ControllerIcon)
 local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
 local PartMath = require(ReplicatedStorage.Shared.PartMath)
 local PartShop = require(ReplicatedStorage.Config.PartShop)
 local Rarities = require(ReplicatedStorage.Config.Rarities)
-
 local Controllers = require(ReplicatedStorage.Config.Controllers)
-local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
-local ControllerIcon = require(script.Parent.Parent.Components.ControllerIcon)
 
 local Theme = Ui.Theme
 local P = Ui.P
 
 local Screen = { Title = "Shop" }
 
-local CONFIRM_FROM = Rarities.Tiers.Legendary.Order -- dear parts ask for a second press
+local CONFIRM_FROM = Rarities.Tiers.Legendary.Order -- dear things ask for a second press
 
-local pages: { [string]: GuiObject } = {}
-local tabs: { [string]: TextButton } = {}
-local hint: TextLabel
+local pages: { [string]: Frame } = {}
+local markTab: (any) -> ()
+local clock: TextLabel
+local partsGrid: Frame
 local offersRow: Frame
 local ownedRow: Frame
+local waiting: Frame? = nil
+local partsShown: number? = nil -- the stock the parts were built from
 local controllersShown = ""
-local list: ScrollingFrame
-local clock: TextLabel
-local buttons: { { Set: () -> () } } = {}
-local shown: number? = nil
+local partButtons: { () -> () } = {}
+local controllerButtons: { () -> () } = {}
 
 local function spaced(id: string): string
 	return (string.gsub(id, "(%l)(%u)", "%1 %2"))
 end
 
-local function offerRow(stock: any, offer: any)
-	local item = GameData.ToItem(offer.Component)
-	if not item then
-		return
-	end
-	local rarity = Theme.GetRarity(item.Rarity)
-	local row = Ui.panel({ BackgroundColor3 = P.Steel900, LayoutOrder = offer.Index, Parent = list })
-	local card = ItemCard.new({
-		DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look, Model = item.Model, Tag = item.Tag,
-		Size = UDim2.fromOffset(132, 162),
-	})
-	card.Position = UDim2.fromOffset(10, 10)
-	card.Parent = row
+type Offer = {
+	Order: number,
+	Name: string,
+	Rarity: string,
+	Badge: string?,
+	Lines: { { Text: string, Color: Color3? } }, -- the last ones go first when there is little room
+	Picture: (props: { [string]: any }) -> any,
+	Price: number,
+	Currency: string,
+	Done: () -> string?, -- "Bought" once it can't be bought any more
+	Buy: () -> (boolean, string?),
+}
 
-	local info = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(154, 10), Size = UDim2.new(1, -164, 1, -66), ClipsDescendants = true, Parent = row })
+-- One thing for sale: picture, name, what matters about it, and the button with its price.
+-- Returns what puts the button right again after money or ownership changed.
+local function offerCard(parent: Instance, o: Offer): () -> ()
+	local rarity = Theme.GetRarity(o.Rarity)
+	local tile = Ui.panel({ Name = "Offer" .. o.Order, LayoutOrder = o.Order, BackgroundColor3 = P.Steel900, Parent = parent })
+	Ui.styleWith(tile:FindFirstChildOfClass("UIStroke") :: UIStroke, rarity)
+	local picture = o.Picture({ Position = UDim2.fromOffset(10, 10), Size = UDim2.new(0.38, -10, 1, -76), Parent = tile })
+	Ui.corner(picture, 8)
+	if o.Badge then
+		local badge = ScreenKit.center({ Text = o.Badge, Font = Theme.Fonts.Display, TextSize = 13, TextColor3 = P.Steel900, BackgroundTransparency = 0, BackgroundColor3 = P.Gold, Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(84, 21), ZIndex = 4, Parent = tile })
+		Ui.corner(badge, 6)
+	end
+	local info = ScreenKit.box({ Position = UDim2.new(0.38, 12, 0, 10), Size = UDim2.new(0.62, -22, 1, -74), ClipsDescendants = true, Parent = tile })
 	Ui.list(info, Enum.FillDirection.Vertical, 3)
-	local badge = if offer.Special then "★ SPECIAL PART" elseif offer.Premium then "◆ PREMIUM PICK" else string.upper(item.Slot)
-	Ui.label({ Text = badge, Font = Theme.Fonts.Display, TextSize = 12, TextColor3 = if offer.Special or offer.Premium then P.Gold else P.Steel400, LayoutOrder = 1, Parent = info })
-	Ui.label({ Text = "Condition " .. item.Condition .. "% · " .. PartMath.conditionLabel(item.Condition), TextSize = Theme.TextSize.Small, LayoutOrder = 2, Parent = info })
-	local looks = {}
-	if item.Mutation ~= "None" then
-		table.insert(looks, spaced(item.Mutation) .. " mutation")
+	Ui.label({ Text = o.Name, Font = Theme.Fonts.Display, TextSize = 17, LayoutOrder = 1, Parent = info })
+	Ui.styleWith(ScreenKit.text({ Text = o.Rarity, Font = Theme.Fonts.Heading, TextSize = 15, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 2, Parent = info }), rarity)
+	local lines: { TextLabel } = {}
+	for i, line in o.Lines do
+		lines[i] = Ui.label({ Text = line.Text, TextSize = 14, TextColor3 = line.Color or P.Steel400, LayoutOrder = 2 + i, Parent = info })
 	end
-	if item.Variant ~= "Standard" then
-		table.insert(looks, spaced(item.Variant) .. " look")
+	-- Shows as many lines as fit whole.
+	local function fit()
+		local room, used = info.AbsoluteSize.Y, 0
+		for _, c in info:GetChildren() do
+			if c:IsA("TextLabel") and not table.find(lines, c) then
+				used += c.AbsoluteSize.Y + 4
+			end
+		end
+		for _, line in lines do
+			used += line.AbsoluteSize.Y + 4
+			line.TextTransparency = if used <= room + 4 then 0 else 1
+		end
 	end
-	Ui.label({ Text = if #looks > 0 then table.concat(looks, " · ") else "No mutation", TextSize = Theme.TextSize.Small, TextColor3 = if item.Mutation ~= "None" then (Theme.GetVariant(item.Mutation) or rarity).Color else P.Steel400, LayoutOrder = 3, Parent = info })
-	local stats = {}
-	for stat, value in item.Stats do
-		table.insert(stats, spaced(stat) .. " " .. Ui.formatNumber(math.floor(value * 10 + 0.5) / 10))
+	info:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	for _, line in lines do
+		line:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	end
-	table.sort(stats)
-	Ui.label({ Text = table.concat(stats, " · "), TextSize = Theme.TextSize.Small - 1, TextColor3 = P.Steel400, LayoutOrder = 4, Parent = info })
+	task.defer(fit)
 
-	local buy = Ui.button({ Name = "Buy", Text = "", Sound = "", Font = Theme.Fonts.Display, TextSize = 18, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -10, 1, -10), Size = UDim2.new(1, -164, 0, 46), Parent = row }, "Accent")
-	local coin = CurrencyIcon.onButton(buy, PartShop.Currency, 24)
+	local buy = Ui.button({ Name = "Buy", Text = "", Sound = "", TextSize = 19, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, -10), Size = UDim2.new(1, -20, 0, 48), Parent = tile }, "Accent")
+	local handle = CurrencyIcon.price(buy, o.Currency)
 	local busy, armed = false, false
 	local message: string? = nil
-	local function set()
-		local bought = GameData.IsShopBought(offer.Index)
-		local afford = (GameData.GetCurrencies()[PartShop.Currency] or 0) >= offer.Price
-		buy.Text = if bought then "BOUGHT ✓" elseif message then message elseif armed then "Press again to buy" else Ui.formatNumber(offer.Price)
-		coin.Visible = not (bought or message or armed)
-		buy.TextSize = if message or armed then 14 else 18
-		buy.BackgroundTransparency = if bought or not afford then 0.55 else 0
+	local function missing(): number
+		return o.Price - (GameData.GetCurrencies()[o.Currency] or 0)
 	end
-	table.insert(buttons, { Set = set })
-	set()
+	local function set()
+		if not buy.Parent then
+			return
+		end
+		local done = o.Done()
+		if done then
+			handle.Set(done)
+		elseif message then
+			handle.Set(message)
+		else
+			handle.Set(if armed then "Press again:" else "Buy", o.Price)
+		end
+		handle.Enable(done == nil and missing() <= 0)
+	end
 	local function say(text: string)
 		message = text
 		set()
 		task.delay(2, function()
 			message = nil
-			if buy.Parent then
-				set()
-			end
+			set()
 		end)
 	end
 	buy.Activated:Connect(function()
-		if busy or message or GameData.IsShopBought(offer.Index) then
+		if busy or message or o.Done() then
 			return
 		end
-		if (GameData.GetCurrencies()[PartShop.Currency] or 0) < offer.Price then
+		if missing() > 0 then
 			SoundKit.Play("Error")
-			say(GameData.ErrorText("insufficient", PartShop.Currency))
+			-- "You need (icon) 120 more" doesn't fit a button's one amount, so it says how much is short.
+			handle.Set("Short by", missing())
+			task.delay(2, set)
 			return
 		end
-		if Rarities.Tiers[item.Rarity].Order >= CONFIRM_FROM and not armed then
+		if Rarities.Tiers[o.Rarity].Order >= CONFIRM_FROM and not armed then
 			armed = true
 			SoundKit.Play("Click")
 			set()
 			task.delay(3, function()
 				armed = false
-				if buy.Parent then
-					set()
-				end
+				set()
 			end)
 			return
 		end
 		busy = true
-		local ok, err = GameData.RequestBuyShopPart(stock.Window, offer.Index)
+		local ok, err = o.Buy()
 		busy, armed = false, false
+		SoundKit.Play(if ok then "Upgrade" else "Error")
 		if ok then
-			SoundKit.Play("Upgrade")
-			if buy.Parent then
-				set()
-			end
+			set()
 		else
-			SoundKit.Play("Error")
-			if buy.Parent then
-				say(GameData.ErrorText(err, PartShop.Currency))
-			end
+			say(CurrencyIcon.plain(GameData.ErrorText(err, o.Currency)))
 		end
 	end)
+	set()
+	return set
 end
 
-local function clear(parent: Instance)
-	for _, c in parent:GetChildren() do
-		if c:IsA("GuiObject") then
-			c:Destroy()
-		end
+----------------------------------------------------------------------
+-- Parts
+----------------------------------------------------------------------
+
+local function partOffer(stock: any, offer: any)
+	local item = GameData.ToItem(offer.Component)
+	if not item then
+		return
 	end
+	local lines: { { Text: string, Color: Color3? } } = {
+		{ Text = string.format("Condition %d%%, %s", item.Condition, string.lower(PartMath.conditionLabel(item.Condition))), Color = P.White },
+	}
+	local looks = {}
+	if item.Mutation ~= "None" then
+		table.insert(looks, spaced(item.Mutation) .. " mutation")
+	end
+	if item.Variant ~= "Standard" then
+		table.insert(looks, spaced(item.Variant) .. " finish")
+	end
+	if item.Tag then
+		table.insert(looks, item.Tag)
+	end
+	if #looks > 0 then
+		local style = Theme.GetVariant(if item.Mutation ~= "None" then item.Mutation else item.Variant)
+		table.insert(lines, { Text = table.concat(looks, ", "), Color = if style then style.Color else P.Gold })
+	end
+	local stats = {}
+	for stat, value in item.Stats do
+		table.insert(stats, spaced(stat) .. " " .. Ui.formatNumber(value))
+	end
+	table.sort(stats)
+	table.insert(lines, { Text = table.concat(stats, "\n") })
+	table.insert(partButtons, offerCard(partsGrid, {
+		Order = offer.Index, Name = item.DisplayName, Rarity = item.Rarity, Lines = lines,
+		Badge = if offer.Special then "SPECIAL" elseif offer.Premium then "PREMIUM" else nil,
+		Picture = function(props)
+			return PartIcon.part(props, item.Model or offer.Component)
+		end,
+		Price = offer.Price, Currency = PartShop.Currency,
+		Done = function()
+			return if GameData.IsShopBought(offer.Index) then "Bought ✓" else nil
+		end,
+		Buy = function()
+			return GameData.RequestBuyShopPart(stock.Window, offer.Index)
+		end,
+	}))
 end
+
+----------------------------------------------------------------------
+-- Controllers
+----------------------------------------------------------------------
 
 local function buffText(controller: any): string
 	return string.format("+%d%%", controller.Buff * 100 + 0.5)
 end
 
-local function controllerOffer(stock: any, offer: any, owned: boolean)
+local function controllerOffer(stock: any, offer: any)
 	local controller = Controllers.List[offer.Id]
+	table.insert(controllerButtons, offerCard(offersRow, {
+		Order = offer.Index, Name = controller.Name, Rarity = controller.Rarity,
+		Lines = { { Text = buffText(controller) .. " robot stats", Color = P.SuccessGreen } },
+		Picture = function(props)
+			local back = ScreenKit.box(props)
+			back.BackgroundTransparency = 0
+			back.BackgroundColor3 = P.Steel900:Lerp(Theme.GetRarity(controller.Rarity).Color, 0.16)
+			local icon = ControllerIcon.new({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.86, 0.86), Parent = back }, offer.Id)
+			Ui.make("UIAspectRatioConstraint", { AspectRatio = 1.4, Parent = icon })
+			return back
+		end,
+		Price = controller.Price, Currency = Controllers.Currency,
+		Done = function()
+			return if GameData.GetControllers().Owned[offer.Id] then "Owned ✓" else nil
+		end,
+		Buy = function()
+			return GameData.RequestBuyController(stock.Window, offer.Index)
+		end,
+	}))
+end
+
+local function ownedTile(i: number, id: string, mine: any)
+	local controller = Controllers.List[id]
+	local owned, used = mine.Owned[id] == true, mine.Equipped == id
 	local rarity = Theme.GetRarity(controller.Rarity)
-	local tile = Ui.panel({ Size = UDim2.new(1 / Controllers.Offers, -10, 1, 0), LayoutOrder = offer.Index, BackgroundColor3 = Color3.new(1, 1, 1), Parent = offersRow })
-	Ui.gradient(tile, { P.Steel900:Lerp(rarity.Color, 0.3), P.Steel900 }, false, 90)
-	Ui.styleWith(tile:FindFirstChildOfClass("UIStroke") :: UIStroke, rarity)
-	local icon = ControllerIcon.new({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 16), Size = UDim2.fromOffset(126, 90), Parent = tile }, offer.Id)
-	-- It floats a little.
-	if not Settings.Get("ReduceEffects") then
-		TweenService:Create(icon, TweenInfo.new(1.8 + offer.Index * 0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.new(0.5, 0, 0, 22) }):Play()
+	local tile = Ui.button({ Name = id, Text = "", Sound = "", LayoutOrder = i, BackgroundTransparency = if owned then 0 else 0.6, Parent = ownedRow }, "Ghost")
+	local stroke = tile:FindFirstChildOfClass("UIStroke") :: UIStroke
+	if used then
+		stroke.Color, stroke.Thickness = P.SuccessGreen, 3
+	elseif owned then
+		stroke.Color = rarity.Color
 	end
-	Ui.label({ Text = controller.Name, Font = Theme.Fonts.Heading, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = false, Position = UDim2.fromOffset(0, 118), Parent = tile })
-	Ui.styleWith(Ui.label({ Text = controller.Rarity, TextSize = Theme.TextSize.Small, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 138), Parent = tile }), rarity)
-	Ui.label({ Text = buffText(controller) .. " robot stats", Font = Theme.Fonts.Display, TextSize = 16, TextColor3 = P.SuccessGreen, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 158), Parent = tile })
-	local buy = Ui.button({ Text = if owned then "OWNED ✓" else Ui.formatNumber(controller.Price), Sound = "", Font = Theme.Fonts.Display, TextSize = 17, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -20, 0, 42), Parent = tile }, if owned then "Ghost" else "Accent")
-	if owned then
-		buy.BackgroundTransparency = 0.5
-		return
-	end
-	local coin = CurrencyIcon.onButton(buy, Controllers.Currency)
-	if (GameData.GetCurrencies()[Controllers.Currency] or 0) < controller.Price then
-		buy.BackgroundTransparency = 0.55
-	end
-	local busy, armed = false, false
-	local function say(text: string, seconds: number, after: (() -> ())?)
-		buy.Text, buy.TextSize, coin.Visible = text, 13, false
-		task.delay(seconds, function()
-			if after then
-				after()
-			end
-			if buy.Parent and buy.Text == text then
-				buy.Text, buy.TextSize, coin.Visible = Ui.formatNumber(controller.Price), 17, true
-			end
-		end)
-	end
-	buy.Activated:Connect(function()
-		if busy then
-			return
-		end
-		if (GameData.GetCurrencies()[Controllers.Currency] or 0) < controller.Price then
+	local icon = ControllerIcon.new({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -20), Size = UDim2.new(0.8, 0, 1, -50), Parent = tile }, id, not owned)
+	Ui.make("UIAspectRatioConstraint", { AspectRatio = 1.4, Parent = icon })
+	ScreenKit.center({ Text = buffText(controller), Font = Theme.Fonts.Display, TextSize = 15, TextColor3 = if owned then P.White else P.Steel400, Position = UDim2.new(0, 0, 1, -40), Size = UDim2.new(1, 0, 0, 18), Parent = tile })
+	ScreenKit.center({ Text = if used then "In use" elseif owned then "Use" else "Not yours", Font = Theme.Fonts.Heading, TextSize = 14, TextColor3 = if used then P.SuccessGreen elseif owned then P.ElectricBlue else P.Steel400, Position = UDim2.new(0, 0, 1, -22), Size = UDim2.new(1, 0, 0, 17), Parent = tile })
+	tile.Activated:Connect(function()
+		if not owned then
 			SoundKit.Play("Error")
-			say(GameData.ErrorText("insufficient", Controllers.Currency), 2)
 			return
 		end
-		if Rarities.Tiers[controller.Rarity].Order >= CONFIRM_FROM and not armed then
-			armed = true
-			SoundKit.Play("Click")
-			say("Press again to buy", 3, function()
-				armed = false
-			end)
-			return
-		end
-		busy = true
-		local ok, err = GameData.RequestBuyController(stock.Window, offer.Index)
-		busy = false
-		SoundKit.Play(if ok then "Upgrade" else "Error")
-		if not ok and buy.Parent then
-			say(GameData.ErrorText(err, Controllers.Currency), 2)
-		end
+		SoundKit.Play("Equip")
+		GameData.RequestEquipController(if used then nil else id)
 	end)
 end
 
 local function renderControllers(stock: any)
 	local mine = GameData.GetControllers()
-	-- Build again only when something on the page changed.
 	local key = { tostring(stock.Window), tostring(mine.Equipped) }
 	for _, id in Controllers.Order do
 		table.insert(key, if mine.Owned[id] then "1" else "0")
 	end
-	local money = GameData.GetCurrencies()[Controllers.Currency] or 0
-	for _, offer in stock.Controllers do
-		table.insert(key, if money >= Controllers.List[offer.Id].Price then "y" else "n")
-	end
 	local now = table.concat(key, ",")
 	if now == controllersShown then
+		for _, set in controllerButtons do
+			set()
+		end
 		return
 	end
 	controllersShown = now
-	clear(offersRow)
-	clear(ownedRow)
+	table.clear(controllerButtons)
+	ScreenKit.clear(offersRow)
+	ScreenKit.clear(ownedRow)
 	for _, offer in stock.Controllers do
-		controllerOffer(stock, offer, mine.Owned[offer.Id] == true)
+		controllerOffer(stock, offer)
 	end
 	for i, id in Controllers.Order do
-		local controller = Controllers.List[id]
-		local owned, used = mine.Owned[id] == true, mine.Equipped == id
-		local rarity = Theme.GetRarity(controller.Rarity)
-		local tile = Ui.button({ Text = "", Sound = "", LayoutOrder = i, BackgroundTransparency = if owned then 0 else 0.6, Parent = ownedRow }, "Ghost")
-		local stroke = tile:FindFirstChildOfClass("UIStroke") :: UIStroke
-		if used then
-			stroke.Color, stroke.Thickness = P.SuccessGreen, 2.5
-		elseif owned then
-			stroke.Color = rarity.Color
-		end
-		ControllerIcon.new({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(59, 42), Parent = tile }, id, not owned)
-		Ui.label({ Text = buffText(controller), Font = Theme.Fonts.Display, TextSize = 14, TextColor3 = if owned then rarity.Color else P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 58), Parent = tile })
-		Ui.label({ Text = if used then "In use" elseif owned then "Use" else controller.Rarity, TextSize = 12, TextWrapped = false, TextColor3 = if used then P.SuccessGreen elseif owned then P.White else P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 76), Parent = tile })
-		tile.Activated:Connect(function()
-			if not owned then
-				SoundKit.Play("Error")
-				return
-			end
-			SoundKit.Play("Equip")
-			GameData.RequestEquipController(if used then nil else id)
-		end)
+		ownedTile(i, id, mine)
 	end
 end
 
-local HINTS = {
-	Parts = "What you see is exactly what you get. Each part can be bought once.",
-	Controllers = "The controller in use lifts every robot stat but weight. Timing still wins fights.",
-}
+----------------------------------------------------------------------
 
 function Screen.Tab(name: string)
 	for key, page in pages do
 		page.Visible = key == name
-		tabs[key].TextColor3 = if key == name then P.Gold else P.Steel400
-		;(tabs[key]:FindFirstChildOfClass("UIStroke") :: UIStroke).Color = if key == name then P.Gold else P.Steel600
 	end
-	hint.Text = HINTS[name]
+	markTab(name)
 end
 
 local function render()
 	local stock = GameData.GetShop()
 	if not stock then
-		clock.Text = "Opening the shop..."
 		return
 	end
+	if waiting then
+		waiting:Destroy()
+		waiting = nil
+	end
 	renderControllers(stock)
-	if shown == stock.Window then
-		for _, b in buttons do
-			b.Set()
+	if partsShown == stock.Window then
+		for _, set in partButtons do
+			set()
 		end
 		return
 	end
-	shown = stock.Window
-	table.clear(buttons)
-	clear(list)
+	partsShown = stock.Window
+	table.clear(partButtons)
+	ScreenKit.clear(partsGrid)
 	for _, offer in stock.Offers do
-		offerRow(stock, offer)
+		partOffer(stock, offer)
 	end
 end
 
 function Screen.Build(container: Frame)
-	for i, name in { "Parts", "Controllers" } do
-		tabs[name] = Ui.button({ Text = if name == "Parts" then "🔧 Parts" else "🎮 Controllers", Sound = "Tab", Position = UDim2.fromOffset((i - 1) * 158, 0), Size = UDim2.fromOffset(150, 36), Parent = container }, "Ghost")
-		tabs[name].Activated:Connect(function()
-			Screen.Tab(name)
-		end)
-	end
-	hint = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Position = UDim2.fromOffset(2, 44), Parent = container })
-	clock = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextColor3 = P.Gold, Position = UDim2.new(0.6, 0, 0, 4), Size = UDim2.new(0.4, -10, 0, 0), Parent = container })
-	clock.TextXAlignment = Enum.TextXAlignment.Right
-	list = Ui.make("ScrollingFrame", {
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 70),
-		Size = UDim2.new(1, 0, 1, -70),
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 6,
-		ScrollBarImageColor3 = P.Steel600,
-		Parent = container,
-	})
-	local grid = Ui.make("UIGridLayout", { CellSize = UDim2.new(0.5, -12, 0, 182), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
-	-- One column where two would be too narrow (phones held upright).
-	local function fit()
-		grid.CellSize = if list.AbsoluteSize.X < 620 then UDim2.new(1, -12, 0, 182) else UDim2.new(0.5, -12, 0, 182)
-	end
-	list:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-	fit()
+	local tabs = ScreenKit.box({ Name = "Tabs", Position = UDim2.fromOffset(2, 0), Size = UDim2.new(0, 340, 0, 46), Parent = container })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.5, -8, 1, 0), CellPadding = UDim2.fromOffset(8, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabs })
+	markTab = ScreenKit.choices(tabs, { { Id = "Parts", Text = "Parts" }, { Id = "Controllers", Text = "Controllers" } }, Screen.Tab)
+	InfoPanel.button(container, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -3, 0, 1) }, function()
+		InfoPanel.open(container, "The Shop", {
+			{ Title = "What you see is what you get", Text = "Condition, mutation, finish and stats are already rolled. You can buy each part once." },
+			{ Title = "New stock", Text = string.format("Everything changes every %d minutes, for everyone on the server.", PartShop.RestockSeconds // 60) },
+			{ Title = "Controllers", Text = "Yours forever. The one in use lifts every robot stat but weight." },
+		})
+	end)
+	clock = ScreenKit.text({ Text = "", Font = Theme.Fonts.Display, TextSize = 18, TextColor3 = P.Gold, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -58, 0, 0), Size = UDim2.new(1, -420, 0, 46), Parent = container })
 
-	local controllers = Ui.make("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 70), Size = UDim2.new(1, 0, 1, -70), CanvasSize = UDim2.fromOffset(0, 396), ScrollBarThickness = 6, ScrollBarImageColor3 = P.Steel600, Parent = container })
-	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 4), Parent = controllers })
-	offersRow = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 240), Parent = controllers })
-	Ui.list(offersRow, Enum.FillDirection.Horizontal, 14, Enum.HorizontalAlignment.Center)
-	Ui.label({ Text = "MY CONTROLLERS", Font = Theme.Fonts.Display, TextSize = 13, TextColor3 = P.Steel400, Position = UDim2.fromOffset(2, 258), Parent = controllers })
-	ownedRow = Ui.make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 282), Size = UDim2.new(1, 0, 0, 100), Parent = controllers })
-	Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / #Controllers.Order, -8, 1, 0), CellPadding = UDim2.fromOffset(8, 0), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center, Parent = ownedRow })
-	pages.Parts, pages.Controllers = list, controllers
+	local parts = ScreenKit.box({ Name = "Parts", Position = UDim2.fromOffset(0, 56), Size = UDim2.new(1, 0, 1, -56), Parent = container })
+	partsGrid = ScreenKit.box({ Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), Parent = parts })
+	local grid = Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = partsGrid })
+
+	-- Three offers and, under them, the ones there are with the player's own lit up.
+	local controllers = ScreenKit.box({ Name = "Controllers", Position = UDim2.fromOffset(0, 56), Size = UDim2.new(1, 0, 1, -56), Parent = container })
+	offersRow = ScreenKit.box({ Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 0.56, -4), Parent = controllers })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / Controllers.Offers, -8, 1, 0), CellPadding = UDim2.fromOffset(12, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = offersRow })
+	ScreenKit.text({ Text = "My controllers", Font = Theme.Fonts.Display, TextSize = 17, Position = UDim2.new(0, 4, 0.56, 4), Size = UDim2.new(1, 0, 0, 24), Parent = controllers })
+	ownedRow = ScreenKit.box({ Position = UDim2.new(0, 2, 0.56, 32), Size = UDim2.new(1, -4, 0.44, -36), Parent = controllers })
+	Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / #Controllers.Order, -8, 1, 0), CellPadding = UDim2.fromOffset(9, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = ownedRow })
+
+	pages.Parts, pages.Controllers = parts, controllers
+	-- Three beside each other; two on a phone held upright.
+	ScreenKit.onNarrow(container, 760, function(narrow)
+		grid.CellSize = if narrow then UDim2.new(1 / 2, -6, 1 / 3, -8) else UDim2.new(1 / 3, -8, 1 / 2, -6)
+	end)
 	Screen.Tab("Parts")
+	waiting = ScreenKit.empty(parts, "Opening the shop...")
 	render()
 	task.spawn(function()
 		while container.Parent do
