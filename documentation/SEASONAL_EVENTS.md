@@ -35,7 +35,7 @@ When two windows overlap, the season with the higher `Priority` wins.
 
 **Frostforge Festival (Winter):**
 - Snowy workshop, a frost tree with gifts, and string lights around the hub.
-- Gifts currency, Gift Forge machine, Advent-style daily login rewards.
+- Gifts currency, Gift Forge machine.
 - Frost Titan boss and Winter Cup tournament.
 - Season boost: Luck +0.1. (Frozen-themed parts would need per-mutation odds in Core.)
 - New Year's countdown falls inside this window (1–6 Jan).

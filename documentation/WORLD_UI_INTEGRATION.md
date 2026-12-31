@@ -120,7 +120,7 @@ Notes:
 
 ### Fight screen
 
-`UI/Screens/Fight.luau` (nav button **Fight**, key **G**, and the Fights station) is the menu for Person 2's combat. It only calls `Shared.Combat.CombatNet` (contract §12) and draws what the server sends back; the server decides every fight and unlock.
+`UI/Screens/Fight.luau` (the big **FIGHT** button, key **G**) is the menu for Person 2's combat. It only calls `Shared.Combat.CombatNet` (contract §12) and draws what the server sends back; the server decides every fight and unlock.
 
 | Tab | What it does | CombatNet calls |
 |---|---|---|
@@ -158,13 +158,13 @@ The Craft screen (once called Machines) shows the odds `GetMachines()` returns. 
 ## The world
 
 `tools/WorldBuilder.luau` builds `Workspace.IRONCLASH_World`: one round, connected floor (radius 176) with a fence, and no bridge.
-- **Hub** in the middle: the champion robot under a lit canopy, a lamp-post ring, and 8 stations facing the centre (Fights, Upgrades, Collection, Events, Trading, Robots, Storage, Craft) plus the parts shop. The gap at the back of the hub is for the giant Christmas tree.
+- **Hub** in the middle: an open plaza with a flat IRONCLASH emblem, lines from it to the ten welding places, painted paths to the ten rings, and lamps, benches and planters set evenly round it. There are no shop stations and no statue: every screen opens from the HUD. The giant Christmas tree stands at the back.
 - **Ten fight rings** around the edge, one per player in a 10-player server. Each has a canvas, ropes, two floodlight towers, a hanging four-sided scoreboard, a name sign and a bleacher with 7 robot spectators.
 - **Rings are for watching only:** four invisible solid walls (26 studs tall) just outside the ropes. Walking up to a ring spectates its fight.
 - **Detail:** crate stacks and barrels, steaming floor vents, cables between the floodlights and on the floor, oil stains.
 - **City** (`buildBackdrop`): works, towers and high-rises in three rows round the fence, a giant robot under construction behind the tree, and an elevated train that `World/SkyTrain` drives round (parked with Reduce effects). Scenery only: no collisions, shadows or rays, about 1,100 parts.
 - **Two billboards** between the hub and the rings.
-- **Winter set:** the giant tree (near the middle) with fairy lights and the Daily Gift stand, gifts, two small trees and snow robots by the spawn, candy canes, garlands, rope lights and candy canes at every ring, small trees between the rings, snow on roofs, drifts along the fence. `DecorationService` puts it out only during the Winter season.
+- **Winter set:** the giant tree (near the middle) with fairy lights and gifts, two small trees and snow robots by the spawn, candy canes, garlands, rope lights and candy canes at every ring, small trees between the rings, snow on roofs, drifts along the fence. `DecorationService` puts it out only during the Winter season.
 - **Halloween set:** pumpkins at the lamp posts and tombstones between the rings.
 
 Prompts have an `OpensScreen` attribute naming the UI screen they open (no attribute: "Coming soon").
@@ -175,7 +175,7 @@ Hooks for other owners:
 - **Spectators:** Models tagged `Spectator` with `RingId`. `World/Crowd` animates them on the client: a gentle sway when the ring is empty, eased hops and waving during a fight, and both arms up at the end. Each robot has its own timing and only moves up and down on its own spot.
 - `WeatherAccent` tag on lights and neon parts, which the weather presenter recolours.
 
-**No overlaps.** `WorldBuilder.FindOverlaps(roots)` lists objects (Models) whose boxes sit inside each other; `Build()` checks the world on its own and with each season's set, and warns about each one. Flat dressing (floor, fence, cables, stains, bulbs, snow caps) isn't checked. `tests/Cases/World_Layout_Test` checks the rings, walls, screens, prompts and that there are no overlaps.
+**No clipping.** `tests/WorldAudit` looks at every part for pieces inside each other, flickering faces and floating or buried pieces; `World_Layout_Test` runs it on the plain, Winter and Halloween maps and on every welding station level. `WorldBuilder.FindOverlaps(roots)` lists objects (Models) whose boxes sit inside each other; `Build()` checks the world on its own and with each season's set, and warns about each one. Flat dressing (floor, fence, cables, stains, bulbs, snow caps) isn't checked. `tests/Cases/World_Layout_Test` checks the rings, walls, screens, prompts and that there are no overlaps.
 
 **Max Players must be 10:** set it on the Creator Dashboard (the place → Max Players). Scripts can't.
 
@@ -183,8 +183,8 @@ Hooks for other owners:
 
 - `WorldBuilder` makes ten `WeldSlots` around the spawn and the station models in `ServerStorage.IRONCLASH_WeldStations` (four basic stations; `Services/StationLooks` dresses them so all twelve levels look different). `Services/WeldStations` gives each player a slot, the hood and the torch; `World/WeldFx` draws the arc, sparks and sign on each client.
 - `World/RingFights` replays nearby fights in their rings and flies two drones per ring (`Shared/Combat/DroneCam`, springs only, stays above the ropes). `World/LiveBoard` shows the active drone's picture on both billboards; with no fight on, the champion warms up.
-- `Services/ShopStall` builds the parts shop where the Showcase used to be, between Trading and Robots, with a stock yard and a repair yard on its sides; `World/ShopStall` shows the stock, the dealer and the countdown. `World/CrowdSound` plays the crowd.
-- `World/ChampionStatue`: any part tagged `ChampionStatue` (attribute `Scale`) gets the shadow-boxing champion.
+- `World/CrowdSound` plays the crowd.
+- `World/ShadowBoxer` draws the boxer that warms up on the billboards.
 - Everything calms down with "Reduce effects".
 
 ## Screens and navigation
@@ -195,10 +195,8 @@ Hooks for other owners:
 - **HUD:** five big buttons, Robots, Craft, Fight, Collection, Events (right column on desktop, bottom row on touch), and a small gear for Settings at the top right. Every screen uses the same window and close button, and switching screens slides the new one in.
 - **Robots** (`UI/Screens/Robots`) is the old Inventory and Robots screens in one: parts on the left (filters, level and condition on each card, a "+" by the count that sells space (`Components/SpacePopup`), picking by rarity to salvage or sell with PartMath totals; locked and equipped parts can't be picked, Mythic-or-better and serialized parts ask twice), presets and slots on the right (Delete is confirmed and disabled for the last preset), and the selected part's condition, level, stats, Equip, Upgrade with its cost, and Lock. Confirmations use `UI/Lib/Dialog`.
 - **Craft** (`UI/Screens/Craft`, the old Machines screen). Only the names players see changed; remotes and pool ids are the same. A first find at a new rarity pops up "Collection reward!" when `DiscoveryReward > 0`.
-- **Collection:** tap a part line to see its achievements: each rarity earned, or the Credits still waiting.
-- **Daily Gift** (`UI/Screens/Daily`): Person 4's seven-day calendar, opened by the giant tree's gift and by the HUD's "Daily gift ready" chip.
+- **Collection:** tap a part line to see its rewards: each rarity earned, or the Credits still waiting.
 - **Players** (`UI/Screens/Players`, key P): stats card, search by username, leaderboards. Clicking another player (`World/PlayerClick`) opens their card.
-- **Gifts:** the Daily screen now shows this week's seven gifts and a bar with the month's five.
 - **Shop:** a Controllers tab beside Parts, with the ones you own.
 - **Icons:** `UI/Components/CurrencyIcon` draws and animates the three currencies; use it instead of emoji.
 - **Weather chip:** always shows the weather with its boost.
@@ -222,15 +220,8 @@ By default it only replaces its own two folders, `Workspace.IRONCLASH_World` and
 
 ### Putting the world into the shared place
 
-Do this **after** PR #3 is merged into `main`, so the stations' screens and world events exist there too, and with Person 1's agreement:
+Do this **after** PR #3 is merged into `main`, so the screens and world events exist there too, and with Person 1's agreement:
 1. Person 1 syncs `main` into the shared place as usual.
 2. One person (only one, so two copies are never built at once) runs `Build()` in Edit mode, checks the hub and arena, then decides with the team whether to also run `RemoveDefaults` and `SetLighting`.
 3. Team Create saves it to Roblox automatically. Rerunning `Build()` replaces only the builder's own folders, so hand edits made inside `IRONCLASH_World` are lost on a rerun: make lasting changes in `tools/WorldBuilder.luau` instead.
 
-## Not built yet (waiting on backends)
-
-These screens need data or remotes that no one has defined yet:
-- upgrades, tournaments, leaderboards
-- trading, the seasonal shop, social inspection of other players' robots
-
-The stations for them are already in the hub and say "Coming soon". Build each screen once its backend contract is in `SHARED_CONTRACTS.md`.

@@ -38,7 +38,7 @@ Sounds.Takes = {
 -- Roblox ones at 50-190), so the numbers here and in Library and Fallback even them out: buttons quietest, then
 -- steps, then punches, then knockouts.
 Sounds.Volume = {
-	Hover = 0.18, Click = 0.45, Tab = 0.4, Swing = 0.45, Step = 0.4, HeavyStep = 0.22, TeaserRise = 0.5, TeaserHit = 0.5, StatueSwing = 0.35, WeldLoop = 0.35, DroneLoop = 0.12,
+	Hover = 0.18, Click = 0.45, Tab = 0.4, Swing = 0.45, Step = 0.4, HeavyStep = 0.22, TeaserRise = 0.5, TeaserHit = 0.5, WeldLoop = 0.35, DroneLoop = 0.12,
 	WindLoop = 0.3, CrowdCheer = 0.6, CrowdRoar = 0.75, CrowdOoh = 0.5, CrowdGasp = 0.5, WeldTap = 0.5, CapsuleShake = 0.5,
 } :: { [string]: number }
 Sounds.DefaultVolume = 0.7
@@ -98,7 +98,7 @@ Sounds.Fallback = {
 	Equip = clunk, Unequip = clunk, Lock = clunk, Salvage = heavy, CapsuleShake = clunk, BatchTick = tick,
 	Reveal1 = rise, Reveal2 = rise, Reveal3 = rise, Reveal4 = rise, Reveal5 = rise,
 	WeldTap = tick, WeldCrit = rise, ScrapDrop = clunk, GearOn = clunk, BuildStart = clunk,
-	Swing = swish, SwingHeavy = swish, SwingTitan = swish, StatueSwing = swish, Dodge = swish,
+	Swing = swish, SwingHeavy = swish, SwingTitan = swish, Dodge = swish,
 	Jab = hit, Cross = hit, Block = clunk, Stagger = clunk, Step = { { "action_footsteps_plastic.mp3", 0.8, 0.5 } },
 	Heavy = heavy, Crit = heavy, TitanHit = boom, InfernoHit = boom, KO = boom, EmpBurst = boom, ArmorBreak = heavy,
 	Bell = rise, RoundEnd = rise, Victory = rise, Defeat = clunk,
