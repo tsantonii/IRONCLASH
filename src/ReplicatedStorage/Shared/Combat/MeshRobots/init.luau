@@ -23,6 +23,7 @@
 	  MeshRobots.Preload({ id })          gets bodies ready in the background, after anything that is waited for
 	  MeshRobots.Hold(id, instance)       this body is in use until `instance` is destroyed
 	  MeshRobots.IsPart(id), Looks(id), Anchors(id)   about a robot part, without loading it
+	  MeshRobots.Works()                  false: switched off, or this game can't make meshes
 	  MeshRobots.Triangles() -> number    in all the bodies that are loaded
 	  MeshRobots.Decode(data, at)         one chunk's numbers (pure, for tests)
 ]]
@@ -108,6 +109,11 @@ end
 
 function MeshRobots.Has(id: any): boolean
 	return MeshRobots.Enabled and supported ~= false and type(id) == "string" and not failed[id] and (Index[id] ~= nil or part(id) ~= nil)
+end
+
+-- Can robots wear models here at all (as far as anybody knows yet)?
+function MeshRobots.Works(): boolean
+	return MeshRobots.Enabled and supported ~= false
 end
 
 function MeshRobots.Get(id: string): Body?
@@ -315,10 +321,21 @@ end
 -- Devices give editable meshes a fixed amount of memory (a desktop: about a dozen whole robots, measured 2026-12-22).
 local NO_MEMORY = "no memory left for meshes"
 
--- This device has less than we thought: what is loaded, and as much of the next one as was made.
+-- This device has less than we thought: what is loaded, and as much of the next one as was made. Other programs may
+-- have taken the memory only for a while, so later it tries for a little more again.
+local HOPE_SECONDS = 90
 local made = 0
+local most, learned = MeshRobots.Limit, nil :: { Limit: number, At: number }?
 local function learn()
-	MeshRobots.Limit = math.clamp(MeshRobots.Triangles() + made, 12000, MeshRobots.Limit)
+	MeshRobots.Limit = math.min(MeshRobots.Limit, math.max(MeshRobots.Triangles() + made, 12000))
+	learned = { Limit = MeshRobots.Limit, At = os.clock() }
+end
+
+local function hope()
+	if learned and learned.Limit == MeshRobots.Limit and os.clock() - learned.At > HOPE_SECONDS then
+		MeshRobots.Limit = math.min(MeshRobots.Limit * 1.2, most)
+		learned = if MeshRobots.Limit < most then { Limit = MeshRobots.Limit, At = os.clock() } else nil
+	end
 end
 
 local function buildPart(data: buffer, chunks: { any }, spec: any, half: any, prism: boolean, shape: RobotClearance.Shape?): (MeshPart, any)
@@ -510,6 +527,7 @@ end
 
 -- Lets go of the longest unused bodies until this many triangles fit; false (and nothing changed) when they can't.
 function makeRoom(need: number): boolean
+	hope()
 	if inUse() + need > MeshRobots.Limit then
 		return false
 	end
@@ -536,6 +554,7 @@ end
 
 -- Is there room for this many triangles without taking anything from a robot in sight?
 function MeshRobots.Room(need: number): boolean
+	hope()
 	return MeshRobots.Enabled and inUse() + need < MeshRobots.Limit
 end
 

@@ -189,6 +189,7 @@ local SPRING_MAX = 0.3 -- radians
 local REACT_MAX = 0.75
 local FREE_UP, FREE_DOWN = 14, 9 -- how fast a clip gets a foot to itself, and gives it back (whole feet a second)
 local DROP_SOFT = 0.06 -- studs before a leg is straight that the hips start to give
+local ROLL_SPEED = 10 -- radians a second a boot rolls onto its toe or heel, at most
 local STEP_MAX = 1 / 60 -- springs are stepped at least this finely
 local SNAP = 6 -- moved further than this in one frame: put down there, not walked
 local THIGH_BONE = 1.1
@@ -805,8 +806,11 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 		local free = spots[side].Free
 		if free > 0 then -- the clip has lifted this foot itself: a kick, a jump
 			f.P = f.P:Lerp(p, free)
-			f.S = nil
-			f.Up = math.max(0, (base * spots[side].At).Y - base.Position.Y) * free
+			local up = math.max(0, (base * spots[side].At).Y - base.Position.Y)
+			f.Up = if f.S then f.Up + (up - f.Up) * free else up * free -- in the middle of a step it goes over into the clip
+			if free > 0.95 then
+				f.S = nil
+			end
 		end
 		footAt[side] = base:PointToObjectSpace(Vector3.new(f.P.X, base.Position.Y, f.P.Z) + Vector3.new(0, f.Up, 0))
 	end
@@ -838,9 +842,11 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 			local short, soft = -to.Y - math.sqrt(reach * reach - across * across), DROP_SOFT * s
 			short = if short > soft then short else math.max(0, short + soft) ^ 2 / (4 * soft)
 			drop = math.max(drop, short * (1 - spots[side].Free))
-			-- And no knee folds until the shin lies in the floor.
-			local near = self.Crouch * s - to.Magnitude + soft
-			rise = math.max(rise, math.min(math.max(0, near), near * near / (4 * soft)) * (1 - spots[side].Free))
+			-- And no knee folds until the shin lies in the floor. (A dance may kneel.)
+			if dance == nil then
+				local near = self.Crouch * s - to.Magnitude + soft
+				rise = math.max(rise, math.min(math.max(0, near), near * near / (4 * soft)) * (1 - spots[side].Free))
+			end
 		end
 	end
 	shift -= Vector3.new(0, (math.min(drop, 0.7 * s) - rise) * w, 0)
@@ -859,6 +865,9 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 			local least = rollFor(hip, foot, ahead[side], boot, reach, s, most)
 			if math.abs(least) > math.abs(roll) then
 				roll = least
+			end
+			if f.Rolled and not (walking or jump) then
+				roll = f.Rolled + math.clamp(roll - f.Rolled, -ROLL_SPEED * dt, ROLL_SPEED * dt)
 			end
 			f.Rolled = roll
 			thigh, shin = solve(hips, hip, joints["Shin" .. side].Joint, ankleOver(foot, ahead[side], roll, boot, s), forward, s, bone)

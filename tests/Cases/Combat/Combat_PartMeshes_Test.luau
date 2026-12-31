@@ -261,10 +261,13 @@ return function(t)
 		task.wait()
 		local limit = MeshRobots.Limit
 		MeshRobots.Limit = 200
-		expect.truthy(MeshRobots.Load("Systems_Omega_Patch") ~= nil, "fits once the others are gone")
-		expect.equal(MeshRobots.Get("Shell_Vector_Lite"), nil)
-		expect.equal(MeshRobots.Load("Shell_Vector_Lite", nil, true), nil)
-		MeshRobots.Limit = limit
+		local patch = MeshRobots.Load("Systems_Omega_Patch")
+		local gone = MeshRobots.Get("Shell_Vector_Lite") == nil
+		local again = MeshRobots.Load("Shell_Vector_Lite", nil, true)
+		MeshRobots.Limit = limit -- before anything can fail: every later test needs the room
+		expect.truthy(patch ~= nil, "fits once the others are gone")
+		expect.truthy(gone, "the others left")
+		expect.equal(again, nil)
 	end)
 
 	t.test("when room runs short a humble robot gives way, and a full model becomes a light one", function()

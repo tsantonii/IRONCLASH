@@ -235,13 +235,16 @@ end
 
 -- Putting on a modelled body takes a few milliseconds: in pictures they do it one per frame, not a whole page at once.
 local TURN_SECONDS = 0.012
-local lastTurn = 0
+local lastTurn, taken = 0, false
 local function myTurn(): boolean
-	local now = os.clock()
-	if now - lastTurn < TURN_SECONDS then
+	if taken or os.clock() - lastTurn < TURN_SECONDS then
 		return false
 	end
-	lastTurn = now
+	taken = true -- until the next frame, however long putting it on takes
+	lastTurn = os.clock()
+	task.delay(0, function()
+		taken = false
+	end)
 	return true
 end
 
@@ -297,6 +300,7 @@ function RobotRig.new(visual: any, options: any?)
 	end
 	-- The same for a player's robot: all its parts at once.
 	local set = if next(modelled) and opts.Plain ~= true then PartMeshes.request(modelled, (opts.Detail or 1) < 1) else nil
+	self.Short = set == nil and opts.Plain ~= true and next(modelled) ~= nil and MeshRobots.Works() -- a part failed a moment ago
 	local dressed = meshId ~= nil or (set ~= nil and PartMeshes.ready(set) and (opts.Wait ~= true or myTurn()))
 	local hidden = (wanted ~= nil or set ~= nil) and not dressed and opts.Wait == true
 	self.Ready = not hidden
@@ -393,13 +397,11 @@ function RobotRig.new(visual: any, options: any?)
 		self:_wear(meshId)
 	elseif set and dressed then
 		self:_wearParts(set)
-	elseif wanted or set then
-		self:_await(wanted, set, if hidden then function() return RobotRig.new(visual, { Scale = opts.Scale, Direct = true, Parent = Instance.new("Folder"), Detail = opts.Detail }) end else nil)
 	end
 	self._cframes = table.create(#self._parts)
 	self._world = {}
 	self._careful = (opts.Detail or 1) >= 0.5 -- far away nobody sees an arm touch a chest
-	self._room = { L = { X = Vector3.zero, V = Vector3.zero }, R = { X = Vector3.zero, V = Vector3.zero } } -- how far each arm has given way
+	self._room = { L = { X = Vector3.zero, V = Vector3.zero, Want = Vector3.zero }, R = { X = Vector3.zero, V = Vector3.zero, Want = Vector3.zero } } -- how far each arm has given way
 	self._armJoints = { L = {}, R = {} }
 
 	self.Base = CFrame.new()
@@ -431,6 +433,9 @@ function RobotRig.new(visual: any, options: any?)
 	self:Play("Idle", { Fade = 0 })
 	self.Model.Parent = parent
 	self:Step(0)
+	if not dressed and (wanted or set) then -- last: what it waits for may be there already, and then it is put on at once
+		self:_await(wanted, set, if hidden then function() return RobotRig.new(visual, { Scale = opts.Scale, Direct = true, Parent = Instance.new("Folder"), Detail = opts.Detail }) end else nil)
+	end
 	return self
 end
 
@@ -1032,11 +1037,15 @@ end
 function RobotRig:_makeRoom(pose: any, dt: number)
 	local rot, by, s = pose.Rot, self._byName, self.Scale
 	local jump = dt <= 0 or dt > 0.3
+	self._turn = if self._turn == "L" then "R" else "L" -- at a good frame rate the arms are felt by turns; the spring evens it out
 	for _, side in SIDES do
-		local arm, places = "UpperArm" .. side, self._armJoints[side]
-		places.Shoulder, places.Elbow, places.Neck = by[arm].Joint / s, by["Forearm" .. side].Joint / s, by.Head.Joint / s
-		local want = self._clearance:Arm(side, rot[arm], places, rot["Forearm" .. side], rot.Head)
-		local give = self._room[side]
+		local arm, give = "UpperArm" .. side, self._room[side]
+		if jump or dt > 0.02 or side == self._turn then
+			local places = self._armJoints[side]
+			places.Shoulder, places.Elbow, places.Neck = by[arm].Joint / s, by["Forearm" .. side].Joint / s, by.Head.Joint / s
+			give.Want = self._clearance:Arm(side, rot[arm], places, rot["Forearm" .. side], rot.Head)
+		end
+		local want: Vector3 = give.Want
 		if jump then
 			give.X, give.V = want, Vector3.zero
 		else -- a critically damped spring, exactly

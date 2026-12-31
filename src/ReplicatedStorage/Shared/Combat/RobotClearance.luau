@@ -37,6 +37,7 @@ RobotClearance.Tilt = TILT
 local FEELS = { ForearmL = true, ForearmR = true }
 local SOLID = { Torso = true, Head = true, ForearmL = true, ForearmR = true }
 local CAPE = -0.5 -- what hangs from the chest below here is cloth: it doesn't hold a lying robot up
+local TAIL = 0.9 -- nor does what sticks out behind the hips
 
 export type Shape = { [string]: { Cells: { [number]: boolean }, Hull: { Vector3 }, Far: { number } } }
 type Field = { X: number, Y: number, Z: number, NX: number, NY: number, NZ: number, Value: { number }, Middle: Vector3, Radius: number }
@@ -73,7 +74,7 @@ function RobotClearance.Add(shape: Shape, joint: string, verts: { Vector3 }, fac
 			end
 			seen[n] = true
 			local v = verts[n]
-			if v.Y > least then
+			if v.Y > least and not (joint == "Hips" and v.Z > TAIL) then
 				for d, way in DIRECTIONS do
 					local at = v:Dot(way)
 					if at > far[d] then
@@ -307,8 +308,10 @@ function RobotClearance:_worked(): Worked
 			for at in cells do
 				local x, y, z = place(at)
 				local p = Vector3.new(x, y, z) * CELL
-				table.insert(feel.Points, p)
-				table.insert(feel.Deep, (deep(own :: Field, p) or 0) + HALF - TOUCH)
+				if (x + y + z) % 2 == 0 then -- like the black fields of a chessboard: half the work, and nothing slips between
+					table.insert(feel.Points, p)
+					table.insert(feel.Deep, (deep(own :: Field, p) or 0) + HALF - TOUCH)
+				end
 				work.Reach = math.max(work.Reach, p.Magnitude)
 			end
 		end

@@ -406,4 +406,21 @@ function Probe.spikes(frames: { { [string]: Vector3 } }, least: number): { any }
 	return out
 end
 
+-- Where a point shakes: pushed one way, back, and the same way again in consecutive frames, each push at least `least`.
+function Probe.trembles(frames: { { [string]: Vector3 } }, least: number): { any }
+	local out = {}
+	for name in FELT do
+		local before, last = Vector3.zero, Vector3.zero
+		for i = 2, #frames - 1 do
+			local now = frames[i + 1][name] - 2 * frames[i][name] + frames[i - 1][name]
+			local much = math.min(before.Magnitude, last.Magnitude, now.Magnitude)
+			if much > least and before:Dot(last) < 0 and last:Dot(now) < 0 then
+				table.insert(out, { Much = much, Point = name, Frame = i })
+			end
+			before, last = last, now
+		end
+	end
+	return out
+end
+
 return Probe
