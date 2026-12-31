@@ -997,6 +997,10 @@ function RobotRig:Step(dt: number)
 		motion:Watch(pose, torso, self._byName.Head.Joint, WATCH[self._name] or 0, dt)
 	end
 	if not floats then
+		if self._clearance and self._clearance ~= self._measured then
+			self._measured = self._clearance
+			motion.Crouch = self._clearance:Crouch(self._byName.ShinL.Joint.Magnitude / self.Scale, motion.Ankle, motion.Boot)
+		end
 		local neutral = nil
 		if self._name == "Walk" then
 			neutral = self._stance
@@ -1017,7 +1021,8 @@ function RobotRig:Step(dt: number)
 	end
 	self._orbit = (self._orbit + ORBIT_SPEED * dt) % (2 * math.pi)
 	if dt > 0 then
-		self._before = table.clone(self._world)
+		-- Last frame's places, for how fast a fist is; the two tables take turns.
+		self._before, self._world = self._world, self._before or {}
 		self._beforeFor = dt
 	end
 	self:_draw()

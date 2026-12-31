@@ -14,6 +14,8 @@
 	                                                        chest's space) for the forearm to lie on chest and head
 	                                                        instead of in them; zero nearly always. The forearm itself
 	                                                        turns by only Tilt of that
+	  c:Crouch(thigh, ankle, up) -> number                  how close a hip may come to a planted ankle before its shin lies
+	                                                        in the floor (lengths of the leg, height of the ankle)
 	  c:Below(world, scale, floor) -> number                how far its lowest point is under the floor
 
 	Everything is a smooth function of the pose, so it never makes a robot tremble.
@@ -24,6 +26,7 @@ RobotClearance.__index = RobotClearance
 
 local CELL = 0.2 -- studs at scale 1
 local HALF = CELL / 2
+local BACK = 0.3
 local SPAN, MID = 128, 64 -- cells are numbered on one grid around the joint, so that shapes can be laid over each other
 local TOUCH = 0.02 -- this much is allowed: plates rest on each other
 local MOST = 0.9 -- radians an arm gives way
@@ -34,7 +37,6 @@ RobotClearance.Tilt = TILT
 local FEELS = { ForearmL = true, ForearmR = true }
 local SOLID = { Torso = true, Head = true, ForearmL = true, ForearmR = true }
 local CAPE = -0.5 -- what hangs from the chest below here is cloth: it doesn't hold a lying robot up
-local COLLAR = -0.95 -- the end of a shin, inside its boot
 
 export type Shape = { [string]: { Cells: { [number]: boolean }, Hull: { Vector3 }, Far: { number } } }
 type Field = { X: number, Y: number, Z: number, NX: number, NY: number, NZ: number, Value: { number }, Middle: Vector3, Radius: number }
@@ -61,7 +63,7 @@ function RobotClearance.Add(shape: Shape, joint: string, verts: { Vector3 }, fac
 	end
 	-- The outermost points, for the floor.
 	local hull, far = own.Hull, own.Far
-	local least = if joint == "Torso" then CAPE elseif string.sub(joint, 1, 4) == "Shin" then COLLAR else -math.huge
+	local least = if joint == "Torso" then CAPE else -math.huge
 	local seen: { [number]: boolean } = {}
 	for i, f in faces do
 		for k = 1, 3 do
@@ -123,15 +125,19 @@ function RobotClearance.Add(shape: Shape, joint: string, verts: { Vector3 }, fac
 		end
 	end
 	local cells = own.Cells
+	local function fill(key: number, from: number, to: number)
+		local first, last = math.ceil(from / CELL), math.floor(to / CELL)
+		if first > last then -- a plate thinner than a cell
+			first = math.round((from + to) / 2 / CELL)
+			last = first
+		end
+		for iz = first, last do
+			cells[key + (iz + MID) * SPAN * SPAN] = true
+		end
+	end
 	for key, list in columns do
 		table.sort(list)
-		local open = 0
-		for _, n in list do
-			open += if n % 2 == 1 then -1 else 1
-		end
-		if open ~= 0 then
-			continue -- a sheet or an open edge
-		end
+		-- Armour has no back where it lies on the body: a side that is missing is taken to be BACK away.
 		local depth, from = 0, 0
 		for _, n in list do
 			local z = (n // 2) / 4096
@@ -140,14 +146,17 @@ function RobotClearance.Add(shape: Shape, joint: string, verts: { Vector3 }, fac
 				if depth == 1 then
 					from = z
 				end
+			elseif depth == 0 then
+				fill(key, z - BACK, z)
 			else
 				depth -= 1
 				if depth == 0 then
-					for iz = math.ceil(from / CELL), math.floor(z / CELL) do
-						cells[key + (iz + MID) * SPAN * SPAN] = true
-					end
+					fill(key, from, z)
 				end
 			end
+		end
+		if depth > 0 then
+			fill(key, from, from + BACK)
 		end
 	end
 	pause()
@@ -385,7 +394,7 @@ function RobotClearance:Arm(side: string, upper: CFrame, joints: { [string]: Vec
 	return axis * math.min(angle, MOST)
 end
 
-function RobotClearance:Below(world: { [string]: CFrame }, scale: number, floor: number): number
+function RobotClearance:_outline(): { [string]: { Points: { Vector3 }, Far: number } }
 	local hulls = self._hulls
 	if hulls == nil then
 		hulls = {}
@@ -403,8 +412,30 @@ function RobotClearance:Below(world: { [string]: CFrame }, scale: number, floor:
 		end
 		self._hulls = hulls
 	end
+	return hulls :: any
+end
+
+function RobotClearance:Crouch(thigh: number, ankle: number, up: number): number
+	local most = math.rad(60)
+	for _, joint in { "ShinL", "ShinR" } do
+		local shin = self:_outline()[joint]
+		while shin and most > math.rad(36) do
+			local low = 0
+			for _, p in shin.Points do
+				low = math.min(low, up + (p.Y - ankle) * math.cos(most) - math.abs(p.Z) * math.sin(most))
+			end
+			if low > -0.1 then
+				break
+			end
+			most -= 0.05
+		end
+	end
+	return -ankle * math.cos(most) + math.sqrt(thigh * thigh - (ankle * math.sin(most)) ^ 2)
+end
+
+function RobotClearance:Below(world: { [string]: CFrame }, scale: number, floor: number): number
 	local low = floor
-	for joint, hull in hulls :: any do
+	for joint, hull in self:_outline() do
 		local cf = world[joint]
 		if cf and cf.Position.Y - hull.Far * scale < low then
 			for _, p in hull.Points do

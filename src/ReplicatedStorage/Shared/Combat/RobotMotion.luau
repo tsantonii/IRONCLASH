@@ -189,7 +189,6 @@ local SPRING_MAX = 0.3 -- radians
 local REACT_MAX = 0.75
 local FREE_UP, FREE_DOWN = 14, 9 -- how fast a clip gets a foot to itself, and gives it back (whole feet a second)
 local DROP_SOFT = 0.06 -- studs before a leg is straight that the hips start to give
-local CROUCH = 1.24 -- studs a hip stays from a planted ankle
 local STEP_MAX = 1 / 60 -- springs are stepped at least this finely
 local SNAP = 6 -- moved further than this in one frame: put down there, not walked
 local THIGH_BONE = 1.1
@@ -221,6 +220,7 @@ function RobotMotion.new(seed: number?)
 	self.LiftStyle = 1
 	self.Ankles = false -- boots of their own; else they are one with the shins
 	self.Ankle, self.Boot = ANKLE_Y, BOOT
+	self.Crouch = 1.2 -- studs a hip stays from a planted ankle
 	self.Heavy = false -- covers ground with Gait
 	self._gait = nil :: any
 	self._gaitW, self._run, self._impact = 0, 0, 0
@@ -839,7 +839,7 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 			short = if short > soft then short else math.max(0, short + soft) ^ 2 / (4 * soft)
 			drop = math.max(drop, short * (1 - spots[side].Free))
 			-- And no knee folds until the shin lies in the floor.
-			local near = CROUCH * s - to.Magnitude + soft
+			local near = self.Crouch * s - to.Magnitude + soft
 			rise = math.max(rise, math.min(math.max(0, near), near * near / (4 * soft)) * (1 - spots[side].Free))
 		end
 	end
