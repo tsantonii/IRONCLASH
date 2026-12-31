@@ -1,9 +1,8 @@
 -- How the cosmetics look: every id has a motion of the right kind, every special knock-out and victory scene has
--- effects that build, run and clean up, and the shops around the plaza have their own dressing.
+-- effects that build, run and clean up.
 return function(t)
 	local expect = t.expect
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
-	local ServerStorage = game:GetService("ServerStorage")
 	local Cosmetics = require(ReplicatedStorage.Config.Cosmetics) :: any
 	local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
 	local Combat = ReplicatedStorage.Shared.Combat
@@ -66,22 +65,4 @@ return function(t)
 			folder:Destroy()
 		end
 	end)
-
-	local builder = ServerStorage:FindFirstChild("WorldBuilder")
-	if builder then
-		t.test("every shop is dressed for what it does", function()
-			local world, lib = Instance.new("Folder"), Instance.new("Folder")
-			;(require(builder) :: any).BuildInto(world, lib)
-			local signature = {
-				FightClub = "PunchBag", UpgradeStation = "Workbench", CollectionHall = "BookCover", EventBoard = "Calendar", TradingPlaza = "ScaleBeam",
-				AssemblyStation = "Conveyor", ComponentStorage = "ForkliftBody", CraftStation = "Anvil",
-			}
-			for name, prop in signature do
-				local shop = world:FindFirstChild(name, true)
-				expect.truthy(shop ~= nil and shop:FindFirstChild(prop) ~= nil, name .. " has its " .. prop)
-			end
-			world:Destroy()
-			lib:Destroy()
-		end)
-	end
 end

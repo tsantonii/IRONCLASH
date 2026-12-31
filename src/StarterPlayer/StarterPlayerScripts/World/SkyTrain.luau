@@ -45,7 +45,7 @@ function SkyTrain.Init()
 		task.defer(add, train)
 	end)
 	local clock = 0
-	RunService.Heartbeat:Connect(function(dt: number)
+	RunService.RenderStepped:Connect(function(dt: number)
 		if #parts == 0 or Settings.Get("ReduceEffects") == true then
 			return
 		end

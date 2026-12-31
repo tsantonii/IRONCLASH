@@ -5,7 +5,7 @@
 
 	The big billboards: a live picture of a fight, filmed by that ring's camera drones (World/RingFights),
 	with the fighters' names and health, which drone and ring it is, and the weather. With several fights on, each
-	board picks a different one and moves on now and then. With none, a drone films the champion warming up.
+	board picks a different one and moves on now and then. With none, it shows the champion warming up (World/ShadowBoxer).
 
 	The picture is a ViewportFrame with its own small copy of the ring and robots playing the same server log.
 	It only runs while the player can actually see that side of the board, about 30 times a second up close.
@@ -15,7 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BattleFeed = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Combat"):WaitForChild("BattleFeed")) :: any
 local FightStage = require(script.Parent:WaitForChild("FightStage"))
-local ChampionStatue = require(script.Parent:WaitForChild("ChampionStatue"))
+local ShadowBoxer = require(script.Parent:WaitForChild("ShadowBoxer"))
 local RingFights = require(script.Parent:WaitForChild("RingFights"))
 
 local LiveBoard = {}
@@ -25,7 +25,7 @@ local RED, BLUE, GOLD = Color3.fromRGB(235, 60, 70), Color3.fromRGB(50, 160, 255
 local DARK, DIM, WHITE = Color3.fromRGB(16, 18, 22), Color3.fromRGB(150, 158, 172), Color3.fromRGB(240, 244, 250)
 local SEE_DISTANCE = 330
 local FRAME = 1 / 30
-local FAR_FRAME = 1 / 12 -- a board further away than FAR moves less often: there are six
+local FAR_FRAME = 1 / 12 -- a board further away than FAR moves less often: there are four
 local FAR = 150
 local LINGER = 1.5 -- seconds a board keeps its robots after the player looks away
 local STAY = 27 -- seconds on one fight while others are on
@@ -203,7 +203,8 @@ end
 
 function LiveBoard:Step(dt: number)
 	self._since += dt
-	if self._since < (self._frame or FRAME) then
+	-- (A hair early, so at 60 frames a second it falls on every second one instead of the 2nd and 3rd in turn.)
+	if self._since < (self._frame or FRAME) - 0.004 then
 		return
 	end
 	local step = self._since
@@ -256,7 +257,7 @@ function LiveBoard:Step(dt: number)
 		self._stage:Step(step)
 	else
 		if self._boxer == nil then
-			self._boxer = ChampionStatue.Boxer(self.World, CFrame.new(0, 0, 0), 1.7, true)
+			self._boxer = ShadowBoxer.new(self.World, CFrame.new(0, 0, 0), 1.7)
 		end
 		self._boxer:Step(step)
 	end

@@ -107,14 +107,16 @@ function Looks.Apply(model: Model, level: number)
 		for _, x in { -4.1, 4.1 } do
 			for _, z in { -4.1, 4.1 } do
 				add(model, "CornerPlate", Vector3.new(0.75, 0.08, 0.75), CFrame.new(x, 0.35, z), paint.Trim:Lerp(paint.Frame, 0.4), M.DiamondPlate)
-				tube("CornerBolt", 0.14, 0.32, Vector3.new(x, 0.44, z), rgb(206, 212, 220), M.Metal)
+			end
+			if level < 7 then -- (the posts stand on the back plates, and later the pillars on the front ones)
+				tube("CornerBolt", 0.14, 0.32, Vector3.new(x, 0.44, -4.1), rgb(206, 212, 220), M.Metal)
 			end
 		end
 	end
 	if level >= 3 then
 		glow("HotSeam", Vector3.new(5.2, 0.08, 0.06), CFrame.new(0, 2.58, 0.7), 0.9)
-		tube("FirePot", 0.5, 0.8, Vector3.new(1.9, 1.33, 1.6), rgb(40, 38, 40), M.Metal)
-		local fire = tube("FireGlow", 0.06, 0.62, Vector3.new(1.9, 1.6, 1.6), paint.Glow, M.Neon)
+		tube("FirePot", 0.5, 0.66, Vector3.new(2.02, 1.33, 1.42), rgb(40, 38, 40), M.Metal)
+		local fire = tube("FireGlow", 0.06, 0.5, Vector3.new(2.02, 1.6, 1.42), paint.Glow, M.Neon)
 		lamp(fire, 7, 0.7)
 	end
 	if level >= 4 then
@@ -124,18 +126,18 @@ function Looks.Apply(model: Model, level: number)
 		glow("FloorLight", Vector3.new(7.2, 0.05, 0.12), CFrame.new(0, 0.33, -3.75), 0.7)
 	end
 	if level >= 5 then
-		add(model, "GaugeBoard", Vector3.new(2.6, 0.95, 0.12), CFrame.new(-2.2, 6.95, 4.1), paint.Frame, paint.Material)
+		add(model, "GaugeBoard", Vector3.new(2.6, 0.95, 0.12), CFrame.new(-2.4, 6.79, 4.1), paint.Frame, paint.Material)
 		for i = -1, 1 do
-			local face = CFrame.new(-2.2 + i * 0.8, 6.95, 4.02) * CFrame.Angles(0, math.rad(90), 0)
+			local face = CFrame.new(-2.4 + i * 0.8, 6.79, 4.02) * CFrame.Angles(0, math.rad(90), 0)
 			add(model, "Gauge", Vector3.new(0.08, 0.66, 0.66), face, rgb(236, 240, 244), M.SmoothPlastic, Enum.PartType.Cylinder)
-			add(model, "Needle", Vector3.new(0.05, 0.3, 0.04), CFrame.new(-2.2 + i * 0.8, 6.95, 3.96) * CFrame.Angles(0, 0, math.rad(35 * i + 20)) * CFrame.new(0, 0.11, 0), paint.Trim, M.SmoothPlastic)
+			add(model, "Needle", Vector3.new(0.05, 0.3, 0.04), CFrame.new(-2.4 + i * 0.8, 6.79, 3.96) * CFrame.Angles(0, 0, math.rad(35 * i + 20)) * CFrame.new(0, 0.11, 0), paint.Trim, M.SmoothPlastic)
 		end
 	end
 	if level >= 6 then
 		for _, x in { -3.4, 3.4 } do
-			tube("Duct", 5.6, 0.55, Vector3.new(x, 3.15, 4.42), paint.Bench, M.Metal)
-			for y = 1.2, 5.2, 2 do
-				tube("DuctRing", 0.18, 0.7, Vector3.new(x, y, 4.42), paint.Trim, M.Metal)
+			tube("Duct", 5.3, 0.45, Vector3.new(x, 3.35, 4.5), paint.Bench, M.Metal)
+			for y = 1.4, 5.4, 2 do
+				tube("DuctRing", 0.18, 0.58, Vector3.new(x, y, 4.5), paint.Trim, M.Metal)
 			end
 			local shade = add(model, "WorkLamp", Vector3.new(0.7, 0.22, 0.45), CFrame.new(x * 1.12, 5.7, 3.75) * CFrame.Angles(math.rad(-30), 0, 0), paint.Frame, M.Metal)
 			lamp(shade, 9, 0.5)
@@ -144,34 +146,35 @@ function Looks.Apply(model: Model, level: number)
 	end
 	if level >= 7 then
 		for _, x in { -4.15, 4.15 } do
-			add(model, "Pillar", Vector3.new(0.5, 1.5, 0.5), CFrame.new(x, 1.1, -4.15), paint.Frame, paint.Material)
-			glow("PillarLight", Vector3.new(0.54, 0.16, 0.54), CFrame.new(x, 1.45, -4.15), 0.85)
-			add(model, "PillarCap", Vector3.new(0.6, 0.14, 0.6), CFrame.new(x, 1.9, -4.15), paint.Trim, M.Metal)
+			add(model, "Pillar", Vector3.new(0.5, 1.55, 0.5), CFrame.new(x, 1.07, -4.15), paint.Frame, paint.Material)
+			glow("PillarLight", Vector3.new(0.58, 0.16, 0.58), CFrame.new(x, 1.45, -4.15), 0.85)
+			add(model, "PillarCap", Vector3.new(0.68, 0.14, 0.68), CFrame.new(x, 1.9, -4.15), paint.Trim, M.Metal)
 		end
 	end
 	if level >= 8 then
-		local glass = add(model, "PlasmaTube", Vector3.new(4.6, 0.62, 0.62), CFrame.new(1.5, 6.75, 4.3), paint.Glow, M.Glass, Enum.PartType.Cylinder)
+		local glass = add(model, "PlasmaTube", Vector3.new(4.1, 0.62, 0.62), CFrame.new(1.3, 6.75, 4.5), paint.Glow, M.Glass, Enum.PartType.Cylinder)
 		glass.Transparency = 0.6
-		add(model, "PlasmaCore", Vector3.new(4.4, 0.24, 0.24), CFrame.new(1.5, 6.75, 4.3), paint.Glow, M.Neon, Enum.PartType.Cylinder)
-		for _, x in { -0.8, 1.5, 3.8 } do
-			add(model, "PlasmaCollar", Vector3.new(0.26, 0.78, 0.78), CFrame.new(x, 6.75, 4.3), paint.Trim, M.Metal, Enum.PartType.Cylinder)
+		add(model, "PlasmaCore", Vector3.new(3.95, 0.24, 0.24), CFrame.new(1.3, 6.75, 4.5), paint.Glow, M.Neon, Enum.PartType.Cylinder)
+		for _, x in { -0.7, 1.3, 3.3 } do -- each on a bracket on the rail
+			add(model, "PlasmaBracket", Vector3.new(0.16, 0.3, 0.6), CFrame.new(x, 6.36, 4.4), paint.Frame, M.Metal)
+			add(model, "PlasmaCollar", Vector3.new(0.26, 0.78, 0.78), CFrame.new(x, 6.75, 4.5), paint.Trim, M.Metal, Enum.PartType.Cylinder)
 		end
 		lamp(glass, 12, 0.6)
 	end
 	if level >= 9 then
-		tube("Crucible", 0.85, 1.25, Vector3.new(3.7, 2.98, 2.7), rgb(38, 34, 36), M.Slate)
-		tube("CrucibleRim", 0.14, 1.38, Vector3.new(3.7, 3.4, 2.7), paint.Trim, M.Metal)
-		local molten = tube("Molten", 0.06, 1.05, Vector3.new(3.7, 3.47, 2.7), rgb(255, 128, 36), M.Neon)
+		tube("Crucible", 0.85, 1.25, Vector3.new(3.7, 2.73, 2.7), rgb(38, 34, 36), M.Slate)
+		tube("CrucibleRim", 0.14, 1.38, Vector3.new(3.7, 3.15, 2.7), paint.Trim, M.Metal)
+		local molten = tube("Molten", 0.06, 1.05, Vector3.new(3.7, 3.25, 2.7), rgb(255, 128, 36), M.Neon)
 		lamp(molten, 9, 0.9)
 		add(model, "Channel", Vector3.new(5.6, 0.06, 0.3), CFrame.new(0, 0.33, 0.62), rgb(255, 110, 30), M.Neon)
 	end
 	if level == 10 then
 		for i, w in { 1.5, 1.05, 0.55 } do
-			add(model, "Crest", Vector3.new(w, w, 0.2), CFrame.new(0, 7.45, 4 - i * 0.08) * CFrame.Angles(0, 0, math.rad(45)), if i == 2 then rgb(122, 14, 30) else rgb(255, 202, 64), if i == 3 then M.Neon else M.Metal)
+			add(model, "Crest", Vector3.new(w, w, 0.2), CFrame.new(0, 7.35, 4 - i * 0.08) * CFrame.Angles(0, 0, math.rad(45)), if i == 2 then rgb(122, 14, 30) else rgb(255, 202, 64), if i == 3 then M.Neon else M.Metal)
 		end
 		for _, side in { -1, 1 } do
 			for i = 1, 3 do
-				add(model, "CrestWing", Vector3.new(1.25 - i * 0.22, 0.16, 0.12), CFrame.new(side * (1.35 - i * 0.08), 7.15 + i * 0.3, 3.95) * CFrame.Angles(0, 0, math.rad(side * 22)), rgb(255, 202, 64), M.Metal)
+				add(model, "CrestWing", Vector3.new(1.25 - i * 0.22, 0.16, 0.12), CFrame.new(side * (1.35 - i * 0.2), 7.05 + i * 0.3, 4.02) * CFrame.Angles(0, 0, math.rad(side * 22)), rgb(255, 202, 64), M.Metal)
 			end
 		end
 	end
@@ -186,7 +189,7 @@ function Looks.Apply(model: Model, level: number)
 			local spinner = Instance.new("Model")
 			spinner.Name = "Spinner"
 			spinner.Parent = model
-			local radius = if ring == 1 then 1.2 else 0.95
+			local radius = if not star then 1.2 elseif ring == 1 then 0.98 else 0.84
 			local tilt = CFrame.Angles(math.rad(if ring == 1 then 18 else -62), 0, math.rad(if ring == 1 then 8 else 30))
 			local n = 12
 			for i = 1, n do
@@ -197,8 +200,8 @@ function Looks.Apply(model: Model, level: number)
 		end
 		if star then
 			for i = 1, 8 do
-				local long = if i % 2 == 0 then 1 else 0.6
-				local spike = add(model, "StarRay", Vector3.new(0.12, long, 0.2), at * CFrame.new(0, 0, 0.35) * CFrame.Angles(0, 0, math.rad(i * 45)) * CFrame.new(0, 0.65 + long / 2, 0), paint.Trim, M.Neon)
+				local long = if i % 2 == 0 then 0.62 else 0.36 -- they start outside the turning rings
+				local spike = add(model, "StarRay", Vector3.new(0.12, long, 0.2), at * CFrame.new(0, 0, 0.3) * CFrame.Angles(0, 0, math.rad(i * 45)) * CFrame.new(0, 1.09 + long / 2, 0), paint.Trim, M.Neon)
 				spike.Transparency = 0.1
 			end
 			for i = 1, 4 do -- a star in the floor

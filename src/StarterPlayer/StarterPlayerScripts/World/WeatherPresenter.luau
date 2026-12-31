@@ -16,6 +16,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
@@ -40,14 +41,19 @@ local audioPlayer: AudioPlayer
 local currentKey = ""
 local lightningOn = false
 local currentAccent = Color3.fromRGB(40, 170, 255)
-local followConn: thread? = nil
+local followConn: RBXScriptConnection? = nil
 local wind: Sound? = nil
+local clock = Instance.new("NumberValue") -- the hour being blended to; may run past 24 or below 0
 
 local function tween(inst: Instance, goal: { [string]: any }, t: number?)
 	TweenService:Create(inst, TweenInfo.new(t or TRANSITION, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), goal):Play()
 end
 
 local function setup()
+	clock.Value = Lighting.ClockTime
+	clock.Changed:Connect(function(hour)
+		Lighting.ClockTime = hour % 24
+	end)
 	atmosphere = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
 	atmosphere.Parent = Lighting
 	local cc = Lighting:FindFirstChild("IRONCLASH_Weather")
@@ -91,18 +97,21 @@ local function followCamera()
 	if followConn then
 		return
 	end
-	followConn = task.spawn(function()
-		while emitter.Enabled do
-			local cam = workspace.CurrentCamera
-			if cam then
-				if emitterPart.Parent ~= cam then
-					emitterPart.Parent = cam
-				end
-				emitterPart.CFrame = CFrame.new(cam.CFrame.Position + Vector3.new(0, 25, 0))
+	followConn = RunService.RenderStepped:Connect(function()
+		if not emitter.Enabled then
+			if followConn then
+				followConn:Disconnect()
+				followConn = nil
 			end
-			task.wait(0.1)
+			return
 		end
-		followConn = nil
+		local cam = workspace.CurrentCamera
+		if cam then
+			if emitterPart.Parent ~= cam then
+				emitterPart.Parent = cam
+			end
+			emitterPart.CFrame = CFrame.new(cam.CFrame.Position + Vector3.new(0, 25, 0))
+		end
 	end)
 end
 
@@ -246,9 +255,12 @@ local function apply(snapshot: WorldState.Snapshot)
 		Ambient = (override and override.Ambient) or p.Ambient,
 		OutdoorAmbient = p.OutdoorAmbient,
 		Brightness = p.Brightness,
-		ClockTime = (override and override.ClockTime) or p.ClockTime,
 		FogColor = p.FogColor,
 	})
+	-- The shorter way round the clock: from afternoon to midnight is forward, not back through the morning.
+	local hour = (override and override.ClockTime) or p.ClockTime
+	clock.Value = Lighting.ClockTime
+	tween(clock, { Value = clock.Value + (hour - clock.Value + 12) % 24 - 12 })
 	tween(atmosphere, {
 		Density = p.AtmosphereDensity,
 		Color = p.AtmosphereColor,

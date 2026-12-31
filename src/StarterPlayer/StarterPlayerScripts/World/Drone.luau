@@ -62,7 +62,7 @@ function Drone.new(parent: Instance)
 		local reach = Vector3.new(x, 0, z)
 		piece(Vector3.new(0.16, 0.14, reach.Magnitude), CFrame.lookAt(Vector3.new(x / 2, 0.05, z / 2), Vector3.new(x, 0.05, z)), SHELL, metal)
 		piece(Vector3.new(0.34, 0.3, 0.3), CFrame.new(x, 0.16, z) * up, DARK, metal, nil, Enum.PartType.Cylinder)
-		piece(Vector3.new(1.35, 0.04, 0.13), CFrame.new(x, 0.36, z), DARK, smooth, "Blade", nil, if i % 2 == 0 then 1 else -1)
+		piece(Vector3.new(1.35, 0.1, 0.13), CFrame.new(x, 0.36, z), DARK, smooth, "Blade", nil, if i % 2 == 0 then 1 else -1)
 		-- The blur of the spinning blades.
 		local disc = piece(Vector3.new(0.03, 1.4, 1.4), CFrame.new(x, 0.36, z) * up, Color3.fromRGB(170, 180, 195), smooth, "Disc", Enum.PartType.Cylinder)
 		disc.Transparency = 0.8
