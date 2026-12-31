@@ -26,6 +26,7 @@ local FightScreens = require(WorldFolder:WaitForChild("FightScreens"))
 local Crowd = require(WorldFolder:WaitForChild("Crowd"))
 local Sprint = require(WorldFolder:WaitForChild("Sprint"))
 local WeldFx = require(WorldFolder:WaitForChild("WeldFx"))
+local CoreClient = require(ReplicatedStorage.Shared.CoreClient)
 local Weld = require(ReplicatedStorage.Config.Weld)
 local Tutorial = require(UI.Tutorial)
 local PlayersScreen = require(UI.Screens.Players)
@@ -156,7 +157,7 @@ GameData.Changed:Connect(function(what)
 				best, bestOrder = GameData.ToItem(offer.Component), order
 			end
 		end
-		if best and bestOrder >= Rarities.Tiers.Mythic.Order then
+		if best and bestOrder >= Rarities.Tiers.Mythic.Order and CoreClient.IsTutorialDone() then -- not over the first steps
 			local look = if best.Look then (string.gsub(best.Look, "(%l)(%u)", "%1 %2")) .. " " else ""
 			local color = require(UI.Lib.Ui).Theme.GetRarity(best.Rarity).Color
 			Announcer.Show({ Title = best.Rarity .. " part in the shop!", Subtitle = look .. best.DisplayName, Accent = color, Icon = "🛒" })
@@ -171,7 +172,7 @@ GameData.Changed:Connect(function(what)
 	end
 end)
 WeldFx.LevelUp:Connect(function(level)
-	Announcer.Show({ Title = Weld.Levels[level].Name .. "!", Subtitle = "Station level " .. level .. ": every weld pays more", Accent = Color3.fromRGB(255, 160, 60), Icon = "⚒" })
+	Announcer.Show({ Title = Weld.Levels[level].Name .. "!", Subtitle = "Station level " .. level .. ": more {Scrap} per weld", Accent = Color3.fromRGB(255, 160, 60), Icon = "⚒" })
 end)
 
 -- Connect to Core (CoreClient) after the listeners above exist, so the first profile is not missed.

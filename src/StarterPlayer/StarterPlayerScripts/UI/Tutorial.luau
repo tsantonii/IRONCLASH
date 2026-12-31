@@ -74,7 +74,7 @@ local dims: { Frame } = {}
 local running = false
 local finished = false
 local openScreen: string? = nil
-local walked, welded, fought, collected = false, false, false, false
+local walked, welded, fought, won, collected = false, false, false, false, false
 local starting = false
 local fightError: string? = nil
 local view: View? = nil
@@ -244,7 +244,7 @@ local function viewFor(step: number): View
 		local result = resultCard()
 		local button = result and result:FindFirstChild("Continue", true)
 		local paid = result and result:FindFirstChild("Rewards", true) :: GuiObject?
-		return { Text = if paid and paid.Visible then "This is what you won. Take it!" else "You won! Press Continue", Target = button :: GuiObject? }
+		return { Text = if paid and paid.Visible then "This is what you won. Take it!" elseif won then "You won! Press Continue" else "Good try! Press Continue", Target = button :: GuiObject? }
 	end
 	local nextLevel = Weld.Levels[2]
 	if scrap() < (nextLevel.Cost or 0) then
@@ -341,8 +341,13 @@ local function cardSpot(scale: number): Vector2
 	local x = size.X / 2
 	local target = if view and view.Target and onScreen(view.Target) then view.Target else nil
 	local low = target ~= nil and (target.AbsolutePosition.Y + target.AbsoluteSize.Y / 2) / scale > size.Y / 2
-	if resultCard() then
-		return Vector2.new(x, if low then 4 else size.Y - height - 8)
+	local result = resultCard()
+	if result then
+		local room = math.ceil((height + 8) * scale)
+		if result:GetAttribute("TopRoom") ~= room then
+			result:SetAttribute("TopRoom", room) -- the result card (VictoryCard) moves down for it
+		end
+		return Vector2.new(x, 4)
 	elseif openScreen then
 		-- In the title bar, between the title and the balances, when there is room.
 		local screens = Ui.playerGui():FindFirstChild("IRONCLASH_Screens")
@@ -389,7 +394,8 @@ local function frame(dt: number)
 		-- Four dark frames leave the button in the light.
 		local dim = view ~= nil and view.Dim == true
 		local all = pointerGui.AbsoluteSize
-		local x0, y0, x1, y1 = at.X - 6, at.Y - 6, at.X + size.X + 6, at.Y + size.Y + 6
+		local x0, y0 = math.floor(at.X - 6), math.floor(at.Y - 6) -- whole pixels: no seam between the four
+		local x1, y1 = math.ceil(at.X + size.X + 6), math.ceil(at.Y + size.Y + 6)
 		dims[1].Position, dims[1].Size = UDim2.fromOffset(0, -100), UDim2.fromOffset(all.X, y0 + 100)
 		dims[2].Position, dims[2].Size = UDim2.fromOffset(0, y1), UDim2.fromOffset(all.X, math.max(0, all.Y - y1))
 		dims[3].Position, dims[3].Size = UDim2.fromOffset(0, y0), UDim2.fromOffset(x0, y1 - y0)
@@ -410,8 +416,10 @@ end
 
 local function celebrate()
 	local screen = Ui.screenGui("IRONCLASH_TutorialDone", 35)
+	screen.IgnoreGuiInset = true
 	Ui.attachScale(screen)
-	local panel = Ui.panel({ Name = "Done", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(440, 236), BackgroundColor3 = P.Steel900, Parent = screen })
+	Ui.make("Frame", { Name = "Dim", Active = true, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.5, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 0, Parent = screen })
+	local panel = Ui.panel({ Name = "Done", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(460, 226), BackgroundColor3 = P.Steel900, BackgroundTransparency = 0, Parent = screen })
 	local edge = panel:FindFirstChildOfClass("UIStroke") :: UIStroke
 	edge.Color, edge.Thickness, edge.Transparency = P.Gold, 2.5, 0
 	Ui.label({ Text = "🏆 You're ready!", Font = Theme.Fonts.Display, TextSize = 30, TextColor3 = P.Gold, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 24), Parent = panel })
@@ -433,11 +441,11 @@ local function celebrate()
 			end)
 		end
 	end
-	local function close()
+	go.Activated:Connect(function()
 		screen:Destroy()
-	end
-	go.Activated:Connect(close)
-	task.delay(20, close)
+		deps.CloseScreen()
+	end)
+	task.delay(20, screen.Destroy, screen)
 end
 
 function Tutorial._finish(won: boolean)
@@ -503,6 +511,7 @@ local function watchFights()
 	local playerGui = Ui.playerGui()
 	task.spawn(CombatNet.On, "Combat_BattleFinished", function(summary: any)
 		if type(summary) == "table" and (summary.Tutorial or summary.Level) then
+			won = summary.Winner == "A"
 			fought = fought or summary.Tutorial == true or summary.Winner == "A"
 			update()
 		end
