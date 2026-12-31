@@ -63,6 +63,8 @@ local ORBIT_SPEED = 1.1 -- radians a second
 local SERVO_SPEED = 1.5 -- how fast the head and waist motors turn; they start and stop dead
 local LOOKS = { 0, 0.55, -0.55, 0.28, -0.28 } -- where a standing robot looks, one after the other
 local LIFT_MOST = 0.8 -- studs at scale 1 that a robot is put up at most to keep all of it out of the floor
+local WATCH_MORE, WATCH_LESS = 14, 6 -- how quickly (per second) that sets in, and leaves off when the boots stand again
+local LIFT_UP, LIFT_DOWN = 50, 16 -- how quickly it is put up, and let down again
 local GIVE = 34 -- how quickly an arm gives way to the chest it touches (a spring that never swings past)
 local ANKLE = Vector3.new(0, RobotMotion.AnkleY, 0)
 local SIDES = { "L", "R" }
@@ -257,7 +259,7 @@ function RobotRig.new(visual: any, options: any?)
 	local self = setmetatable({}, RobotRig)
 	self.Character = character
 	self._moves = if character then OWN[character.Id] else {}
-	self._hover, self._orbit = 0, 0
+	self._hover, self._orbit, self._watched, self._lift = 0, 0, 0, 0
 	self.Scale = scale
 	self._direct = opts.Direct == true -- inside a ViewportFrame
 	local parent: Instance = opts.Parent or workspace
@@ -495,7 +497,7 @@ function RobotRig:_await(id: string?, set: any, plain: (() -> any)?)
 		else
 			self:_wearParts(set)
 		end
-		self:_draw()
+		self:_draw(0, true)
 		self.Ready = true
 	end)
 end
@@ -514,7 +516,7 @@ function RobotRig:_become(other: any)
 	self.Model.PrimaryPart = self._byName.Torso.Part
 	self._motion.Ankles = other._motion.Ankles
 	other:Destroy()
-	self:_draw()
+	self:_draw(0, true)
 	self.Ready = true
 end
 
@@ -589,9 +591,12 @@ function RobotRig:_wearParts(set: any)
 end
 
 -- Puts the robot on the floor when any piece of it would be in it: a boot in a deep crouch, a shoulder of one lying down.
-function RobotRig:_ground(base: CFrame, count: number)
-	local lift = math.min(self._clearance:Below(self._world, self.Scale, base.Position.Y), LIFT_MOST * self.Scale)
-	if lift <= 0 then
+function RobotRig:_ground(base: CFrame, count: number, dt: number, jump: boolean)
+	local lift = math.min(self._clearance:Below(self._world, self.Scale, base.Position.Y), LIFT_MOST * self.Scale) * self._watched
+	-- Up nearly at once, down without haste: a boot that turns over does not make the whole body hop.
+	lift = if jump then lift else self._lift + (lift - self._lift) * (1 - math.exp(-(if lift > self._lift then LIFT_UP else LIFT_DOWN) * dt))
+	self._lift = lift
+	if lift < 1e-3 then
 		return
 	end
 	local up = Vector3.new(0, lift, 0)
@@ -1030,7 +1035,12 @@ function RobotRig:Step(dt: number)
 		self._before, self._world = self._world, self._before or {}
 		self._beforeFor = dt
 	end
-	self:_draw()
+	-- Boots that RobotMotion plants are on the floor by themselves; everything else is watched. It takes over gently.
+	local watched = self._motion._feetWeight < 0.5 or (anim ~= nil and (anim.Cosmetic or anim.Hold))
+	local want = if watched then 1 else 0
+	local jump = dt <= 0 or dt > 0.3
+	self._watched = if jump then want else self._watched + math.clamp(want - self._watched, -WATCH_LESS * dt, WATCH_MORE * dt)
+	self:_draw(dt, jump)
 end
 
 -- The arms lie on the chest and the head, not in them (RobotClearance).
@@ -1119,7 +1129,7 @@ function RobotRig:_feet(base: CFrame)
 	end
 end
 
-function RobotRig:_draw()
+function RobotRig:_draw(dt: number, jump: boolean)
 	local base = self.Base * CFrame.new(self.Offset + Vector3.new(0, 0, self._stepIn or 0))
 	local world = self._world
 	local rootOffset = (self._pose.Root + Vector3.new(0, self._hover, 0)) * self.Scale
@@ -1135,9 +1145,8 @@ function RobotRig:_draw()
 		cframes[i] = cf * CFrame.new(j.Offset)
 	end
 	self:_feet(base)
-	local anim = self._current
-	if self._clearance and (self._motion._feetWeight < 0.5 or (anim and (anim.Cosmetic or anim.Hold))) then
-		self:_ground(base, i)
+	if self._clearance and (self._watched > 0 or self._lift > 1e-3) then
+		self:_ground(base, i, dt, jump)
 	end
 	for _, d in self._decor do
 		i += 1
