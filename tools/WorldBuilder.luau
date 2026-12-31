@@ -1338,8 +1338,8 @@ local function buildWinterDecor(lib: Instance)
 	giantTree(m)
 	buildSnow(m)
 	-- Two snow robots beside the tree, looking at the spawn.
-	snowBot(m, Vector3.new(-10.8, PLAZA_TOP, -50.6), Vector3.new(0, 0, SPAWN_Z), Color3.fromRGB(176, 42, 48))
-	snowBot(m, Vector3.new(10.8, PLAZA_TOP, -50.6), Vector3.new(0, 0, SPAWN_Z), Color3.fromRGB(44, 110, 74))
+	snowBot(m, Vector3.new(-26, PLAZA_TOP, -50), Vector3.new(0, 0, SPAWN_Z), Color3.fromRGB(176, 42, 48))
+	snowBot(m, Vector3.new(26, PLAZA_TOP, -50), Vector3.new(0, 0, SPAWN_Z), Color3.fromRGB(44, 110, 74))
 
 	-- Strings of small warm lights from lamp to lamp, on a visible wire. (Not across the tree's side.)
 	local lights = folder(m, "Garlands")
