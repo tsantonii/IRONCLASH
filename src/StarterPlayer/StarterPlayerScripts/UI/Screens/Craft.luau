@@ -87,6 +87,12 @@ local function partsOf(machine: GameData.Machine): { string }
 			table.insert(ids, entry.DefinitionId)
 		end
 	end
+	-- The best ones first.
+	table.sort(ids, function(a, b)
+		local first, second = GameData.GetDefinition(a) :: any, GameData.GetDefinition(b) :: any
+		local x, y = Theme.GetRarity(first.MinRarity).Order, Theme.GetRarity(second.MinRarity).Order
+		return if x ~= y then x > y else a < b
+	end)
 	return ids
 end
 
@@ -140,7 +146,7 @@ local function buildTabs(machines: { GameData.Machine })
 		local accent = accentOf(machine)
 		tab(i, machine.Id, if machine.Rotation == "Limited" then "Limited" else machine.DisplayName, accent, machine.Price.Currency, Ui.formatNumber(machine.Price.Amount), function(b)
 			local parts = partsOf(machine)
-			PartIcon.part({ Position = UDim2.fromOffset(4, 4), Size = UDim2.new(0, 48, 1, -8), Parent = b }, { DefinitionId = parts[math.max(1, #parts - i)] or "Shell_Mk1", Rarity = "Legendary", Seed = i })
+			PartIcon.part({ Position = UDim2.fromOffset(4, 4), Size = UDim2.new(0, 48, 1, -8), Parent = b }, { DefinitionId = parts[math.min(#parts, i)] or "Shell_Mk1", Rarity = "Legendary", Seed = i })
 		end)
 	end
 	tab(count - 1, STYLES, "Styles", P.WarningRed, StyleRolls.Currency, Ui.formatNumber(StyleRolls.Cost), emoji("🥊"))

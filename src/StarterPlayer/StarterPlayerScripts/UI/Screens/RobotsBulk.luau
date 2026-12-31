@@ -5,7 +5,8 @@
 
 	Takes the place of the details panel while the player picks parts in the list: a button for every rarity that is on
 	show (all of it, or none of it), and the pinned bar with the exact total for each. The totals are PartMath's, the
-	server's own numbers. Which parts may be picked, and the questions before anything is sold, are the screen's.
+	server's own numbers. Parts worth 0 Credits can only be salvaged: they count for Salvage, not for Sell, and a line under
+	the count says how many there are. Which parts may be picked, and the questions before anything is sold, are the screen's.
 
 	  local bulk = RobotsBulk.new(parent, { Rarity(rarity), All(), Clear(), Sell(), Salvage() })
 	  bulk.Frame
@@ -33,6 +34,7 @@ local BAR = 68
 function RobotsBulk.new(parent: Instance, callbacks: Callbacks): any
 	local frame = Ui.make("Frame", { Name = "PickTools", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = parent })
 	local count = Ui.label({ Name = "Count", Text = "", Font = Theme.Fonts.Display, TextSize = 20, TextWrapped = false, TextYAlignment = Enum.TextYAlignment.Center, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -200, 0, 44), Parent = frame })
+	local note = Ui.label({ Name = "Note", Text = "", TextSize = 14, TextColor3 = P.Gold, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(12, 33), Size = UDim2.new(1, -200, 0, 18), Visible = false, Parent = frame })
 	local tools = Ui.make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(180, 44), Parent = frame })
 	Ui.list(tools, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right)
 	for i, tool in { { "PickAll", "Pick all", callbacks.All }, { "Clear", "Clear", callbacks.Clear } } :: { any } do
@@ -41,7 +43,7 @@ function RobotsBulk.new(parent: Instance, callbacks: Callbacks): any
 	local list = Ui.make("ScrollingFrame", { Name = "Rarities", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 58), Size = UDim2.new(1, 0, 1, -58 - BAR - 4), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 4, ScrollBarImageColor3 = P.Steel600, Parent = frame })
 	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 2), Parent = list })
 	Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / 3, -4, 0, 44), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
-	local none = Ui.label({ Text = "Nothing here can be sold.", TextSize = 15, TextColor3 = P.Steel400, Position = UDim2.fromOffset(12, 64), Size = UDim2.new(1, -24, 0, 0), Visible = false, Parent = frame })
+	local none = Ui.label({ Text = "Nothing here to sell or salvage.", TextSize = 15, TextColor3 = P.Steel400, Position = UDim2.fromOffset(12, 64), Size = UDim2.new(1, -24, 0, 0), Visible = false, Parent = frame })
 
 	type Chip = { Button: TextButton, Stroke: UIStroke, Count: TextLabel }
 	local chips: { [string]: Chip } = {}
@@ -70,11 +72,13 @@ function RobotsBulk.new(parent: Instance, callbacks: Callbacks): any
 	function bulk.Render(pickable: { GameData.Item }, picked: { GameData.Item })
 		local total: { [string]: number }, on: { [string]: number } = {}, {}
 		local isPicked: { [string]: boolean } = {}
-		local scrap, credits = 0, 0
+		local scrap, credits, unsellable = 0, 0, 0
 		for _, item in picked do
 			isPicked[item.Uid] = true
 			scrap += PartMath.salvageValue(item.Raw)
-			credits += PartMath.sellValue(item.Raw)
+			local worth = PartMath.sellValue(item.Raw)
+			credits += worth
+			unsellable += if worth > 0 then 0 else 1
 		end
 		for _, item in pickable do
 			total[item.Rarity] = (total[item.Rarity] or 0) + 1
@@ -91,9 +95,22 @@ function RobotsBulk.new(parent: Instance, callbacks: Callbacks): any
 		end
 		none.Visible = #pickable == 0
 		count.Text = if #picked == 0 then "Pick parts" else string.format("%d picked", #picked)
-		local blocked = if #picked == 0 then "" else nil
-		sell.Set("Sell", if #picked == 0 then nil else credits, blocked)
-		salvage.Set("Salvage", if #picked == 0 then nil else scrap, blocked)
+		note.Visible = unsellable > 0
+		note.Text = unsellable .. " can only be salvaged"
+		count.Size = UDim2.new(1, -200, 0, if note.Visible then 26 else 44)
+		if #picked == 0 then
+			sell.Set("Sell", nil, "")
+			salvage.Set("Salvage", nil, "")
+			return
+		end
+		local sellable = #picked - unsellable
+		if sellable == 0 then
+			sell.Set("Sell", nil, "Salvage only")
+		else
+			-- The number of parts is on the button when it isn't simply all of them.
+			sell.Set(if unsellable > 0 then "Sell " .. sellable else "Sell", credits)
+		end
+		salvage.Set(if unsellable > 0 then "Salvage " .. #picked else "Salvage", scrap)
 	end
 	return bulk
 end

@@ -10,7 +10,7 @@
 	A tap on a slot shows only that kind of part and selects the one the robot is wearing.
 
 	"Sell many" turns on picking: tap parts, or take a whole rarity, and RobotsBulk takes the right side. Locked and
-	equipped parts can't be picked, totals come from PartMath (the server's own numbers), and Mythic-or-better or
+	equipped parts can't be picked, parts without a sell value can only be salvaged, totals come from PartMath (the server's own numbers), and Mythic-or-better or
 	serialized parts ask for a second confirmation.
 
 	When the selected part is sold, the next one in the list is selected, so clearing out is quick.
@@ -287,8 +287,16 @@ local function lock(item: GameData.Item)
 	end
 end
 
--- Sells or salvages these parts, after asking (twice when something rare is among them).
-local function recycle(kind: string, items: { GameData.Item })
+-- Sells or salvages these parts, after asking (twice when something rare is among them). Parts that are worth nothing in
+-- Credits can only be salvaged: selling leaves them out, and they stay picked.
+local function recycle(kind: string, all: { GameData.Item })
+	local items: { GameData.Item } = {}
+	for _, item in all do
+		if kind ~= "Sell" or PartMath.sellValue(item.Raw) > 0 then
+			table.insert(items, item)
+		end
+	end
+	local left = #all - #items
 	if #items == 0 then
 		return
 	end
@@ -334,7 +342,8 @@ local function recycle(kind: string, items: { GameData.Item })
 	end
 	Dialog.Confirm(root, {
 		Title = kind .. " " .. what .. "?",
-		Text = (if one then "" else table.concat(summary, ", ") .. "\n") .. string.format("You get {%s:%d}. %s gone for good.", money, total, if one then "It is" else "They are"),
+		Text = (if one then "" else table.concat(summary, ", ") .. "\n") .. string.format("You get {%s:%d}. %s gone for good.", money, total, if one then "It is" else "They are")
+			.. (if left > 0 then string.format("\n%d can only be salvaged and stay%s.", left, if left == 1 then "s" else "") else ""),
 		Yes = kind,
 		Danger = true,
 	}, function()
@@ -363,6 +372,8 @@ local function blocked(item: GameData.Item, action: string, reason: string)
 				return say("Take it off " .. robot.Name .. " first")
 			end
 		end
+	elseif reason == "Salvage only" then
+		say("This part can't be sold, only salvaged")
 	elseif reason == "Max level" then
 		say("This part is at its highest level")
 	else

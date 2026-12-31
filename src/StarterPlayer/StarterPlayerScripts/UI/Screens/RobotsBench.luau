@@ -86,7 +86,7 @@ function RobotsBench.new(parent: Instance, callbacks: Callbacks): any
 	Ui.label({ Text = "Power rating", TextSize = 14, TextColor3 = P.Steel400, LayoutOrder = 2, Parent = facts })
 	local rating = Ui.label({ Text = "0", Font = Theme.Fonts.Display, TextSize = 38, TextColor3 = P.ElectricBlue, LayoutOrder = 3, Parent = facts })
 	local ready = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextSize = 16, LayoutOrder = 4, Parent = facts })
-	Ui.label({ Text = "Tap a part to upgrade, repair or sell it.", TextSize = 14, TextColor3 = P.Steel400, LayoutOrder = 5, Parent = facts })
+	Ui.label({ Text = "Tap a part to improve it.", TextSize = 14, TextColor3 = P.Steel400, LayoutOrder = 5, Parent = facts })
 	local shown: GameData.Robot? = nil
 	local bar = Ui.make("Frame", { Name = "RobotActions", BackgroundColor3 = P.Steel800, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 68), Parent = view })
 	Ui.corner(bar, 10)

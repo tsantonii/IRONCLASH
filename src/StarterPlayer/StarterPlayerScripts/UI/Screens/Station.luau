@@ -32,6 +32,7 @@ local after: Side
 local arrow: TextLabel
 local look: TextLabel
 local missing: Frame
+local missingText: Frame -- a CurrencyIcon line; it can only be changed while a script holds on to it
 local fill: Frame
 local upgrade: any
 local rungs: { Rung } = {}
@@ -102,7 +103,7 @@ local function render()
 	missing.Visible = cost ~= nil
 	if cost then
 		fill.Size = UDim2.fromScale(math.clamp(have / cost, 0, 1), 1)
-		CurrencyIcon.setLine((missing :: any).CurrencyLine, if have < cost then string.format("{%s:%d} to go", Weld.Currency, cost - have) else "You have enough!")
+		CurrencyIcon.setLine(missingText, if have < cost then string.format("{%s:%d} to go", Weld.Currency, cost - have) else "You have enough!")
 		upgrade.Set("Upgrade", cost, if have < cost then "" else nil)
 	else
 		upgrade.Set("Fully upgraded", nil, "")
@@ -123,7 +124,7 @@ function Screen.Build(container: Frame)
 	Ui.corner(missing, 17)
 	fill = Ui.make("Frame", { BackgroundColor3 = CurrencyIcon.Colors[Weld.Currency], BackgroundTransparency = 0.55, BorderSizePixel = 0, Size = UDim2.fromScale(0, 1), Parent = missing })
 	Ui.corner(fill, 17)
-	CurrencyIcon.line({ TextSize = 17, Font = Theme.Fonts.Heading, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), ZIndex = 2, Parent = missing }, "")
+	missingText = CurrencyIcon.line({ TextSize = 17, Font = Theme.Fonts.Heading, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), ZIndex = 2, Parent = missing }, "")
 
 	local say = Toast.new(compare, { Bottom = 10 })
 	upgrade = ActionButton.new({ Name = "UpgradeButton", TextSize = 28, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 78), Parent = left }, "Accent", Weld.Currency, function()

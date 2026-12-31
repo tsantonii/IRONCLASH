@@ -152,7 +152,13 @@ function PartPanel.new(parent: Instance, callbacks: Callbacks): any
 		local fix = PartMath.repairCost(it.Rarity, it.Condition)
 		repair.Set("Repair", fix, if not fix then "Good as it gets" elseif (have.Scrap or 0) < fix then "Not enough" else nil)
 		local stuck = if it.Locked then "Locked" elseif GameData.IsEquipped(it.Uid) then "On a robot" else nil
-		sell.Set("Sell", PartMath.sellValue(it.Raw), stuck)
+		-- Worth nothing in Credits (PartMath): the server only takes it for Scrap.
+		local worth = PartMath.sellValue(it.Raw)
+		if worth > 0 then
+			sell.Set("Sell", worth, stuck)
+		else
+			sell.Set("Sell", nil, "Salvage only")
+		end
 		salvage.Set("Salvage", PartMath.salvageValue(it.Raw), stuck)
 		lock.Set(if it.Locked then "🔓 Unlock" else "🔒 Lock")
 	end
