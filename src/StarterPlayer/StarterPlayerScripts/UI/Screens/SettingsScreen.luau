@@ -2,12 +2,17 @@
 --[[
 	Settings screen
 	Owner: Person 3 (World, UI and Events)
+
+	Every setting (Lib/Settings) in view: two beside each other, one under the other where the window is narrow.
+	Sound comes first, then how the game looks. Changes work at once and are drawn in place.
 ]]
 
+local UserInputService = game:GetService("UserInputService")
+
 local Ui = require(script.Parent.Parent.Lib.Ui)
+local ScreenKit = require(script.Parent.Parent.Lib.ScreenKit)
 local Settings = require(script.Parent.Parent.Lib.Settings)
 local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
-local UserInputService = game:GetService("UserInputService")
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -17,45 +22,44 @@ local Screen = { Title = "Settings" }
 local list: ScrollingFrame
 
 local function row(title: string, help: string, order: number): Frame
-	local r = Ui.panel({ Size = UDim2.new(1, -12, 0, 64), BackgroundColor3 = P.Steel900, LayoutOrder = order, Parent = list })
-	Ui.label({ Text = title, Font = Theme.Fonts.Heading, Position = UDim2.fromOffset(14, 10), Size = UDim2.new(0.6, 0, 0, 0), Parent = r })
-	Ui.label({ Text = help, TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Position = UDim2.fromOffset(14, 34), Size = UDim2.new(0.6, 0, 0, 0), Parent = r })
-	local controls = Ui.make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(330, 40), Parent = r })
-	Ui.list(controls, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
+	local r = Ui.panel({ Name = title, BackgroundColor3 = P.Steel900, LayoutOrder = order, Parent = list })
+	ScreenKit.text({ Text = title, Font = Theme.Fonts.Heading, Position = UDim2.fromOffset(14, 13), Size = UDim2.new(1, -320, 0, 22), Parent = r })
+	Ui.label({ Text = help, TextSize = 14, TextColor3 = P.Steel400, Position = UDim2.fromOffset(14, 36), Size = UDim2.new(1, -320, 0, 0), Parent = r })
+	local controls = ScreenKit.box({ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(290, 44), Parent = r })
+	Ui.list(controls, Enum.FillDirection.Horizontal, 7, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center)
 	return controls
 end
 
-local function choice(controls: Frame, key: string, options: { { Label: string, Value: any } })
-	local function draw()
-		for _, c in controls:GetChildren() do
-			if c:IsA("GuiObject") then
-				c:Destroy()
-			end
-		end
-		for i, o in options do
-			local b = Ui.button({ Text = o.Label, Size = UDim2.fromOffset(96, 36), LayoutOrder = i, Parent = controls }, if Settings.Get(key) == o.Value then "Primary" else "Ghost")
-			b.Activated:Connect(function()
-				Settings.Set(key, o.Value)
-				draw()
-			end)
+local function choice(controls: Frame, key: string, options: { ScreenKit.Option })
+	local set = ScreenKit.choices(controls, options, function(value)
+		Settings.Set(key, value)
+	end)
+	for _, c in controls:GetChildren() do
+		if c:IsA("TextButton") then
+			c.Size = UDim2.fromOffset(92, 44)
 		end
 	end
-	draw()
+	set(Settings.Get(key))
+	Settings.Changed:Connect(function(changed, value)
+		if changed == key then
+			set(value)
+		end
+	end)
 end
-
 -- An on/off button and a volume bar: tap or drag anywhere on it, or use - and +.
 local function volume(controls: Frame, onKey: string, volumeKey: string, sample: string?)
-	local toggle = Ui.button({ Text = "", Size = UDim2.fromOffset(58, 36), LayoutOrder = 1, Sound = "", Parent = controls }, "Ghost")
-	local minus = Ui.button({ Text = "-", TextSize = 22, Size = UDim2.fromOffset(36, 36), LayoutOrder = 2, Parent = controls }, "Ghost")
-	local track = Ui.make("TextButton", { Text = "", AutoButtonColor = false, BackgroundColor3 = P.Steel700, Size = UDim2.fromOffset(130, 18), LayoutOrder = 3, Parent = controls })
-	Ui.corner(track, 9)
+	local toggle = Ui.button({ Text = "", Size = UDim2.fromOffset(62, 44), LayoutOrder = 1, Sound = "", Parent = controls }, "Ghost")
+	local minus = Ui.button({ Text = "-", TextSize = 22, Size = UDim2.fromOffset(44, 44), LayoutOrder = 2, Parent = controls }, "Ghost")
+	local track = Ui.make("TextButton", { Text = "", AutoButtonColor = false, BackgroundColor3 = P.Steel700, Size = UDim2.fromOffset(112, 22), LayoutOrder = 3, Parent = controls })
+	Ui.corner(track, 11)
 	local fill = Ui.make("Frame", { BackgroundColor3 = P.ElectricBlue, BorderSizePixel = 0, Parent = track })
-	Ui.corner(fill, 9)
-	local plus = Ui.button({ Text = "+", TextSize = 22, Size = UDim2.fromOffset(36, 36), LayoutOrder = 4, Parent = controls }, "Ghost")
+	Ui.corner(fill, 11)
+	local plus = Ui.button({ Text = "+", TextSize = 22, Size = UDim2.fromOffset(44, 44), LayoutOrder = 4, Parent = controls }, "Ghost")
 
 	local function draw()
 		local on, v = Settings.Get(onKey), Settings.Get(volumeKey)
 		toggle.Text = if on then "On" else "Off"
+		toggle.TextColor3 = if on then P.SuccessGreen else P.Steel400
 		fill.Size = UDim2.fromScale(math.max(v, 0.001), 1)
 		fill.BackgroundColor3 = if on then P.ElectricBlue else P.Steel400
 	end
@@ -115,46 +119,34 @@ local function volume(controls: Frame, onKey: string, volumeKey: string, sample:
 end
 
 function Screen.Build(container: Frame)
-	list = Ui.make("ScrollingFrame", {
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 6,
-		ScrollBarImageColor3 = P.Steel600,
-		Parent = container,
-	})
-	Ui.list(list, Enum.FillDirection.Vertical, 10)
+	list = ScreenKit.scroll({ Size = UDim2.new(1, 0, 1, -24), Parent = container })
+	local grid = Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
+	ScreenKit.onNarrow(container, 960, function(narrow)
+		grid.CellSize = if narrow then UDim2.new(1, 0, 0, 76) else UDim2.new(0.5, -5, 0, 76)
+	end)
 
-	choice(row("Text size", "Makes every interface bigger or smaller.", 1), "TextSize", {
-		{ Label = "Small", Value = "Small" },
-		{ Label = "Medium", Value = "Medium" },
-		{ Label = "Large", Value = "Large" },
+	volume(row("Sound effects", "Buttons, welding, fights", 1), "SoundEffects", "EffectsVolume", "Jab")
+	volume(row("Music", "Workshop and fights", 2), "Music", "MusicVolume")
+	volume(row("Crowd", "The fans at the rings", 3), "Crowd", "CrowdVolume")
+	choice(row("Text size", "Of every screen", 4), "TextSize", {
+		{ Id = "Small", Text = "Small" },
+		{ Id = "Medium", Text = "Medium" },
+		{ Id = "Large", Text = "Large" },
 	})
-	choice(row("Reduce effects", "Fewer particles, no screen shake or flashing.", 2), "ReduceEffects", {
-		{ Label = "Off", Value = false },
-		{ Label = "On", Value = true },
+	choice(row("Camera shake", "Big hits in fights", 5), "CameraShake", {
+		{ Id = 0, Text = "Off" },
+		{ Id = 0.5, Text = "Low" },
+		{ Id = 1, Text = "Full" },
 	})
-	choice(row("Camera shake", "How much big hits shake the fight camera.", 3), "CameraShake", {
-		{ Label = "Off", Value = 0 },
-		{ Label = "Low", Value = 0.5 },
-		{ Label = "Full", Value = 1 },
+	choice(row("Reduce effects", "Less motion and flashing", 6), "ReduceEffects", {
+		{ Id = false, Text = "Off" },
+		{ Id = true, Text = "On" },
 	})
-	choice(row("Weather particles", "Snow, sparks and motes during weather.", 4), "WeatherParticles", {
-		{ Label = "Off", Value = false },
-		{ Label = "On", Value = true },
+	choice(row("Weather effects", "Snow, rain and sparks", 7), "WeatherParticles", {
+		{ Id = false, Text = "Off" },
+		{ Id = true, Text = "On" },
 	})
-	volume(row("Music", "The workshop and fight music.", 5), "Music", "MusicVolume")
-	volume(row("Sound effects", "Buttons, welding and fights.", 6), "SoundEffects", "EffectsVolume", "Jab")
-	volume(row("Crowd", "The fans' murmur and cheering in the background.", 7), "Crowd", "CrowdVolume")
-	Ui.label({
-		Text = "Sound and effect settings are saved. Text size and weather particles last until you leave.",
-		TextSize = Theme.TextSize.Small,
-		TextColor3 = P.Steel400,
-		LayoutOrder = 99,
-		Parent = list,
-	})
+	ScreenKit.text({ Text = "Saved for next time, except text size and weather effects.", TextSize = 14, TextColor3 = P.Steel400, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 6, 1, 0), Size = UDim2.new(1, -12, 0, 20), Parent = container })
 end
 
 return Screen
