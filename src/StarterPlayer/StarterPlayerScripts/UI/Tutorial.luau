@@ -51,7 +51,7 @@ type Deps = { GetButton: (string) -> GuiObject?, OpenScreen: (string) -> (), Clo
 -- What the card shows now. Target: what the ring goes around. Need: a bar towards this much Scrap.
 type View = { Text: string, Target: GuiObject?, Dim: boolean?, Need: number?, Action: string?, Run: (() -> ())? }
 
-local CARD_WIDTH, SLIM_WIDTH = 500, 470
+local CARD_WIDTH, SLIM_WIDTH, LEAST_WIDTH = 500, 470, 400
 local SCREEN_BUTTONS = {
 	Craft = { "OpenButton" }, Robots = { "EquipBest", "EquipButton" }, Fight = { "StartFight" }, Station = { "UpgradeButton" },
 } :: { [string]: { string } }
@@ -79,6 +79,7 @@ local starting = false
 local fightError: string? = nil
 local view: View? = nil
 local stepShown = 0
+local slimWidth = SLIM_WIDTH -- narrower in the title bar of a screen with a long title
 local grow = 0 -- how far the ring still is from its target (it closes in when the target changes)
 local ringOn: GuiObject? = nil
 
@@ -116,20 +117,24 @@ local function scrap(): number
 	return GameData.GetCurrencies().Scrap or 0
 end
 
-local function activeRobotHasPart(): boolean
+-- How many parts the robot that fights has on.
+local function partsOn(): number
+	local count = 0
 	for _, robot in GameData.GetRobots() do
 		if robot.Active then
-			return next(robot.Parts) ~= nil
+			for _ in robot.Parts do
+				count += 1
+			end
 		end
 	end
-	return false
+	return count
 end
 
 local function facts(): Facts
 	local hasPart = next(GameData.GetInventory()) ~= nil
 	walked = walked or Station.IsWelding()
 	welded = welded or hasPart or scrap() >= craftPrice()
-	return { Walked = walked, Welded = welded, HasPart = hasPart, Equipped = activeRobotHasPart(), Fought = fought, Collected = collected, Level = GameData.GetStation().Level }
+	return { Walked = walked, Welded = welded, HasPart = hasPart, Equipped = partsOn() > 0, Fought = fought, Collected = collected, Level = GameData.GetStation().Level }
 end
 
 ----------------------------------------------------------------------
@@ -239,7 +244,7 @@ local function viewFor(step: number): View
 		if id then
 			return { Text = "Win your first fight", Target = target, Dim = true } -- a robot with every part can go straight in
 		end
-		return { Text = fightError or "Your robot is ready. Win a fight!", Action = if starting then "..." else "Start fight", Run = startFight }
+		return { Text = fightError or "Win your first fight", Action = if starting then "..." else "Start fight", Run = startFight }
 	elseif step == 6 then
 		local result = resultCard()
 		local button = result and result:FindFirstChild("Continue", true)
@@ -271,7 +276,7 @@ end
 
 local function layoutCard(slim: boolean, v: View)
 	local buttons = 72 + (if v.Action then 142 else 0)
-	card.Size = UDim2.fromOffset(if slim then SLIM_WIDTH else CARD_WIDTH, if slim then 52 elseif v.Need then 96 else 70)
+	card.Size = UDim2.fromOffset(if slim then slimWidth else CARD_WIDTH, if slim then 52 elseif v.Need then 96 else 70)
 	skipButton.Position = UDim2.new(1, -8, 0.5, 0)
 	actionButton.Position = UDim2.new(1, -8 - 64 - 8, 0.5, 0)
 	actionButton.Visible = v.Action ~= nil
@@ -331,13 +336,14 @@ local function update()
 		ringOn = v.Target
 		grow = if Settings.Get("ReduceEffects") then 0 else 1
 	end
-	draw(step, v, openScreen ~= nil)
+	draw(step, v, openScreen ~= nil or (Ui.isTouch() and v.Need == nil)) -- little room on a phone
 end
 
 -- Where the card goes, in its gui's own (unscaled) pixels. Never over what the ring points at.
 local function cardSpot(scale: number): Vector2
 	local size = gui.AbsoluteSize / scale
-	local width, height = card.Size.X.Offset, card.Size.Y.Offset
+	local height = card.Size.Y.Offset
+	slimWidth = SLIM_WIDTH
 	local x = size.X / 2
 	local target = if view and view.Target and onScreen(view.Target) then view.Target else nil
 	local low = target ~= nil and (target.AbsolutePosition.Y + target.AbsoluteSize.Y / 2) / scale > size.Y / 2
@@ -353,9 +359,12 @@ local function cardSpot(scale: number): Vector2
 		local screens = Ui.playerGui():FindFirstChild("IRONCLASH_Screens")
 		local balances = screens and screens:FindFirstChild("Balances", true)
 		if balances and balances:IsA("GuiObject") then
-			local from, to = 210, balances.AbsolutePosition.X / scale - 10
-			if to - from >= width then
-				return Vector2.new((from + to) / 2, 7)
+			local title = (balances.Parent :: Instance):FindFirstChildWhichIsA("TextLabel")
+			local from = if title then (title.AbsolutePosition.X + title.TextBounds.X) / scale + 14 else 210
+			local to = balances.AbsolutePosition.X / scale - 10
+			if to - from >= LEAST_WIDTH then
+				slimWidth = math.floor(math.min(SLIM_WIDTH, to - from))
+				return Vector2.new(math.floor((from + to) / 2), 7)
 			end
 		end
 		return Vector2.new(x, if low or target == nil then 62 else size.Y - height - 12)
@@ -377,6 +386,9 @@ local function frame(dt: number)
 	end
 	local scale = (gui:FindFirstChildOfClass("UIScale") :: UIScale).Scale
 	local spot = cardSpot(scale)
+	if card.Size.Y.Offset == 52 and card.Size.X.Offset ~= slimWidth then
+		card.Size = UDim2.fromOffset(slimWidth, 52)
+	end
 	local goal = UDim2.fromOffset(spot.X, spot.Y)
 	if card.Position ~= goal then
 		card.Position = goal
@@ -423,7 +435,7 @@ local function celebrate()
 	local edge = panel:FindFirstChildOfClass("UIStroke") :: UIStroke
 	edge.Color, edge.Thickness, edge.Transparency = P.Gold, 2.5, 0
 	Ui.label({ Text = "🏆 You're ready!", Font = Theme.Fonts.Display, TextSize = 30, TextColor3 = P.Gold, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 24), Parent = panel })
-	Ui.label({ Text = "Craft all five parts, then beat the campaign.\nEvery win pays for the next upgrade.", TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(16, 76), Size = UDim2.new(1, -32, 0, 0), Parent = panel })
+	Ui.label({ Text = (if partsOn() < 5 then "Craft all five parts, then beat the campaign." else "Beat the campaign and craft better parts.") .. "\nEvery win pays for the next upgrade.", TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(16, 76), Size = UDim2.new(1, -32, 0, 0), Parent = panel })
 	local go = Ui.button({ Name = "Go", Text = "Let's go", Font = Theme.Fonts.Display, TextSize = 22, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -22), Size = UDim2.fromOffset(240, 58), Parent = panel }, "Accent")
 	SoundKit.Play("Victory")
 	if not Settings.Get("ReduceEffects") then
@@ -459,7 +471,15 @@ function Tutorial._finish(won: boolean)
 	pointerGui:Destroy()
 	task.spawn(CoreClient.SetTutorialDone)
 	if won then
-		task.delay(0.6, celebrate) -- the station's own upgrade shows first
+		task.spawn(function()
+			-- The station's own upgrade and its banner show first.
+			local latest = os.clock() + 6
+			repeat
+				task.wait(0.6)
+				local banners = Ui.playerGui():FindFirstChild("IRONCLASH_Announcements")
+			until not (banners and banners:FindFirstChildWhichIsA("Frame")) or os.clock() > latest
+			celebrate()
+		end)
 	end
 end
 

@@ -65,12 +65,12 @@ local function show(item: any)
 	close(false)
 	local price = Store.GetPrice(item.Kind, item.Key)
 	local touch = Ui.isTouch()
-	local card = Ui.panel({ Name = "Offer", BackgroundColor3 = P.Steel900, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, if touch then 0 else 1), Position = if touch then UDim2.fromOffset(212, 10) else UDim2.new(0, 16, 1, -100), Size = UDim2.fromOffset(340, 146), Parent = gui })
+	local card = Ui.panel({ Name = "Offer", BackgroundColor3 = P.Steel900, BackgroundTransparency = 0, AnchorPoint = Vector2.new(0, if touch then 0 else 1), Position = if touch then UDim2.fromOffset(212, 10) else UDim2.new(0, 16, 1, -100), Size = UDim2.fromOffset(340, 134), Parent = gui })
 	local edge = card:FindFirstChildOfClass("UIStroke") :: UIStroke
 	edge.Color, edge.Thickness, edge.Transparency = P.Gold, 2, 0
-	Ui.label({ Text = item.DisplayName, Font = Theme.Fonts.Heading, TextSize = 18, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -76, 0, 22), Parent = card })
-	Ui.label({ Text = item.Description or "", TextColor3 = P.White, TextSize = 15, TextTruncate = Enum.TextTruncate.AtEnd, TextYAlignment = Enum.TextYAlignment.Top, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(14, 40), Size = UDim2.new(1, -76, 0, 36), Parent = card })
-	local see = Ui.button({ Name = "See", Text = "See it" .. (if price then "  ·  " .. ROBUX .. " " .. Ui.formatNumber(price) else ""), TextSize = 18, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -12), Size = UDim2.new(1, -24, 0, 48), Parent = card }, "Primary")
+	Ui.label({ Text = item.DisplayName, Font = Theme.Fonts.Heading, TextSize = 18, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(14, 10), Size = UDim2.new(1, -76, 0, 22), Parent = card })
+	Ui.label({ Text = item.Description or "", TextColor3 = P.White, TextSize = 15, TextTruncate = Enum.TextTruncate.AtEnd, TextYAlignment = Enum.TextYAlignment.Top, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(14, 34), Size = UDim2.new(1, -76, 0, 36), Parent = card })
+	local see = Ui.button({ Name = "See", Text = "See it" .. (if price then "  ·  " .. ROBUX .. " " .. Ui.formatNumber(price) else ""), TextSize = 18, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -10), Size = UDim2.new(1, -24, 0, 48), Parent = card }, "Primary")
 	local x = Ui.button({ Name = "Close", Text = "X", Font = Theme.Fonts.Display, TextSize = 18, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(44, 44), Parent = card }, "Ghost")
 	see.Activated:Connect(function()
 		dismissedInARow = 0

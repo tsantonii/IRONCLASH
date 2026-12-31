@@ -45,8 +45,8 @@ local WEATHER_ICONS = {
 	MeteorShower = "☄", ScrapStorm = "🌪", NeonRain = "🌈", HeatHaze = "🔥", TotalEclipse = "🌑",
 } :: { [string]: string }
 
-local BOOST_ICONS = { Luck = "🍀", ClickScrap = "🔩", AutoScavenge = "⚙", MutationChance = "🧬", VariantChance = "✨" } :: { [string]: string }
-local BOOST_NAMES = { Luck = "Luck boost", ClickScrap = "Scrap boost", AutoScavenge = "Automatic Scrap boost", MutationChance = "Mutation boost", VariantChance = "Special look boost" } :: { [string]: string }
+local BOOST_ICONS = { Luck = "🧪", ShopLuck = "🛒", ClickScrap = "🔩", AutoScavenge = "⚙", MutationChance = "🧬", VariantChance = "✨" } :: { [string]: string }
+local BOOST_NAMES = { Luck = "Luck boost", ShopLuck = "Shop luck boost", ClickScrap = "Scrap boost", AutoScavenge = "Automatic Scrap boost", MutationChance = "Mutation boost", VariantChance = "Special look boost" } :: { [string]: string }
 
 local gui: ScreenGui
 local row: Frame
@@ -132,7 +132,7 @@ local function collect(): { Effect }
 	end
 	local profile = CoreClient.GetProfile() :: any
 	if luck >= 1.05 then
-		table.insert(out, { Key = "Luck", Icon = "🍀", Accent = P.SuccessGreen, Name = string.format("Luck x%.2f", luck), Lines = { "All your luck together.", "Rare parts come up more often when you craft." } })
+		table.insert(out, { Key = "Luck", Icon = "🎲", Accent = P.SuccessGreen, Name = string.format("Luck x%.2f", luck), Lines = { "All your luck together.", "Rare parts come up more often when you craft." } })
 	end
 	local friends = (Players.LocalPlayer :: Player):GetAttribute("FriendsHere")
 	if type(friends) == "number" and friends > 0 then

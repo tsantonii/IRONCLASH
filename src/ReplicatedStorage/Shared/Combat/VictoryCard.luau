@@ -65,11 +65,12 @@ local function text(props: { [string]: any }): TextLabel
 	return make("TextLabel", merged)
 end
 
--- One line of text that shrinks when it is long, so the card's height is always known.
+-- One line of text that shrinks when it is long, so the card's height is always known. The limit is in real pixels:
+-- _layout multiplies it (the attribute Most) by the card's scale.
 local function line(props: { [string]: any }, most: number): TextLabel
 	local label = text(props)
 	label.TextScaled = true
-	make("UITextSizeConstraint", { MaxTextSize = most, MinTextSize = 13, Parent = label })
+	make("UITextSizeConstraint", { MaxTextSize = most, Parent = label }):SetAttribute("Most", most)
 	return label
 end
 
@@ -171,7 +172,16 @@ function VictoryCard:_layout()
 		self._grow:Cancel()
 	end
 	if size.Y > 0 then
-		self._fit.Scale = math.clamp(math.min(size.X / (WIDTH + 40), size.Y / (self._height + 24), size.Y / 640), 0.5, 1.5)
+		local scale = math.clamp(math.min(size.X / (WIDTH + 40), size.Y / (self._height + 24), size.Y / 640), 0.5, 1.5)
+		if size.Y < 640 then -- a small screen: as big as fits
+			scale = math.clamp(math.min(size.X / (WIDTH + 40), size.Y / (self._height + 24)), 0.5, 1)
+		end
+		self._fit.Scale = scale
+		for _, limit in self._card:GetDescendants() do
+			if limit:IsA("UITextSizeConstraint") then
+				limit.MaxTextSize = math.max(1, math.floor(limit:GetAttribute("Most") * scale))
+			end
+		end
 	end
 end
 

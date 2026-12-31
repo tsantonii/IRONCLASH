@@ -57,20 +57,12 @@ local function label(parent: Instance, props: any): TextLabel
 	return l
 end
 
--- Text that shrinks to fit its place, down to a size that can still be read.
-local function shrink(l: TextLabel, most: number)
-	l.TextScaled = true
-	local limit = Instance.new("UITextSizeConstraint")
-	limit.MaxTextSize, limit.MinTextSize = most, 13
-	limit.Parent = l
-end
-
 local function bar(parent: Instance, position: UDim2, size: UDim2, color: Color3, mirrored: boolean): any
 	local back = frame(parent, { Position = position, Size = size, BackgroundColor3 = Color3.fromRGB(6, 7, 10) })
 	corner(back, 5)
 	local anchor = if mirrored then Vector2.new(1, 0) else Vector2.new(0, 0)
 	local pos = if mirrored then UDim2.fromScale(1, 0) else UDim2.fromScale(0, 0)
-	local trail = frame(back, { AnchorPoint = anchor, Position = pos, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(240, 240, 240) })
+	local trail = frame(back, { AnchorPoint = anchor, Position = pos, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(150, 156, 172) })
 	corner(trail, 5)
 	local fill = frame(back, { AnchorPoint = anchor, Position = pos, Size = UDim2.fromScale(1, 1), BackgroundColor3 = color })
 	corner(fill, 5)
@@ -114,7 +106,7 @@ function CombatHUD.new(parent: Instance?)
 			Name = "Side" .. side,
 			AnchorPoint = if mirrored then Vector2.new(1, 0) else Vector2.new(0, 0),
 			Position = if mirrored then UDim2.new(1, -12, 0, 8) else UDim2.new(0, 12, 0, 8),
-			Size = UDim2.new(0.38, 0, 0, 136),
+			Size = UDim2.new(0.38, 0, 0, 139),
 			BackgroundColor3 = Steel.Steel900,
 			BackgroundTransparency = 0.25,
 		})
@@ -128,7 +120,7 @@ function CombatHUD.new(parent: Instance?)
 		local energy = bar(panel, UDim2.fromOffset(0, 76), UDim2.new(1, 0, 0, 8), Color3.fromRGB(255, 210, 60), mirrored)
 		local slots = {}
 		local count = CombatConfig.MaxEquippedAbilities + 1 -- the last one is the passive
-		local row = frame(panel, { Position = UDim2.fromOffset(0, 91), Size = UDim2.new(1, 0, 0, 29), BackgroundTransparency = 1 })
+		local row = frame(panel, { Position = UDim2.fromOffset(0, 91), Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1 })
 		local rowLayout = Instance.new("UIListLayout")
 		rowLayout.FillDirection = Enum.FillDirection.Horizontal
 		rowLayout.HorizontalAlignment = if mirrored then Enum.HorizontalAlignment.Right else Enum.HorizontalAlignment.Left
@@ -143,13 +135,12 @@ function CombatHUD.new(parent: Instance?)
 				Visible = false,
 			})
 			local cap = Instance.new("UISizeConstraint")
-			cap.MaxSize = Vector2.new(150, 29)
+			cap.MaxSize = Vector2.new(150, 32)
 			cap.Parent = slot
 			corner(slot, 6)
 			local cooldown = frame(slot, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.35, ZIndex = 2 })
 			corner(cooldown, 6)
-			local text = label(slot, { Size = UDim2.new(1, -10, 1, -6), Position = UDim2.fromOffset(5, 3), ZIndex = 3, Text = "" })
-			shrink(text, 15)
+			local text = label(slot, { Size = UDim2.new(1, -8, 1, 0), Position = UDim2.fromOffset(4, 0), ZIndex = 3, TextSize = 14, TextWrapped = true, LineHeight = 0.9, Text = "" })
 			local slotStroke = Instance.new("UIStroke")
 			slotStroke.Thickness = 1.5
 			slotStroke.Parent = slot
@@ -246,7 +237,7 @@ function CombatHUD:SetFighters(packet: any)
 				slot.Cooldown.Size = UDim2.fromScale(0, 1)
 			end
 		end
-		panel.Plate.Size = UDim2.new(0.38, 0, 0, if any then 136 else 101) -- no empty strip under a robot without abilities
+		panel.Plate.Size = UDim2.new(0.38, 0, 0, if any then 139 else 101) -- no empty strip under a robot without abilities
 	end
 	for i, pip in self._pips do
 		pip.Visible = packet.BestOf > 1 and i <= packet.BestOf
