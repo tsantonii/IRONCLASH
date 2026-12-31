@@ -15,6 +15,7 @@ local CoreClient = require(ReplicatedStorage.Shared:WaitForChild("CoreClient")) 
 local MeshRobots = require(Combat:WaitForChild("MeshRobots")) :: any
 local Opponents = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatOpponents")) :: any
 local CombatConfig = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("CombatConfig")) :: any
+local Theme = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("World"):WaitForChild("Theme")) :: any
 local ProgressionClient = require(ReplicatedStorage.Shared:WaitForChild("ProgressionClient")) :: any
 
 local player = Players.LocalPlayer
@@ -47,11 +48,11 @@ local function showSearching()
 	local pill = Instance.new("Frame")
 	pill.AnchorPoint = Vector2.new(0.5, 0)
 	pill.Position = UDim2.new(0.5, 0, 0, 104)
-	pill.Size = UDim2.fromOffset(350, 48)
-	pill.BackgroundColor3 = Color3.fromRGB(28, 26, 56)
+	pill.Size = UDim2.fromOffset(370, 56)
+	pill.BackgroundColor3 = Theme.Palette.Steel900
 	pill.Parent = gui
 	local round = Instance.new("UICorner")
-	round.CornerRadius = UDim.new(0, 24)
+	round.CornerRadius = UDim.new(0, 14)
 	round.Parent = pill
 	local edge = Instance.new("UIStroke")
 	edge.Color = Color3.fromRGB(255, 190, 80)
@@ -61,19 +62,19 @@ local function showSearching()
 	text.BackgroundTransparency = 1
 	text.Position = UDim2.fromOffset(20, 0)
 	text.Size = UDim2.new(1, -120, 1, 0)
-	text.Font = Enum.Font.GothamBold
-	text.TextSize = 16
+	text.Font = Theme.Fonts.Heading
+	text.TextSize = 17
 	text.TextColor3 = Color3.new(1, 1, 1)
 	text.TextXAlignment = Enum.TextXAlignment.Left
 	text.Parent = pill
 	local stop = Instance.new("TextButton")
 	stop.AnchorPoint = Vector2.new(1, 0.5)
 	stop.Position = UDim2.new(1, -7, 0.5, 0)
-	stop.Size = UDim2.fromOffset(84, 34)
+	stop.Size = UDim2.fromOffset(92, 44)
 	stop.BackgroundColor3 = Color3.fromRGB(190, 60, 66)
 	stop.TextColor3 = Color3.new(1, 1, 1)
-	stop.Font = Enum.Font.GothamBold
-	stop.TextSize = 15
+	stop.Font = Theme.Fonts.Heading
+	stop.TextSize = 16
 	stop.Text = "Stop"
 	stop.Parent = pill
 	round:Clone().Parent = stop
@@ -161,45 +162,51 @@ local function challengePrompt(challenge: any)
 	local card = Instance.new("Frame")
 	card.AnchorPoint = Vector2.new(0.5, 0)
 	card.Position = UDim2.new(0.5, 0, 0, 120)
-	card.Size = UDim2.fromOffset(340, 134)
-	card.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+	card.Size = UDim2.fromOffset(440, 178)
+	card.BackgroundColor3 = Theme.Palette.Steel900
 	card.Parent = gui
-	Instance.new("UICorner").Parent = card
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(0, 12)
+	round.Parent = card
+	local edge = Instance.new("UIStroke")
+	edge.Color = Theme.Palette.Gold
+	edge.Thickness = 2
+	edge.Parent = card
 	local text = Instance.new("TextLabel")
 	text.BackgroundTransparency = 1
-	text.Position = UDim2.fromOffset(12, 8)
+	text.Position = UDim2.fromOffset(12, 12)
 	text.Size = UDim2.new(1, -24, 0, 28)
-	text.Font = Enum.Font.GothamBold
+	text.Font = Theme.Fonts.Heading
 	text.TextColor3 = Color3.new(1, 1, 1)
 	text.TextScaled = true
 	local from = challenge.FromName or "Someone"
 	text.Text = string.format("%s challenges you!", from)
 	local rules = CombatConfig.ChallengeRules[challenge.Rule or "Classic"] or CombatConfig.ChallengeRules.Classic
 	local detail = text:Clone()
-	detail.Position = UDim2.fromOffset(12, 40)
-	detail.Size = UDim2.new(1, -24, 0, 18)
+	detail.Position = UDim2.fromOffset(12, 46)
+	detail.Size = UDim2.new(1, -24, 0, 20)
 	detail.TextColor3 = rules.Color
 	detail.Text = string.format("%s %s  ·  %s", rules.Icon, rules.DisplayName, if (challenge.BestOf or 1) > 1 then "best of " .. challenge.BestOf else "single fight")
 	detail.Parent = card
 	local what = detail:Clone()
-	what.Position = UDim2.fromOffset(12, 60)
-	what.Size = UDim2.new(1, -24, 0, 15)
-	what.Font = Enum.Font.GothamMedium
+	what.Position = UDim2.fromOffset(12, 72)
+	what.Size = UDim2.new(1, -24, 0, 18)
+	what.Font = Theme.Fonts.Body
 	what.TextColor3 = Color3.fromRGB(190, 195, 210)
 	what.Text = rules.Description
 	what.Parent = card
 	text.Parent = card
 	local function button(label: string, x: number, color: Color3, accept: boolean)
 		local b = Instance.new("TextButton")
-		b.Position = UDim2.fromOffset(x, 84)
-		b.Size = UDim2.fromOffset(150, 40)
+		b.Position = UDim2.fromOffset(x, 106)
+		b.Size = UDim2.fromOffset(202, 58)
 		b.BackgroundColor3 = color
 		b.TextColor3 = Color3.new(1, 1, 1)
-		b.Font = Enum.Font.GothamBold
-		b.TextSize = 16
+		b.Font = Theme.Fonts.Heading
+		b.TextSize = 20
 		b.Text = label
 		b.Parent = card
-		Instance.new("UICorner").Parent = b
+		round:Clone().Parent = b
 		b.Activated:Connect(function()
 			prompts[gui] = nil
 			gui:Destroy()
@@ -207,7 +214,7 @@ local function challengePrompt(challenge: any)
 		end)
 	end
 	button("Fight", 12, Color3.fromRGB(60, 170, 90), true)
-	button("Decline", 178, Color3.fromRGB(150, 60, 60), false)
+	button("Decline", 226, Color3.fromRGB(150, 60, 60), false)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	prompts[gui] = true
 	task.delay(challenge.ExpiresIn or 30, function()

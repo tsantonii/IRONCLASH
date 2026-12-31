@@ -58,8 +58,9 @@ local function buildBalances(header: Frame)
 		for id, label in labels do
 			label.Text = Ui.formatNumber(have[id] or 0)
 		end
-		(row :: any).EventTokens.Visible = (have.EventTokens or 0) > 0 -- only while the player has some
+		(row :: any).EventTokens.Visible = (have.EventTokens or 0) > 0 or current == "Events" -- otherwise only while the player has some
 	end
+	ScreenManager.Opened:Connect(refresh)
 	GameData.Changed:Connect(function(what)
 		if what == "Currencies" or what == "Ready" then
 			refresh()
