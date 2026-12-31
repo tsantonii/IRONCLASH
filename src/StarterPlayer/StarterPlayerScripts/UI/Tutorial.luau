@@ -330,6 +330,8 @@ local function update()
 	-- Wherever welding is the thing to do, the trail helps.
 	if step <= 2 and stepShown ~= step and not Station.IsWelding() then
 		Station.SetGuide(true)
+	elseif step == 3 and stepShown < 3 then
+		Station.SetGuide(false)
 	end
 	local v = viewFor(step)
 	view = v
