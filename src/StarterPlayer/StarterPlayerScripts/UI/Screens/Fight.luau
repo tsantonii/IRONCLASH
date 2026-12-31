@@ -169,10 +169,8 @@ local function powerOf(opp: any): number
 			end
 		end
 		local stats = RobotMath.FromRaw(raw)
-		local climb = Config.Campaign
-		local steps = math.max(0, level - climb.EasyLevels)
-		stats.MaxHealth *= (tierOf(level).HealthMult or 1) * (1 + climb.HealthPerLevel * steps)
-		stats.Damage *= 1 + climb.DamagePerLevel * steps
+		stats.MaxHealth *= (tierOf(level).HealthMult or 1) * Opponents.Power[level]
+		stats.Damage *= Opponents.Power[level]
 		if opp.Boss then
 			stats.MaxHealth *= Config.Battle.BossHealthMult
 			stats.Damage *= Config.Battle.BossDamageMult
@@ -355,15 +353,20 @@ local function opponentDetails(side: Frame, opp: any, tier: any, done: number)
 	local mult = BattleRewards.Pve.FirstClearMultiplier
 	ScreenKit.text({ Text = if first then string.format("First win pays %gx", mult) else "Win", Font = Theme.Fonts.Heading, TextSize = 14, TextColor3 = if first then P.Gold else P.Steel400, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 1, Parent = pays })
 	CurrencyIcon.line({ Font = Theme.Fonts.Display, TextSize = 19, LayoutOrder = 2, Parent = pays }, rewardText(opp, first))
-	local drop = BossDrops.part(level)
-	local definition = drop and Components.Definitions[drop]
-	if definition then
-		-- What only this boss drops.
+	-- The chance of a part, before luck, and for a boss the parts only it drops.
+	local drops = BossDrops.parts(level)
+	local chance = string.format("%d%% chance of %s", math.floor(BossDrops.chance(level, 1) * 100 + 0.5), if #drops > 0 then "a boss part" else "a part")
+	if #drops > 0 then
 		local row = ScreenKit.box({ Size = UDim2.new(1, 0, 0, 46), LayoutOrder = 3, Parent = pays })
-		local part = PartIcon.part({ Position = UDim2.fromOffset(2, 3), Size = UDim2.fromOffset(40, 40), Parent = row }, { DefinitionId = drop, Rarity = "Legendary", Seed = level }, { Locked = locked })
-		Ui.stroke(part, P.Gold, 1.5)
-		ScreenKit.text({ Text = definition.DisplayName, Font = Theme.Fonts.Heading, TextSize = 15, Position = UDim2.fromOffset(52, 5), Size = UDim2.new(1, -52, 0, 18), Parent = row })
-		ScreenKit.text({ Text = if first then "Yours with the first win" else "Can drop again", TextSize = 14, TextColor3 = P.Steel400, Position = UDim2.fromOffset(52, 24), Size = UDim2.new(1, -52, 0, 17), Parent = row })
+		for i, id in drops do
+			local part = PartIcon.part({ Position = UDim2.fromOffset(2 + (i - 1) * 48, 3), Size = UDim2.fromOffset(40, 40), Parent = row }, { DefinitionId = id, Rarity = "Legendary", Seed = level }, { Locked = locked })
+			Ui.stroke(part, P.Gold, 1.5)
+		end
+		local left = 4 + #drops * 48
+		ScreenKit.text({ Text = chance, Font = Theme.Fonts.Heading, TextSize = 15, Position = UDim2.fromOffset(left, 5), Size = UDim2.new(1, -left, 0, 18), Parent = row })
+		ScreenKit.text({ Text = "Only this boss has them", TextSize = 14, TextColor3 = P.Steel400, Position = UDim2.fromOffset(left, 24), Size = UDim2.new(1, -left, 0, 17), Parent = row })
+	else
+		ScreenKit.text({ Text = chance, TextSize = 14, TextColor3 = P.Steel400, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 3, Parent = pays })
 	end
 
 	if locked then
@@ -394,7 +397,7 @@ local function opponentDetails(side: Frame, opp: any, tier: any, done: number)
 
 	-- On a phone there is no room for it, and its card shows it anyway.
 	local character = Characters.Get(opp.Character)
-	local room = ScreenKit.units(side).Y - 24 - 56 - (if definition then 266 else 218)
+	local room = ScreenKit.units(side).Y - 24 - 56 - (if #drops > 0 then 266 else 238)
 	if room > 110 then
 		local picture = PartIcon.robot({ Position = UDim2.fromOffset(0, 54), Size = UDim2.new(1, 0, 0, room), Parent = side }, Characters.visual(opp), {
 			Color = if locked then P.Steel600 elseif character then character.Accent else tier.Color,

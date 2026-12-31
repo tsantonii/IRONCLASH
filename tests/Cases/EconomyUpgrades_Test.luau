@@ -345,6 +345,7 @@ return function(t)
 
 	t.test("a first clear pays four times, plus Cores on boss levels; a repeat pays once; every win a little extra", function()
 		local kit = ProgressionTestKit.new()
+		kit.eco.Battles._deps.bossDrops = setmetatable({ chance = function() return 0 end }, { __index = require(ReplicatedStorage.Config.BossDrops) :: any }) -- a new part pays Credits too
 		local p = kit:join()
 		kit.eco:BattleFinished(p, pve("a", 5, true))
 		expect.equal(kit:balance(p, "Credits"), 40 + EXTRA)

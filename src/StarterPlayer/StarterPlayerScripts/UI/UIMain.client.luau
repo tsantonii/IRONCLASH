@@ -226,7 +226,7 @@ me:WaitForChild("PlayerGui").ChildAdded:Connect(function(child)
 	end
 end)
 
--- A boss dropped its part: reveal it once the player is back from the fight.
+-- A campaign robot dropped a part: reveal it once the player is back from the fight.
 local playerGui = (game:GetService("Players").LocalPlayer :: Player):WaitForChild("PlayerGui")
 ProgressionClient.OnNotice(function(notice)
 	if notice.Type ~= "BattleReward" or not (notice.Drop or notice.DropFull) then
@@ -237,10 +237,12 @@ ProgressionClient.OnNotice(function(notice)
 	end
 	local item = notice.Drop and GameData.ToItem(notice.Drop)
 	if item then
-		Announcer.Show({ Title = "Boss drop!", Subtitle = item.DisplayName, Accent = Color3.fromRGB(214, 92, 40), Icon = "★" })
+		local definition = GameData.GetDefinition(notice.Drop.DefinitionId)
+		local exclusive = definition ~= nil and definition.Boss ~= nil
+		Announcer.Show({ Title = if exclusive then "Boss drop!" else "Part drop!", Subtitle = item.DisplayName .. (if exclusive then ": only this boss has it" else ""), Accent = Color3.fromRGB(214, 92, 40), Icon = "★" })
 		Reveal.Play({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look, Model = item.Model, Tag = item.Tag })
 	elseif notice.DropFull then
-		Announcer.Show({ Title = "No room for the boss drop", Subtitle = "Sell some parts, then beat the boss again", Accent = RED })
+		Announcer.Show({ Title = "No room for the drop", Subtitle = "Your inventory is full. Sell some parts first", Accent = RED })
 	end
 end)
 

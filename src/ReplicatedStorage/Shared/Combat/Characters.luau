@@ -154,19 +154,21 @@ end
 -- What an opponent looks like. Only looks: its stats come from its Parts.
 ----------------------------------------------------------------------
 
--- The boss-only part each boss wears (and drops): Components definitions with Boss = level.
-local bossPart: { [number]: string } = {}
+-- The parts a robot wears because they are its own: Components definitions with Boss or Contender = level.
+local ownParts: { [number]: { string } } = {}
 for id, definition in Components.Definitions do
-	if definition.Boss then
-		bossPart[definition.Boss] = id
+	local level = definition.Boss or definition.Contender
+	if level then
+		ownParts[level] = ownParts[level] or {}
+		table.insert(ownParts[level], id)
 	end
 end
 
 local STYLE_LINE = { Heavyweight = "Bastion", Defensive = "Bastion", Technical = "Vector", Aggressor = "Vector", Berserker = "Mk1" }
 local FINISHES = { "Carbon", "Chrome", "Neon", "Gilded" }
 
--- Early robots are worn Mk1s, later ones wear the line that suits their style, every boss up to level 30 wears its
--- own part, and characters with a Look wear exactly that.
+-- Early robots are worn Mk1s, later ones wear the line that suits their style, characters with a Look wear that,
+-- and every boss wears its own parts.
 function Characters.visual(opponent: any): any
 	local level = opponent.Level
 	local character = list[opponent.Character]
@@ -201,11 +203,11 @@ function Characters.visual(opponent: any): any
 			visual[category].Mutation = character.Mutation or "None"
 		end
 	end
-	local own = bossPart[level]
-	if own then
+	for _, own in ownParts[level] or {} do
 		local category = Components.Definitions[own].Category
 		visual[category].DefinitionId = own
 		visual[category].Variant = "Standard"
+		visual[category].Mutation = "None"
 	end
 	return visual
 end

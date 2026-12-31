@@ -47,18 +47,19 @@ function Class.new(deps: Deps)
 	return setmetatable({ _deps = deps, _stock = nil :: any, _bought = {} :: { [number]: { [string]: boolean } } }, Class)
 end
 
--- The lines the machines always sell, sorted so equal seeds give equal stock.
+-- The lines the machines always sell, sorted so equal seeds give equal stock. Boss parts are never for sale: they
+-- only come from beating that boss.
 local ORDINARY: { string } = {}
-local BOSS: { string } = {}
+local CONTENDERS: { string } = {}
 for id, d in Components.Definitions do
-	if d.Boss then
-		table.insert(BOSS, id)
-	elseif not d.Season and not d.Limited and d.EditionCap == nil then
+	if d.Contender then
+		table.insert(CONTENDERS, id)
+	elseif not d.Boss and not d.Season and not d.Limited and d.EditionCap == nil then
 		table.insert(ORDINARY, id)
 	end
 end
 table.sort(ORDINARY)
-table.sort(BOSS)
+table.sort(CONTENDERS)
 
 local function eligible(ids: { string }, rarity: string): { string }
 	local list = {}
@@ -95,7 +96,7 @@ function Class._roll(self: any, slot: any): (any, boolean)
 	local special = slot.SpecialChance ~= nil and rng:NextNumber() < slot.SpecialChance * math.min(luck, 2)
 	local ids, tag = ORDINARY, nil
 	if special then
-		local groups = { { Ids = BOSS, Tag = "Boss" }, { Ids = LimitedParts.at(deps.now()).Parts, Tag = "Limited" } }
+		local groups = { { Ids = CONTENDERS, Tag = "Contender" }, { Ids = LimitedParts.at(deps.now()).Parts, Tag = "Limited" } }
 		if season then
 			local seasonal = {}
 			for id, d in Components.Definitions do

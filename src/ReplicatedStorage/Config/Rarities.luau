@@ -86,7 +86,7 @@ function Rarities.canHave(definition: any, rarity: string): boolean
 	if tier == nil or tier.Order < low.Order or tier.Order > high.Order then
 		return false
 	end
-	return tier.Origin == nil or (tier.Origin == "Boss" and definition.Boss ~= nil) or (tier.Origin == "Season" and definition.Season ~= nil)
+	return tier.Origin == nil or (tier.Origin == "Boss" and (definition.Boss ~= nil or definition.Contender ~= nil)) or (tier.Origin == "Season" and definition.Season ~= nil)
 end
 
 function Rarities.isValid(id: any): boolean

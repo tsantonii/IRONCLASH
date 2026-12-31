@@ -121,20 +121,22 @@ function EconomyValidator.check(c: any): { string }
 		fail("BattleRewards.Pvp: needs daily limits")
 	end
 
-	---------------------------------------------------------------- Boss drops
-	for level = 1, 100 do
-		local id = c.BossDrops.part(level)
-		if id then
-			local def = Components.Definitions[id]
-			for rarity, weight in c.BossDrops.weights(level) do
-				if not Rarities.canHave(def, rarity) or not between(weight, 1e-6, 1000) then
-					fail(`BossDrops: {id} can't drop at {rarity}`)
-				end
+	---------------------------------------------------------------- Campaign drops
+	for level = 1, 60 do
+		if c.BossDrops.isBoss(level) and #c.BossDrops.parts(level) == 0 then
+			fail(`BossDrops: the boss of level {level} has no part of its own`)
+		end
+		for rarity, weight in c.BossDrops.weights(level) do
+			if #c.BossDrops.pool(level, rarity) == 0 or not between(weight, 1e-6, 1000) then
+				fail(`BossDrops: level {level} can't drop at {rarity}`)
 			end
 		end
+		if not between(c.BossDrops.chance(level, 1), 0, c.BossDrops.MaxChance) then
+			fail(`BossDrops: bad chance at level {level}`)
+		end
 	end
-	if not between(c.BossDrops.Chance, 0, c.BossDrops.MaxChance) or not between(c.BossDrops.MaxChance, 0, 1) then
-		fail("BossDrops: needs 0 <= Chance <= MaxChance <= 1")
+	if not between(c.BossDrops.MaxChance, 0, 1) then
+		fail("BossDrops: MaxChance must be 0 to 1")
 	end
 
 	---------------------------------------------------------------- Cosmetics

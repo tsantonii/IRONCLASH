@@ -4,6 +4,11 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-31 · `shared-place-sync` · Edits that existed only in the shared Studio place, merged with main (their owners please review):
+  - **Part drops:** any campaign win can drop a part, by chance and luck. Each boss has two parts only it drops; they are no longer certain on the first win.
+  - **Campaign:** every fifth robot is a boss, and nobody else. Each level's strength is set in `CombatOpponents.Power`.
+  - **Station offer:** a card at the welding station for the 2x Scrap pass, VIP or the Scrap Boost.
+  - The Fight screen shows the drop chance and a boss's own parts. 793 tests passing.
 - 2026-12-31 · `core-systems` · The owner's "simpler and cleaner" list, built by Person 1 across the areas (each owner please review your part):
   - **Removed:** the Achievement Book, daily, weekly and monthly gifts, missions and milestones. Everything already earned stays.
   - **Tutorial:** seven short steps in about two minutes, with a ring round the button to press. The first fight explains the circles and pays 300 Scrap.

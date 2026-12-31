@@ -16,20 +16,19 @@ return function(t)
 	local Components = require(ReplicatedStorage.Config.Components)
 	local BattleRewards = require(ReplicatedStorage.Config.BattleRewards)
 
-	t.test("the first win against a boss always drops its part, later ones sometimes", function()
+	t.test("a boss sometimes drops one of its own parts", function()
 		local kit = Kit.new(); local p = kit:join()
 		local drops = 0
 		for i = 1, 60 do
 			kit.eco:BattleFinished(p, { BattleId = "b" .. i, Mode = "Pve", Won = true, Level = 10, Boss = true, FirstClear = false, DeclaredRewards = { Scrap = 10, Credits = 100 } })
 			local list = kit:notices(p, "BattleReward")
 			local drop = list[#list].Drop
-			if i == 1 then expect.truthy(drop) end
 			if drop then
 				drops += 1
-				expect.equal(drop.DefinitionId, BossDrops.part(10))
+				expect.truthy(table.find(BossDrops.parts(10), drop.DefinitionId))
 			end
 		end
-		expect.truthy(drops >= 3 and drops <= 28)
+		expect.truthy(drops >= 1 and drops <= 28)
 	end)
 	t.test("beating a boss again pays Cores, up to a daily limit; other levels pay none", function()
 		local kit = Kit.new(); local p = kit:join()
@@ -59,11 +58,18 @@ return function(t)
 		expect.truthy(BattleRewards.Tutorial.Scrap >= Weld.Levels[2].Cost)
 		expect.equal(#kit:notices(p, "BattleReward"), 1)
 	end)
-	t.test("only bosses drop parts, and luck raises the chance up to a limit", function()
-		expect.equal(BossDrops.part(3), nil)
-		expect.truthy(BossDrops.chance(3) > BossDrops.chance(1)); expect.equal(BossDrops.chance(1000), BossDrops.MaxChance)
-		for _, level in { 5, 10, 15, 20, 21, 22, 23, 24, 25, 30 } do
-			expect.equal(Components.Definitions[BossDrops.part(level)].Boss, level)
+	t.test("every boss has two parts of its own, nobody else drops them, and luck raises the chance up to a limit", function()
+		for level = 1, 60 do
+			local own = BossDrops.parts(level)
+			expect.equal(#own, if BossDrops.isBoss(level) then 2 else 0)
+			expect.truthy(BossDrops.chance(level, 3) > BossDrops.chance(level, 1)); expect.equal(BossDrops.chance(level, 1000), BossDrops.MaxChance)
+			for rarity in BossDrops.weights(level) do
+				local pool = BossDrops.pool(level, rarity)
+				expect.truthy(#pool > 0)
+				for _, entry in pool do
+					expect.equal(Components.Definitions[entry.DefinitionId].Boss, if BossDrops.isBoss(level) then level else nil)
+				end
+			end
 		end
 	end)
 end

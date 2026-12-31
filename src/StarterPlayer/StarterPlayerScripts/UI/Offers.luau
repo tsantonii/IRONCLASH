@@ -14,6 +14,7 @@
 local Players = game:GetService("Players")
 
 local Ui = require(script.Parent.Lib.Ui)
+local StationOffer = require(script.Parent.StationOffer)
 local Store = require(script.Parent.Screens.Store)
 local Theme = Ui.Theme
 local P = Ui.P
@@ -99,6 +100,7 @@ function Offers.Init(screens: any)
 	gui = Ui.screenGui("IRONCLASH_Offers", 5)
 	Ui.attachScale(gui)
 	Store.Load() -- the list and prices are ready before the first offer
+	StationOffer.Init(screens) -- the card at the welding station
 	-- Any screen opening hides an offer.
 	manager.Opened:Connect(function(name)
 		if name then

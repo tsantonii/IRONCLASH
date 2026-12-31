@@ -141,6 +141,7 @@ local function renderPart(def: GameData.Definition, entry: any)
 	local picture = PartIcon.part({ Size = UDim2.fromOffset(108, 108), Parent = head }, { DefinitionId = def.Id, Rarity = best, Condition = 95 }, { Locked = entry == nil })
 	Ui.stroke(picture, if entry then Theme.GetRarity(best).Color else P.Steel600, 2)
 	local where = if def.Boss then "Dropped by the boss of level " .. def.Boss
+		elseif def.Contender then "A rare drop from fights past level 20"
 		elseif def.Season then "Only during " .. (if Seasons.Get(def.Season) then Seasons.Get(def.Season).DisplayName else def.Season)
 		elseif def.Limited then "From the Limited Press"
 		else "From the machines in Craft"
