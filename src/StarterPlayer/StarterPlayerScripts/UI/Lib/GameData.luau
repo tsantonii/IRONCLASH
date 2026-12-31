@@ -107,7 +107,7 @@ local ERRORS = {
 	cooldown = "One moment, try again",
 	complete = "You have everything in there",
 	bad_item = "That isn't available",
-	bad_achievement = "That isn't available",
+	salvage_only = "Scrap Heap parts can only be salvaged",
 }
 
 function GameData.ErrorText(err: string?, currency: string?): string

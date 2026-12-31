@@ -192,7 +192,7 @@ Combat meaning of each stat is Person 2's call (section 12).
 
 Robots, Progression, Tournaments and Entitlements are **not** replicated by Core; their owners send what their UI needs.
 
-Person 4's remotes are declared in `Remotes.ProgressionDefinitions` (merged into `Definitions` like combat's): `Progression_GetDailyReward` `() -> { ok, Value = State }` and `Progression_ClaimDailyReward` `() -> { ok, Value = ClaimResult, err? }` (daily rewards; see `Progression/DailyRewardService`).
+Person 4's remotes are declared in `Remotes.ProgressionDefinitions` (merged into `Definitions` like combat's). The screens call them through `Shared.ProgressionClient`.
 
 ## 5. Clicking **(Implemented: `Core.ClickService`)**
 
@@ -388,7 +388,6 @@ Start gameplay (tutorials, timers, rewards) only after `player.Presence == Enum.
 - **Parts** (Persons 1, 3): every definition has its own model in `Shared.PartShapes`, drawn by `Shared.PartModels` with rarity, variant, mutation and wear (Condition). `UI/Components/PartIcon` shows the same models in menus. A new definition needs a `PartShapes` entry (tested).
 - **Where parts come from** (Person 1): definitions may carry `Season`, `Boss` or `Limited`. `Config.LimitedParts` rotates the Limited Press by the clock, `EventCrate` drops the running season's parts, and components may carry `Tag` ("Winter 2026"). New rarities Relic (bosses) and Seasonal. `GrantSpecific` opts gain `Variant`, `Tag`, `Lucky`.
 - **Boss drops** (Person 4): `Config.BossDrops`, paid by `BattleRewardService`; first win certain (`Progression.BossFirst[level]`), then by chance and luck. Sent as `Drop` or `DropFull` in the `BattleReward` notice. New counter and metric `BossWins`.
-- **Missions** (Person 4): `Config.Missions`, `Progression.MissionService`, `Progression_GetMissions()`, `Progression_ClaimMission(group, id)`, notice `Missions`. Saved in `Progression.Missions[group] = { Key, Start, Claimed }`. Part rewards may name a `Variant`.
 - **Styles** (Person 2): `Robots.Styles = { Unlocked, SinceNew }`; `Combat_GetStyles()`, `Combat_RollStyle()`; `Combat_SetStyle` answers `StyleLocked` for a style not rolled yet. The five first styles stay free.
 - **2x** (Person 2): `Combat_SetSpeed(fast)`; the server moves `EndsAt`, event `Combat_BattleSpeed`. In PvP both players must ask for it. Replaces Skip.
 - **Companions** (Person 3): the server sets player attributes `Showcase` (JSON: looks of the active robot) and `Fighting`; `World/Companions` draws the robots on each client, `UI/RobotInspect` opens their parts.
@@ -413,19 +412,16 @@ No schema change.
 
 - **Public stats** (Persons 1, 4): `Progression.PlayerStatsService`, numbers in `Config.PlayerStats`. `Progression_GetPlayerStats(userId)` and `Progression_FindPlayer(username)` return the same public card, for players here or away. Cards of players elsewhere come from the DataStore `PublicStats_v1`, so a player who has not joined since this update has none (`no_stats`).
 - **Boards** (Person 4): NetWorth, Power, Victories and PlayTime added to `Config.Leaderboards`.
-- **Gifts** (Person 4): the week starts over every Monday and the month on the 1st (UTC). `Progression_ClaimMonthReward(goal)`; the state has `Month`. See ECONOMY.
 - **Controllers** (Persons 1, 2): `Core.ControllerService`, `Config.Controllers`. Three offers per restock beside the parts. `Core_BuyController(window, index)`, `Core_EquipController(id?)`. New save field `Controllers = { Owned, Equipped? }`, filled in from defaults; no version change.
 - **Reveals** (Person 3): `UI/RevealScenes` has a scene per rarity; Mythic and up get a flash teaser first.
 - **Part effects** (Persons 2, 3): `Shared.PartAura`, used by `RobotRig` from Detail 0.5 up. At most 4 effects and 45 particles a second per robot.
 - **Hit sparks** (Person 2): `Shared.Combat.HitSparks`, used by the main fight and the fights in the rings.
 - **Sound** (Person 3): calmer hub and fight playlists; loudness evened out in `Config.Sounds`.
 
-### 11e. Achievement Book, cosmetics, shop dressing **(Implemented by Person 1 across areas, v1.8: each owner please review your part)**
+### 11e. Cosmetics **(Implemented by Person 1 across areas, v1.8: each owner please review your part)**
 
-- **Achievements** (Person 4): `Config.Achievements`, `Progression.AchievementService`. `Progression_GetAchievements()`, `Progression_ClaimAchievement(id)`. Each is claimed once; the server counts everything itself.
 - **Cosmetics** (Persons 3, 4): `Config.Cosmetics` (ids `Emote_*`, `KO_*`, `Win_*`), `Progression.CosmeticService`. `Progression_GetCosmetics()`, `Progression_EquipCosmetic(id)`, `Progression_SetEmoteSlot(slot, id?)`, `Progression_OpenCosmeticCrate(id)`, `Progression_Emote(id)`, `Progression_StopEmote()`. The dance on now is the player attribute `Emote` (`id:count`). **A cosmetic never changes a fight, a price, luck or a stat.**
 - **Fights** (Person 2): a fighter in the battle packet may carry `Look = { KO?, Victory? }`: how that player's opponent goes down, and their cutscene. Unknown ids fall back to the classic ones. `CombatConfig.Battle.KoSeconds` (1.5) is the knockout's share of `OutroSeconds` (now 6.4); the cutscene gets the rest. Motions: `Shared.Combat.CosmeticAnimations`; props, light and camera: `Shared.Combat.CutsceneFx`.
-- **Shops** (Person 3): `WorldBuilder` dresses each station by its own `DRESS` function; model names are unchanged. Prompts may open `Achievements` and `Cosmetics` (Craft on its Cosmetics tab).
 
 No schema change: the new saved tables in `Progression` are optional.
 
