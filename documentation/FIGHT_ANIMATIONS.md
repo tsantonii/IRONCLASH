@@ -59,6 +59,21 @@ One step is one count: a foot comes down flat, stays on its spot while the body 
 carried forward. Up to 12 studs a second there is always a foot on the floor; faster than that a stride must have a gap,
 so both boots skim the floor instead of flying (under 0.15 studs at the hub's 18).
 
+## Nothing goes through anything else
+
+The moves were made on a plain rig; big armour needs more room. `RobotClearance` reads the shape of every model off its own
+triangles while `MeshRobots` builds it, and `RobotRig` asks it every frame:
+
+- An arm that would be in the chest or the head gives way, through a spring that never swings past.
+- A robot whose lowest point would be under the floor is put up. Boots that `RobotMotion` plants take care of themselves.
+- Feet stay where they were put until they step. Moves whose feet should glide are listed in `SLIDES` in `RobotRig`.
+- Companions (`World/CompanionWalk`) gather speed and turn gently, walk beside their player, and keep off the welding
+  stations (`Workspace.IRONCLASH_World.WeldSlots`).
+
+`tests/ModelProbe.luau` measures overlaps, floor and jumps for any robot and move; `Models_Clean_Test` holds the limits.
+Still imperfect: long capes and coats go into the floor when their robot lies down, and the fastest moves of the widest
+robots may touch for a moment.
+
 ## Settings
 
 Reduce effects: no shake, kicks, flashes, colour changes or flicker, and fewer particles. Camera shake: off, low or full.

@@ -9,7 +9,7 @@
 
 	They are heavy machines: every foot stays where it came down until it leaves the floor again, the knees take the weight,
 	they turn slowly and look about with servo stops (RobotRig's Heavy, RobotMotion's Gait).
-	Walking (CompanionWalk): a robot keeps its place next to a standing player and goes to the back right of a moving one, out of
+	Walking (CompanionWalk): a robot keeps its place next to a standing player and goes to the right of a moving one, out of
 	the camera's way. It gathers speed and slows down like the weight it is, never from one frame to the next. It can't be
 	left behind: the further away it is the faster it runs, and after a teleport it appears next to its player again. It
 	keeps off the welding stations (Workspace.IRONCLASH_World.WeldSlots) and doesn't stand behind a wall.

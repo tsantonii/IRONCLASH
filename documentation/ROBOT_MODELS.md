@@ -185,6 +185,12 @@ Known and accepted:
 Measured in a Studio playtest of the shared game on a desktop: 60 fps while opening and changing pages, worst frame
 29 ms on opening and 32 ms on changing page. Not measured on a phone.
 
+## Memory, and tests that load bodies (2026-12-31)
+
+- `MeshRobots.Works()` is false when robots can't wear models here at all. A device that ran out of mesh memory tries for
+  a little more again after 90 seconds.
+- A part refused for lack of memory isn't tried again for 10 seconds, so a test that follows shouldn't use the same part.
+
 ## Every character moves in its own way
 
 `Shared/Combat/CharacterAnimations.luau` holds each campaign character's own stance, taunt, big punch and victory

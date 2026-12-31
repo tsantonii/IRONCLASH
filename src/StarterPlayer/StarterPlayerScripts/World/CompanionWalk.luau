@@ -17,7 +17,7 @@ local CompanionWalk = {}
 -- A place to keep off: where, half its width, half its depth (with Room in them).
 export type Area = { At: CFrame, X: number, Z: number }
 
-local SIDE, BEHIND = 5.6, 4.6 -- where it walks next to a moving player
+local SIDE, BEHIND = 7, 1 -- where it walks next to a moving player: beside them, not between them and the camera
 local NEAR, FAR = 5, 9.5 -- a standing player's robot only moves if it is closer or further than this
 local FOLLOW = 7 -- how firmly it is drawn to its place (a spring that never swings past)
 local LEAD = 0.14 -- it looks this many seconds ahead of a moving player, or it would trail too far
