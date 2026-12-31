@@ -3,8 +3,8 @@
 -- Owner: Person 2 (Combat). Client-only: the versus screen that opens your own fights.
 --
 -- Two slanted halves close over the screen, one in each corner's colour, with both robots on them, their names and
--- their power. "VS" lands in the middle, then the halves part and the ring is there. With Reduced Motion nothing
--- slides or bounces: the same picture fades in and out.
+-- their power. "VS" lands in the middle, then the halves part and the ring is there. Nothing shakes or flashes. With
+-- Reduced Motion nothing slides either: the same picture fades in and out.
 --
 --   VersusIntro.Play({ Title, Boss?, Calm?, A = Side, B = Side })   returns at once
 --     Side = { Name, Sub, Color, Visual, Tint? }   Visual: what RobotRig draws
@@ -74,7 +74,7 @@ function VersusIntro.Play(info: any): ScreenGui?
 	end
 	local calm = info.Calm == true
 	local gui = make("ScreenGui", { Name = "VersusIntro", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 90, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-	-- Calm fades the whole picture at once; otherwise a plain frame, which can shake.
+	-- Calm fades the whole picture at once.
 	local root = make(if calm then "CanvasGroup" else "Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = gui })
 	if calm then
 		root.GroupTransparency = 1
@@ -88,22 +88,16 @@ function VersusIntro.Play(info: any): ScreenGui?
 		local half = make("Frame", { Name = "Half" .. key, AnchorPoint = CENTER, BackgroundColor3 = WHITE, BorderSizePixel = 0, Rotation = LEAN, ZIndex = 1, Parent = root })
 		local deep, bright = color:Lerp(rgb(10, 10, 24), 0.82), color:Lerp(rgb(10, 10, 24), 0.25)
 		make("UIGradient", { Color = ColorSequence.new(if i == 1 then deep else bright, if i == 1 then bright else deep), Parent = half })
-		-- A few thin lines run across it.
-		local lines = {}
-		for k = 1, if calm then 0 else 5 do
-			local line = make("Frame", { AnchorPoint = CENTER, BackgroundColor3 = WHITE, BackgroundTransparency = 0.86, BorderSizePixel = 0, Size = UDim2.new(0.22 + 0.05 * (k % 3), 0, 0, 2 + k % 2), Position = UDim2.fromScale(0.5, 0.2 + k * 0.1), Parent = half })
-			table.insert(lines, { Frame = line, Y = 0.2 + k * 0.1, Start = (k * 0.37) % 1, Speed = 0.5 + 0.12 * (k % 3) })
-		end
 		local view, rig = portrait(root, side, if i == 1 then 0.5 else -0.5)
 
 		local align = if i == 1 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
 		local plate = make("Frame", { Name = "Plate", AnchorPoint = Vector2.new(if i == 1 then 0 else 1, 0.5), BackgroundColor3 = rgb(8, 8, 18), BorderSizePixel = 0, ZIndex = 5, Parent = root })
 		make("UIGradient", { Transparency = NumberSequence.new(if i == 1 then 0.15 else 1, if i == 1 then 1 else 0.15), Parent = plate })
 		make("Frame", { AnchorPoint = Vector2.new(if i == 1 then 0 else 1, 0), Position = UDim2.fromScale(if i == 1 then 0 else 1, 0), Size = UDim2.new(0, 6, 1, 0), BackgroundColor3 = color, BorderSizePixel = 0, Parent = plate })
-		local name = make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, Text = string.upper(side.Name), TextColor3 = WHITE, TextScaled = true, TextXAlignment = align, Position = UDim2.new(0, 22, 0.1, 0), Size = UDim2.new(1, -44, 0.52, 0), ZIndex = 6, Parent = plate })
+		local name = make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, Text = string.upper(side.Name), TextColor3 = WHITE, TextScaled = true, TextXAlignment = align, Position = UDim2.new(0, 22, 0.08, 0), Size = UDim2.new(1, -44, 0.5, 0), ZIndex = 6, Parent = plate })
 		make("UIStroke", { Color = rgb(8, 8, 18), Thickness = 2, Parent = name })
-		make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = side.Sub, TextColor3 = color:Lerp(WHITE, 0.55), TextScaled = true, TextXAlignment = align, Position = UDim2.new(0, 22, 0.64, 0), Size = UDim2.new(1, -44, 0.24, 0), ZIndex = 6, Parent = plate })
-		table.insert(sides, { Dir = dir, Half = half, Lines = lines, View = view, Rig = rig, Plate = plate })
+		make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = side.Sub, TextColor3 = color:Lerp(WHITE, 0.55), TextScaled = true, TextXAlignment = align, Position = UDim2.new(0, 22, 0.62, 0), Size = UDim2.new(1, -44, 0.28, 0), ZIndex = 6, Parent = plate })
+		table.insert(sides, { Dir = dir, Half = half, View = view, Rig = rig, Plate = plate })
 	end
 
 	local cut = make("Frame", { Name = "Cut", AnchorPoint = CENTER, BackgroundColor3 = WHITE, BorderSizePixel = 0, Rotation = LEAN, ZIndex = 2, Parent = root })
@@ -114,11 +108,11 @@ function VersusIntro.Play(info: any): ScreenGui?
 	local vsEdge = make("UIStroke", { Color = rgb(40, 14, 8), Thickness = 6, Parent = vs })
 	local vsScale = make("UIScale", { Scale = 0, Parent = vs })
 
-	local title = make("TextLabel", { Name = "Title", AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.1), Size = UDim2.fromScale(0.36, 0.06), BackgroundColor3 = if info.Boss then rgb(150, 20, 24) else rgb(8, 8, 18), BackgroundTransparency = 0.15, Font = Enum.Font.GothamBlack, Text = info.Title, TextScaled = true, TextColor3 = if info.Boss then rgb(255, 226, 190) else rgb(255, 214, 120), ZIndex = 7, Parent = root })
+	local title = make("TextLabel", { Name = "Title", AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.1), Size = UDim2.fromScale(0.42, 0.075), BackgroundColor3 = if info.Boss then rgb(150, 20, 24) else rgb(8, 8, 18), BackgroundTransparency = 0.15, Font = Enum.Font.GothamBlack, Text = info.Title, TextScaled = true, TextColor3 = if info.Boss then rgb(255, 226, 190) else rgb(255, 214, 120), ZIndex = 7, Parent = root })
 	make("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = title })
 	make("UIPadding", { PaddingTop = UDim.new(0.18, 0), PaddingBottom = UDim.new(0.18, 0), Parent = title })
 
-	local flash = make("Frame", { BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 9, Parent = root })
+
 	gui.Parent = playerGui
 
 	local start = os.clock()
@@ -153,10 +147,7 @@ function VersusIntro.Play(info: any): ScreenGui?
 			local edge = W / 2 + s.Dir * far * apart
 			s.Half.Size = UDim2.fromOffset(width, H * 1.7)
 			s.Half.Position = UDim2.fromOffset(edge + s.Dir * width / 2 / math.cos(lean), H / 2)
-			for _, line in s.Lines do
-				local x = (line.Start + t * line.Speed) % 1.3 - 0.15
-				line.Frame.Position = UDim2.fromScale(if s.Dir < 0 then x else 1 - x, line.Y)
-			end
+
 			-- The robots drift slowly toward each other while the picture holds.
 			local drift = if calm then 0 else 0.012 * W * math.clamp(t / VersusIntro.OpenAt, 0, 1)
 			-- The picture ends at the bottom of the screen (on a tall, narrow one: behind the name).
@@ -168,7 +159,7 @@ function VersusIntro.Play(info: any): ScreenGui?
 			aim(s.View.CurrentCamera, s.Rig)
 			local slide = if calm then 0 else (1 - easeOut((t - 0.26) / 0.3)) + easeIn(open)
 			local plateWidth = W * 0.4
-			s.Plate.Size = UDim2.fromOffset(plateWidth, H * 0.13)
+			s.Plate.Size = UDim2.fromOffset(plateWidth, H * 0.16)
 			s.Plate.Position = UDim2.new(if s.Dir < 0 then 0 else 1, s.Dir * plateWidth * slide, 0.82, 0)
 		end
 		cut.Size = UDim2.fromOffset(math.max(5, W * 0.006), H * 1.7)
@@ -185,12 +176,7 @@ function VersusIntro.Play(info: any): ScreenGui?
 			vs.TextTransparency, vsEdge.Transparency = gone, gone
 			title.TextTransparency = 1 - math.clamp((t - 0.3) / 0.2, 0, 1) * (1 - gone)
 			title.BackgroundTransparency = 1 - 0.85 * (1 - title.TextTransparency)
-			-- It lands: a short, soft flash and a small knock.
-			local since = t - SLAM - 0.06
-			flash.BackgroundTransparency = if since < 0 then 1 else math.min(1, 0.65 + since * 2.4)
-			local knock = if since < 0 or since > 0.22 then 0 else (1 - since / 0.22) * H * 0.006
-			root.Position = UDim2.fromOffset(knock * math.sin(since * 90), knock * math.cos(since * 70))
-			if not moved and since > 0.05 then
+			if not moved and t > SLAM + 0.11 then -- it has landed: both show off
 				moved = true
 				for _, s in sides do
 					if not s.Rig:Taunt() then

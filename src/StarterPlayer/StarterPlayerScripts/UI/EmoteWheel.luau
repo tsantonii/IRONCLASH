@@ -3,7 +3,7 @@
 	EmoteWheel
 	Owner: Person 3 (World, UI and Events)
 
-	Press V (or the dancer button next to WELD, or D-pad down) and pick a dance: your character and your robot both do
+	Press V (or the Dance button, or D-pad down) and pick a dance: your character and your robot both do
 	it, for everybody. Moving stops it. What is on the wheel is chosen in Craft, Cosmetics.
 
 	  EmoteWheel.Init(openCosmetics: () -> ())
@@ -73,7 +73,7 @@ local function draw()
 		stroke.Color = if entry then Theme.GetRarity(entry.Rarity).Color else P.Steel600
 		stroke.Thickness = 2.5
 	end
-	centre.Text = if player:GetAttribute("Emote") then "STOP" else "CLOSE"
+	centre.Text = if player:GetAttribute("Emote") then "Stop" else "Close"
 end
 
 function EmoteWheel.Toggle()
@@ -103,9 +103,9 @@ function EmoteWheel.Init(open: () -> ())
 	-- A click next to the wheel closes it.
 	local back = Ui.make("TextButton", { AutoButtonColor = false, Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = screen })
 	back.Activated:Connect(close)
-	local wheel = Ui.make("Frame", { BackgroundColor3 = P.Steel900, BackgroundTransparency = 0.25, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.48), Size = UDim2.fromOffset(460, 460), Parent = screen })
+	local wheel = Ui.make("Frame", { BackgroundColor3 = P.Steel900, BackgroundTransparency = 0.1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(460, 460), Parent = screen })
 	Ui.corner(wheel, 230)
-	Ui.stroke(wheel, P.EnergyPurple, 2, 0.3)
+	Ui.stroke(wheel, P.Steel600, 2)
 	scale = Ui.make("UIScale", { Parent = wheel })
 	local function round(button: TextButton)
 		(button:FindFirstChildOfClass("UICorner") :: UICorner).CornerRadius = UDim.new(0.5, 0)
@@ -114,13 +114,13 @@ function EmoteWheel.Init(open: () -> ())
 		local a = (i - 1) / Cosmetics.WheelSlots * 2 * math.pi
 		local b = Ui.button({ Name = "Slot" .. i, Text = "+", TextSize = 34, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, math.sin(a) * RADIUS, 0.5, -math.cos(a) * RADIUS - 8), Size = UDim2.fromOffset(72, 72), Parent = wheel }, "Ghost")
 		round(b)
-		Ui.label({ Name = "Caption", Text = "", Font = Theme.Fonts.Heading, TextSize = 12, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 3), Size = UDim2.fromOffset(110, 0), Parent = b })
+		Ui.label({ Name = "Caption", Text = "", Font = Theme.Fonts.Heading, TextSize = 14, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 3), Size = UDim2.fromOffset(110, 0), Parent = b })
 		b.Activated:Connect(function()
 			dance(i)
 		end)
 		slots[i] = b
 	end
-	centre = Ui.button({ Name = "Centre", Text = "CLOSE", Font = Theme.Fonts.Display, TextSize = 18, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.44), Size = UDim2.fromOffset(84, 84), Parent = wheel }, "Danger")
+	centre = Ui.button({ Name = "Centre", Text = "Close", Font = Theme.Fonts.Heading, TextSize = 17, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -30), Size = UDim2.fromOffset(76, 76), Parent = wheel }, "Ghost")
 	round(centre)
 	centre.Activated:Connect(function()
 		close()
@@ -128,8 +128,8 @@ function EmoteWheel.Init(open: () -> ())
 			ProgressionClient.StopEmote()
 		end
 	end)
-	note = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.44, 47), Size = UDim2.fromOffset(170, 0), Parent = wheel })
-	local more = Ui.button({ Name = "More", Text = "Get more", TextSize = 13, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.44, 70), Size = UDim2.fromOffset(110, 26), Parent = wheel }, "Primary")
+	note = Ui.label({ Text = "", Font = Theme.Fonts.Heading, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.5, -74), Size = UDim2.fromOffset(116, 0), Parent = wheel })
+	local more = Ui.button({ Name = "More", Text = "Get more", TextSize = 16, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.5, 20), Size = UDim2.fromOffset(120, 44), Parent = wheel }, "Primary")
 	more.Activated:Connect(function()
 		close()
 		openCosmetics()

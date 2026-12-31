@@ -1,8 +1,9 @@
 --!strict
 -- CombatHUD
 -- Owner: Person 2 (Combat). Client-only UI for a battle being watched.
--- Functional and readable; Person 3 owns the game's UI style and may restyle or replace this freely
--- (the presenter only calls the methods below).
+-- Two plates in the top corners (name, health, energy, abilities), the clock between them, and the speed button in the
+-- bottom right; the middle stays free for the fight and its circles. Everything but the circles grows with the screen.
+-- The presenter only calls the methods below.
 --
 --   SetFighters(packet)             names, styles, ratings, ability slots
 --   SetBars(side, health, maxHealth, energy, maxEnergy)
@@ -19,8 +20,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local CombatConfig = require(ReplicatedStorage.Config.CombatConfig) :: any
+local Theme = require(ReplicatedStorage.Config.World.Theme) :: any
 local VictoryCard = require(script.Parent.VictoryCard) :: any
 local P = CombatConfig.Presentation
+local Steel = Theme.Palette
 
 local CombatHUD = {}
 CombatHUD.__index = CombatHUD
@@ -44,9 +47,9 @@ end
 local function label(parent: Instance, props: any): TextLabel
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
-	l.Font = Enum.Font.GothamBold
-	l.TextColor3 = Color3.new(1, 1, 1)
-	l.TextScaled = true
+	l.Font = Theme.Fonts.Heading
+	l.TextColor3 = Steel.White
+	l.TextTruncate = Enum.TextTruncate.AtEnd
 	for k, v in props do
 		(l :: any)[k] = v
 	end
@@ -55,14 +58,14 @@ local function label(parent: Instance, props: any): TextLabel
 end
 
 local function bar(parent: Instance, position: UDim2, size: UDim2, color: Color3, mirrored: boolean): any
-	local back = frame(parent, { Position = position, Size = size, BackgroundColor3 = Color3.fromRGB(25, 25, 30) })
-	corner(back, 4)
+	local back = frame(parent, { Position = position, Size = size, BackgroundColor3 = Color3.fromRGB(6, 7, 10) })
+	corner(back, 5)
 	local anchor = if mirrored then Vector2.new(1, 0) else Vector2.new(0, 0)
 	local pos = if mirrored then UDim2.fromScale(1, 0) else UDim2.fromScale(0, 0)
-	local trail = frame(back, { AnchorPoint = anchor, Position = pos, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(240, 240, 240) })
-	corner(trail, 4)
+	local trail = frame(back, { AnchorPoint = anchor, Position = pos, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(150, 156, 172) })
+	corner(trail, 5)
 	local fill = frame(back, { AnchorPoint = anchor, Position = pos, Size = UDim2.fromScale(1, 1), BackgroundColor3 = color })
-	corner(fill, 4)
+	corner(fill, 5)
 	return { Back = back, Trail = trail, Fill = fill, Value = 1, TrailValue = 1, Hold = 0 }
 end
 
@@ -83,31 +86,41 @@ function CombatHUD.new(parent: Instance?)
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	self.Gui = gui
 
+	-- Holds everything but the circles; as big as the screen, whatever its scale.
+	local hud = frame(gui, { Name = "Hud", BackgroundTransparency = 1 })
+	self._hud = hud
+	local scale = Instance.new("UIScale")
+	scale.Parent = hud
+	local function fit()
+		local size = gui.AbsoluteSize
+		scale.Scale = math.clamp(math.min(size.Y / 720, size.X / 1100), 0.8, 1.5)
+		hud.Size = UDim2.fromScale(1 / scale.Scale, 1 / scale.Scale)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+
 	self._panels = {}
 	for _, side in { "A", "B" } do
 		local mirrored = side == "B"
 		local color = P.Colors[side]
-		local panel = frame(gui, {
+		local plate = frame(hud, {
+			Name = "Side" .. side,
 			AnchorPoint = if mirrored then Vector2.new(1, 0) else Vector2.new(0, 0),
-			Position = if mirrored then UDim2.new(1, -16, 0, 6) else UDim2.new(0, 16, 0, 6),
-			Size = UDim2.new(0.36, 0, 0, 112),
-			BackgroundTransparency = 1,
+			Position = if mirrored then UDim2.new(1, -12, 0, 8) else UDim2.new(0, 12, 0, 8),
+			Size = UDim2.new(0.38, 0, 0, 139),
+			BackgroundColor3 = Steel.Steel900,
+			BackgroundTransparency = 0.25,
 		})
+		corner(plate, 12)
+		local panel = frame(plate, { Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 120), BackgroundTransparency = 1 })
 		local align = if mirrored then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
-		local name = label(panel, { Size = UDim2.new(1, 0, 0, 26), TextXAlignment = align, Font = Enum.Font.GothamBlack, Text = "" })
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = color
-		stroke.Thickness = 1.5
-		stroke.Parent = name
-		local sub = label(panel, { Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 0, 16), TextXAlignment = align, TextColor3 = Color3.fromRGB(235, 235, 240), TextStrokeTransparency = 0.35, Font = Enum.Font.GothamBold, Text = "" })
-		local health = bar(panel, UDim2.fromOffset(0, 46), UDim2.new(1, 0, 0, 22), color, mirrored)
-		local healthText = label(health.Back, { Size = UDim2.fromScale(1, 1), ZIndex = 3, TextStrokeTransparency = 0.4, Font = Enum.Font.GothamBold, Text = "" })
-		healthText.TextXAlignment = Enum.TextXAlignment.Center
-		local energy = bar(panel, UDim2.fromOffset(0, 72), UDim2.new(1, 0, 0, 7), Color3.fromRGB(255, 210, 60), mirrored)
+		local name = label(panel, { Size = UDim2.new(1, 0, 0, 24), TextXAlignment = align, Font = Theme.Fonts.Display, TextSize = 21, Text = "" })
+		local sub = label(panel, { Position = UDim2.fromOffset(0, 24), Size = UDim2.new(1, 0, 0, 18), TextXAlignment = align, TextColor3 = Color3.fromRGB(205, 210, 222), TextSize = 14, Text = "" })
+		local health = bar(panel, UDim2.fromOffset(0, 46), UDim2.new(1, 0, 0, 26), color, mirrored)
+		local healthText = label(health.Back, { Size = UDim2.fromScale(1, 1), ZIndex = 3, TextStrokeTransparency = 0.4, TextSize = 17, Text = "" })
+		local energy = bar(panel, UDim2.fromOffset(0, 76), UDim2.new(1, 0, 0, 8), Color3.fromRGB(255, 210, 60), mirrored)
 		local slots = {}
-		-- The slots share the panel's width (a phone panel is ~240 px), up to 126 px each.
 		local count = CombatConfig.MaxEquippedAbilities + 1 -- the last one is the passive
-		local row = frame(panel, { Position = UDim2.fromOffset(0, 84), Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 })
+		local row = frame(panel, { Position = UDim2.fromOffset(0, 91), Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1 })
 		local rowLayout = Instance.new("UIListLayout")
 		rowLayout.FillDirection = Enum.FillDirection.Horizontal
 		rowLayout.HorizontalAlignment = if mirrored then Enum.HorizontalAlignment.Right else Enum.HorizontalAlignment.Left
@@ -117,41 +130,40 @@ function CombatHUD.new(parent: Instance?)
 		for i = 1, count do
 			local slot = frame(row, {
 				LayoutOrder = if mirrored then count - i else i,
-				Size = UDim2.new(1 / count, -6, 1, 0),
-				BackgroundColor3 = Color3.fromRGB(30, 30, 38),
+				Size = UDim2.new(1 / count, -6 + 6 / count, 1, 0),
+				BackgroundColor3 = Steel.Steel700,
 				Visible = false,
 			})
 			local cap = Instance.new("UISizeConstraint")
-			cap.MaxSize = Vector2.new(126, 24)
+			cap.MaxSize = Vector2.new(150, 32)
 			cap.Parent = slot
-			corner(slot, 5)
+			corner(slot, 6)
 			local cooldown = frame(slot, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.35, ZIndex = 2 })
-			corner(cooldown, 5)
-			local text = label(slot, { Size = UDim2.new(1, -8, 1, -6), Position = UDim2.fromOffset(4, 3), ZIndex = 3, Font = Enum.Font.GothamBold, Text = "" })
+			corner(cooldown, 6)
+			local text = label(slot, { Size = UDim2.new(1, -8, 1, 0), Position = UDim2.fromOffset(4, 0), ZIndex = 3, TextSize = 14, TextWrapped = true, LineHeight = 0.9, Text = "" })
 			local slotStroke = Instance.new("UIStroke")
 			slotStroke.Thickness = 1.5
 			slotStroke.Parent = slot
 			table.insert(slots, { Frame = slot, Cooldown = cooldown, Text = text, Stroke = slotStroke, Id = nil, Remaining = 0, Total = 0 })
 		end
-		self._panels[side] = { Name = name, Sub = sub, Health = health, HealthText = healthText, Energy = energy, Slots = slots }
+		self._panels[side] = { Plate = plate, Name = name, Sub = sub, Health = health, HealthText = healthText, Energy = energy, Slots = slots }
 	end
 
-	local centre = frame(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 2), Size = UDim2.fromOffset(120, 64), BackgroundColor3 = Color3.fromRGB(15, 15, 20), BackgroundTransparency = 0.05 })
-	corner(centre, 8)
-	self._timer = label(centre, { Size = UDim2.new(1, 0, 0, 38), Position = UDim2.fromOffset(0, 4), Font = Enum.Font.GothamBlack, Text = "0:00" })
-	local timerStroke = Instance.new("UIStroke") -- readable over bright arena signs
-	timerStroke.Thickness = 2
-	timerStroke.Parent = self._timer
+	local centre = frame(hud, { Name = "Clock", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(116, 46), BackgroundColor3 = Steel.Steel900, BackgroundTransparency = 0.15 })
+	corner(centre, 12)
+	self._centre = centre
+	self._timer = label(centre, { Size = UDim2.new(1, 0, 0, 46), Font = Theme.Fonts.Display, TextSize = 30, Text = "0:00" })
 	self._pips = {}
 	for i = 1, 5 do
-		local pip = frame(centre, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, (i - 2) * 22, 0, 46), Size = UDim2.fromOffset(14, 10), BackgroundColor3 = Color3.fromRGB(70, 70, 80), Visible = false })
+		local pip = frame(centre, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, (i - 2) * 20, 0, 46), Size = UDim2.fromOffset(14, 10), BackgroundColor3 = Steel.Steel600, Visible = false })
 		corner(pip, 3)
 		self._pips[i] = pip
 	end
 
+	-- Above the robots, not over them.
 	self._banner = label(gui, {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.36), Size = UDim2.fromScale(0.6, 0.11),
-		Font = Enum.Font.GothamBlack, Text = "", TextTransparency = 1, TextStrokeTransparency = 1, ZIndex = 5,
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.32), Size = UDim2.fromScale(0.6, 0.09),
+		Font = Theme.Fonts.Display, Text = "", TextScaled = true, TextTransparency = 1, TextStrokeTransparency = 1, ZIndex = 5,
 	})
 	self._bannerScale = Instance.new("UIScale")
 	self._bannerScale.Parent = self._banner
@@ -159,26 +171,27 @@ function CombatHUD.new(parent: Instance?)
 
 	local fast = Instance.new("TextButton")
 	fast.Name = "Speed"
+	fast.AutoButtonColor = false
 	fast.AnchorPoint = Vector2.new(1, 1)
 	fast.Position = UDim2.new(1, -16, 1, -16)
-	fast.Size = UDim2.fromOffset(110, 50) -- big enough to tap
-	fast.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
-	fast.TextColor3 = Color3.new(1, 1, 1)
-	fast.Font = Enum.Font.GothamBlack
-	fast.TextSize = 22
+	fast.Size = UDim2.fromOffset(136, 56)
+	fast.BackgroundColor3 = Steel.Steel800
+	fast.TextColor3 = Steel.White
+	fast.Font = Theme.Fonts.Display
+	fast.TextSize = 21
 	fast.Text = ">> 2x"
 	fast.Visible = false
-	fast.Parent = gui
+	fast.Parent = hud
 	corner(fast, 10)
 	local fastStroke = Instance.new("UIStroke")
 	fastStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	fastStroke.Thickness = 2
-	fastStroke.Color = Color3.fromRGB(90, 90, 105)
+	fastStroke.Thickness = 1.5
+	fastStroke.Color = Steel.Steel600
 	fastStroke.Parent = fast
 	self._fast = fast
 	self._fastStroke = fastStroke
-
 	gui.Parent = parent or (Players.LocalPlayer and Players.LocalPlayer:FindFirstChildOfClass("PlayerGui"))
+	fit()
 	return self
 end
 
@@ -191,9 +204,9 @@ function CombatHUD:SetSpeed(speed: number, votes: number, voters: number)
 	local waiting = not on and votes > 0 and voters > 1
 	self._fast.Visible = voters > 0 and self._result == nil
 	self._fast.Text = if waiting then string.format(">> 2x  %d/%d", votes, voters) else ">> 2x"
-	self._fast.BackgroundColor3 = if on then Color3.fromRGB(255, 150, 40) else Color3.fromRGB(30, 30, 38)
-	self._fast.TextColor3 = if on then Color3.fromRGB(25, 20, 15) else Color3.new(1, 1, 1)
-	self._fastStroke.Color = if on or waiting then Color3.fromRGB(255, 205, 110) else Color3.fromRGB(90, 90, 105)
+	self._fast.BackgroundColor3 = if on then Steel.NeonOrange else Steel.Steel800
+	self._fast.TextColor3 = if on then Color3.fromRGB(25, 20, 15) else Steel.White
+	self._fastStroke.Color = if on or waiting then Steel.Gold else Steel.Steel600
 end
 
 function CombatHUD:SetFighters(packet: any)
@@ -207,6 +220,7 @@ function CombatHUD:SetFighters(packet: any)
 		panel.Sub.Text = if f.Level
 			then string.format("Level %d%s  ·  %s", f.Level, if f.Boss then "  ·  BOSS" else "", styleName)
 			else string.format("%s%s  ·  Power %d", if type(f.OwnerName) == "string" then f.OwnerName .. (if f.Saved then " (saved)" else "") .. "  ·  " else "", styleName, f.PowerRating or 0)
+		local any = false
 		for i, slot in panel.Slots do
 			local passive = i == #panel.Slots
 			local id = if passive then f.Passive else f.Abilities and f.Abilities[i]
@@ -215,6 +229,7 @@ function CombatHUD:SetFighters(packet: any)
 			slot.Frame.BackgroundTransparency = if passive then 0.55 else 0
 			slot.Stroke.Transparency = if passive then 0.45 else 0
 			slot.Frame.Visible = cfg ~= nil
+			any = any or cfg ~= nil
 			if cfg then
 				slot.Text.Text = cfg.DisplayName or id
 				slot.Stroke.Color = cfg.Color or Color3.new(1, 1, 1)
@@ -222,11 +237,13 @@ function CombatHUD:SetFighters(packet: any)
 				slot.Cooldown.Size = UDim2.fromScale(0, 1)
 			end
 		end
+		panel.Plate.Size = UDim2.new(0.38, 0, 0, if any then 139 else 101) -- no empty strip under a robot without abilities
 	end
 	for i, pip in self._pips do
 		pip.Visible = packet.BestOf > 1 and i <= packet.BestOf
-		pip.Position = UDim2.new(0.5, (i - (packet.BestOf + 1) / 2) * 22, 0, 46)
+		pip.Position = UDim2.new(0.5, (i - (packet.BestOf + 1) / 2) * 20, 0, 46)
 	end
+	self._centre.Size = UDim2.fromOffset(116, if packet.BestOf > 1 then 64 else 46)
 end
 
 function CombatHUD:SetBars(side: string, health: number, maxHealth: number, energy: number?, maxEnergy: number?)
@@ -255,7 +272,7 @@ function CombatHUD:AbilityUsed(side: string, id: string, cooldown: number)
 			slot.Total = math.max(cooldown, 0.01)
 			slot.Remaining = cooldown
 			slot.Frame.BackgroundColor3 = slot.Stroke.Color
-			TweenService:Create(slot.Frame, TweenInfo.new(0.4), { BackgroundColor3 = Color3.fromRGB(30, 30, 38) }):Play()
+			TweenService:Create(slot.Frame, TweenInfo.new(0.4), { BackgroundColor3 = Steel.Steel700 }):Play()
 		end
 	end
 end
@@ -271,7 +288,7 @@ end
 
 -- The clock and the series, out of the way of a victory cutscene.
 function CombatHUD:ShowTimer(on: boolean)
-	(self._timer.Parent :: GuiObject).Visible = on
+	self._centre.Visible = on
 end
 
 function CombatHUD:SetTimer(seconds: number)
@@ -283,7 +300,7 @@ function CombatHUD:SetSeries(winners: { string }, current: number)
 	for i, pip in self._pips do
 		local w = winners[i]
 		pip.BackgroundColor3 = if w == "A" or w == "B" then P.Colors[w] elseif w == "Draw" then Color3.fromRGB(200, 200, 200)
-			elseif i == current then Color3.fromRGB(140, 140, 150) else Color3.fromRGB(70, 70, 80)
+			elseif i == current then Steel.White else Steel.Steel600
 	end
 end
 
@@ -298,7 +315,7 @@ function CombatHUD:Banner(text: string, color: Color3?, seconds: number?)
 	if self.ReducedMotion then
 		self._bannerScale.Scale = 1 -- no pop for players who turned on Reduced Motion
 	else
-		self._bannerScale.Scale = 1.6
+		self._bannerScale.Scale = 1.25
 		TweenService:Create(self._bannerScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 	end
 	task.delay(seconds or 1.2, function()
@@ -310,7 +327,7 @@ end
 
 -- info: see VictoryCard.new.
 function CombatHUD:ShowResult(info: any, onClose: () -> ())
-	self._fast.Visible = false
+	self._hud.Visible = false -- the card has the screen
 	info.Calm = self.ReducedMotion
 	self._result = VictoryCard.new(self.Gui, info, onClose)
 end

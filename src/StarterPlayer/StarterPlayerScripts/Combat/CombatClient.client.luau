@@ -136,11 +136,6 @@ local function finished(summary: any)
 	if type(summary) ~= "table" then
 		return
 	end
-	-- The tutorial fight is the tutorial's last step: finishing it finishes the tutorial (saved by Core;
-	-- Person 3's tutorial may also call this, which is harmless).
-	if summary.Tutorial then
-		pcall(CoreClient.SetTutorialDone)
-	end
 	if summary.Reason == "Cancelled" then
 		-- The player we were watching left a campaign fight: nobody won, so just give the camera back.
 		if current and current.Packet.BattleId == summary.BattleId then
