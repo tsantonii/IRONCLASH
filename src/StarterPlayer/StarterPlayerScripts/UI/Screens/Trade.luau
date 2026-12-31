@@ -189,7 +189,13 @@ local function showTrade()
 	local left = ScreenKit.box({ Size = UDim2.new(0.4, -6, 1, 0), Parent = body })
 	ScreenKit.text({ Text = "Your parts: tap to add", Font = Theme.Fonts.Heading, TextSize = 16, Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, 0, 0, 24), Parent = left })
 	local grid = ScreenKit.scroll({ Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 1, -28), Parent = left })
-	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(116, 142), CellPadding = UDim2.fromOffset(9, 9), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	local layout = Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(9, 9), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	-- As many beside each other as fit, and together as wide as the list.
+	local function fit()
+		layout.CellSize = UDim2.new(1 / math.max(2, math.floor(ScreenKit.units(grid).X / 125)), -9, 0, 142)
+	end
+	grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
 	local mine = {}
 	for uid, item in GameData.GetInventory() do
 		if not item.Locked and not GameData.IsEquipped(uid) then
@@ -318,10 +324,12 @@ end
 local function invitePopup(notice: any)
 	local gui = Ui.screenGui("IRONCLASH_TradeInvite", 30)
 	Ui.attachScale(gui)
-	local panel = Ui.panel({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 70), Size = UDim2.fromOffset(400, 124), BackgroundColor3 = P.Steel900, Parent = gui })
+	local panel = Ui.panel({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 70), Size = UDim2.fromOffset(400, 146), BackgroundColor3 = P.Steel900, Parent = gui })
 	local stroke = panel:FindFirstChildOfClass("UIStroke") :: UIStroke
 	stroke.Color, stroke.Thickness, stroke.Transparency = P.ElectricBlue, 2, 0
-	ScreenKit.center({ Text = tostring(notice.FromName) .. " wants to trade", Font = Theme.Fonts.Heading, TextSize = 18, Position = UDim2.fromOffset(12, 14), Size = UDim2.new(1, -24, 0, 26), Parent = panel })
+	-- The name on its own line, so a long one never pushes the question out.
+	ScreenKit.center({ Text = tostring(notice.FromName), Font = Theme.Fonts.Display, TextSize = 18, Position = UDim2.fromOffset(12, 12), Size = UDim2.new(1, -24, 0, 26), Parent = panel })
+	ScreenKit.center({ Text = "wants to trade with you", TextSize = 16, TextColor3 = P.Steel400, Position = UDim2.fromOffset(12, 40), Size = UDim2.new(1, -24, 0, 22), Parent = panel })
 	local no = Ui.button({ Name = "Decline", Text = "Decline", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -14), Size = UDim2.new(0.5, -20, 0, 52), Parent = panel }, "Ghost")
 	local yes = Ui.button({ Name = "Accept", Text = "Accept", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -14), Size = UDim2.new(0.5, -20, 0, 52), Parent = panel }, "Primary")
 	local done = false

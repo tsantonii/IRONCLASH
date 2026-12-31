@@ -142,7 +142,7 @@ local function highlight(parent: Instance, order: number, name: string, value: n
 	if value then
 		count(number, value, format)
 	end
-	ScreenKit.text({ Text = detail, TextSize = 13, TextColor3 = P.Steel400, Position = UDim2.new(0, 12, 1, -26), Size = UDim2.new(1, -20, 0, 17), Parent = tile })
+	CurrencyIcon.line({ TextSize = 13, TextColor3 = P.Steel400, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -8), Size = UDim2.new(1, -18, 0, 0), Parent = tile }, detail)
 	if share then
 		local bar = Ui.make("Frame", { BackgroundColor3 = P.WarningRed:Lerp(P.Steel800, 0.45), BorderSizePixel = 0, Position = UDim2.fromOffset(12, 60), Size = UDim2.new(1, -24, 0, 5), Parent = tile })
 		Ui.corner(bar, 3)
@@ -286,7 +286,7 @@ local function render(s: any)
 	local pvpRate, pveRate = percent(s.Pvp.Wins, s.Pvp.Losses), percent(s.Pve.Wins, s.Pve.Losses)
 	local tiles = ScreenKit.box({ LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 96), Parent = card })
 	Ui.make("UIGridLayout", { CellSize = UDim2.new(0.25, -8, 1, 0), CellPadding = UDim2.fromOffset(10, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tiles })
-	highlight(tiles, 1, "Net worth", s.NetWorth, n, CurrencyIcon.Colors.Credits, "Everything they own", nil, "Credits")
+	highlight(tiles, 1, "Net worth", s.NetWorth, n, CurrencyIcon.Colors.Credits, "Everything except {Scrap}", nil, "Credits")
 	highlight(tiles, 2, "Robot power", s.Power, n, P.NeonOrange, "Best ever " .. n(s.BestPower or 0))
 	highlight(tiles, 3, "PvP wins", pvpRate, percentText, P.SuccessGreen, if fights > 0 then string.format("%s won, %s lost", n(s.Pvp.Wins), n(s.Pvp.Losses)) else "No fights yet", if pvpRate then pvpRate / 100 else nil)
 	highlight(tiles, 4, "Best streak", s.BestStreak, n, P.Gold, "PvP wins in a row")
@@ -409,7 +409,7 @@ end
 
 -- Boards that count money: the picture beside every number, and what the number is.
 local MONEY: { [string]: { Id: string, Name: string } } = {
-	NetWorth = { Id = "Credits", Name = "Highest ever, in {Credits}" },
+	NetWorth = { Id = "Credits", Name = "Highest ever, in {Credits}, without {Scrap}" },
 	Season = { Id = "EventTokens", Name = "{EventTokens} earned this season" },
 }
 

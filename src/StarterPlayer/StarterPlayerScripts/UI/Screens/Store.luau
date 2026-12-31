@@ -58,7 +58,7 @@ local items: { any } = {}
 local prices: { [string]: number } = {}
 local group = "Cores"
 local shownKey = ""
-local grid: Frame? = nil
+local grid: ScrollingFrame? = nil
 local count = 0 -- how many cards are on the page
 local note: TextLabel
 local priceTags: { [string]: () -> () } = {} -- sets a card's button right again
@@ -171,17 +171,18 @@ local function card(item: any, order: number, parent: Instance)
 	end)
 end
 
--- Three cards beside each other (two on a narrow window) in one or two rows; the message takes the whole page.
+-- Three cards beside each other (two on a narrow window) in one or two rows, never too low for their text: on a
+-- phone the second row scrolls. The message takes the whole page.
 local function fit()
-	local page = grid :: Frame
+	local page = grid :: ScrollingFrame
 	local layout = page:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout
 	if not loaded then
-		layout.CellSize = UDim2.fromScale(1, 1)
+		layout.CellSize = UDim2.new(1, 0, 1, -9)
 		return
 	end
 	local size = ScreenKit.units(page)
 	local columns = if size.X < 760 then 2 else 3
-	local height = if count <= columns then math.min(size.Y, 340) else math.clamp((size.Y - 12) / 2, 150, 270)
+	local height = if count <= columns then math.min(size.Y - 9, 340) else math.clamp((size.Y - 21) / 2, 176, 270)
 	layout.CellSize = UDim2.new(1 / columns, -math.ceil(12 * (columns - 1) / columns), 0, height)
 end
 
@@ -295,7 +296,7 @@ function Store.Build(container: Frame)
 		render()
 	end)(group)
 	note = ScreenKit.text({ Text = "", TextSize = 16, TextColor3 = P.Steel400, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.new(0.44, -14, 0, 46), Parent = container })
-	grid = ScreenKit.box({ Name = "Cards", Position = UDim2.fromOffset(2, 58), Size = UDim2.new(1, -4, 1, -60), Parent = container })
+	grid = ScreenKit.scroll({ Name = "Cards", Position = UDim2.fromOffset(-1, 55), Size = UDim2.new(1, 8, 1, -52), Parent = container })
 	Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 	grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	render()

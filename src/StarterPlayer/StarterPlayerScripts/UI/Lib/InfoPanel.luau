@@ -50,9 +50,13 @@ function InfoPanel.open(parent: GuiObject, title: string, sections: { { Title: s
 			Ui.label({ Text = s.Text, TextSize = Theme.TextSize.Small + 1, LayoutOrder = 2, ZIndex = 52, Parent = block })
 		end
 	end
+	-- It closes with the screen it covers, so it is gone when that screen opens again.
+	local hidden: RBXScriptConnection
 	local function shut()
+		hidden:Disconnect()
 		shade:Destroy()
 	end
+	hidden = parent:GetPropertyChangedSignal("Visible"):Connect(shut)
 	shade.Activated:Connect(shut)
 	close.Activated:Connect(shut)
 end
