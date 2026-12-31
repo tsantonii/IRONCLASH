@@ -2,7 +2,9 @@
 	UIMain
 	Owner: Person 3 (World, UI and Events)
 
-	Starts the IRONCLASH interface and world presentation on the client.
+	Starts the IRONCLASH interface and world presentation on the client, keeps the open screen up to date, and
+	decides what is worth a banner. Weather, events and boosts are icons on the HUD (UI/EffectIcons); only a very
+	rare one, a new season, a great part in the shop and things that happened to the player get a banner.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,7 +28,6 @@ local Sprint = require(WorldFolder:WaitForChild("Sprint"))
 local WeldFx = require(WorldFolder:WaitForChild("WeldFx"))
 local Weld = require(ReplicatedStorage.Config.Weld)
 local Tutorial = require(UI.Tutorial)
-local Daily = require(UI.Screens.Daily)
 local PlayersScreen = require(UI.Screens.Players)
 local PlayerClick = require(WorldFolder:WaitForChild("PlayerClick"))
 
@@ -40,10 +41,7 @@ ScreenManager.Init()
 ScreenManager.Register("Robots", require(UI.Screens.Robots))
 local Craft = require(UI.Screens.Craft)
 ScreenManager.Register("Craft", Craft)
-local Achievements = require(UI.Screens.Achievements)
-ScreenManager.Register("Achievements", Achievements)
 ScreenManager.Register("Fight", require(UI.Screens.Fight))
-ScreenManager.Register("Daily", Daily)
 ScreenManager.Register("Station", require(UI.Screens.Station))
 ScreenManager.Register("Shop", require(UI.Screens.Shop))
 ScreenManager.Register("Players", PlayersScreen)
@@ -122,7 +120,7 @@ end)
 -- their clicks. Everyone in the server is still listed in the Esc menu.
 game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 
--- World stations: a ProximityPrompt with an "OpensScreen" attribute opens that screen.
+-- A ProximityPrompt with an "OpensScreen" attribute opens that screen.
 local ProximityPromptService = game:GetService("ProximityPromptService")
 ProximityPromptService.PromptTriggered:Connect(function(prompt)
 	local screen = prompt:GetAttribute("OpensScreen")
@@ -130,8 +128,6 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt)
 		openCosmetics()
 	elseif type(screen) == "string" then
 		ScreenManager.Open(screen)
-	elseif prompt.ObjectText ~= "" then
-		Announcer.Show({ Title = prompt.ObjectText, Subtitle = "Coming soon!", Accent = Color3.fromRGB(122, 132, 150) })
 	end
 end)
 
@@ -151,7 +147,7 @@ GameData.Changed:Connect(function(what)
 		ScreenManager.RefreshIfOpen("Shop")
 	end
 	if what == "ShopRestocked" then
-		-- Tell everyone, naming the best part on the counter.
+		-- An ordinary restock is only the clock on the Shop button. A Mythic or better part is worth telling.
 		local Rarities = require(ReplicatedStorage.Config.Rarities)
 		local best, bestOrder = nil, 0
 		for _, offer in GameData.GetShop().Offers do
@@ -160,15 +156,13 @@ GameData.Changed:Connect(function(what)
 				best, bestOrder = GameData.ToItem(offer.Component), order
 			end
 		end
-		if best then
+		if best and bestOrder >= Rarities.Tiers.Mythic.Order then
 			local look = if best.Look then (string.gsub(best.Look, "(%l)(%u)", "%1 %2")) .. " " else ""
-			local great = bestOrder >= Rarities.Tiers.Mythic.Order
-			local text = best.Rarity .. " " .. look .. best.DisplayName
 			local color = require(UI.Lib.Ui).Theme.GetRarity(best.Rarity).Color
-			Announcer.Show({ Title = if great then best.Rarity .. " part in the shop!" else "Parts shop restocked", Subtitle = "Best part: " .. text .. ". New parts in 5 minutes.", Accent = color, Icon = "🛒" })
+			Announcer.Show({ Title = best.Rarity .. " part in the shop!", Subtitle = look .. best.DisplayName, Accent = color, Icon = "🛒" })
 			pcall(function()
 				local channel = game:GetService("TextChatService").TextChannels.RBXSystem
-				channel:DisplaySystemMessage(string.format('<font color="#%s">🛒 Parts shop restocked: %s</font>', color:ToHex(), text))
+				channel:DisplaySystemMessage(string.format('<font color="#%s">🛒 In the shop: %s %s%s</font>', color:ToHex(), best.Rarity, look, best.DisplayName))
 			end)
 		end
 	end
@@ -177,44 +171,42 @@ GameData.Changed:Connect(function(what)
 	end
 end)
 WeldFx.LevelUp:Connect(function(level)
-	Announcer.Show({ Title = Weld.Levels[level].Name .. "!", Subtitle = "Your welding station is now level " .. level, Accent = Color3.fromRGB(255, 160, 60), Icon = "⚒" })
-end)
--- The HUD's gift chip follows the daily gift.
-Daily.Changed:Connect(function()
-	Hud.SetDailyReady(Daily.CanClaim() == true)
-end)
-GameData.Changed:Connect(function(what)
-	if what == "Ready" then
-		Daily.Load()
-	end
+	Announcer.Show({ Title = Weld.Levels[level].Name .. "!", Subtitle = "Station level " .. level .. ": every weld pays more", Accent = Color3.fromRGB(255, 160, 60), Icon = "⚒" })
 end)
 
 -- Connect to Core (CoreClient) after the listeners above exist, so the first profile is not missed.
 GameData.Start()
 
-Tutorial.Start({ GetButton = Hud.GetButton, OpenScreen = ScreenManager.Open, Opened = ScreenManager.Opened })
+Tutorial.Start({ GetButton = Hud.GetButton, OpenScreen = ScreenManager.Open, CloseScreen = ScreenManager.Close, Opened = ScreenManager.Opened })
 
--- Check the daily gift now and then, so the chip appears when a new day starts.
-task.spawn(function()
-	while true do
-		task.wait(60)
-		if Daily.CanClaim() == false then
-			Daily.Load()
+-- What happened to the player elsewhere. Store, Market, Trade and SpacePopup show their own; a type nobody knows
+-- is left alone.
+local CosmeticData = require(UI.Lib.CosmeticData)
+local ProgressionClient = require(ReplicatedStorage.Shared.ProgressionClient)
+local GOLD, RED = Color3.fromRGB(255, 206, 92), Color3.fromRGB(255, 80, 80)
+local PLACES = { "You won the tournament!", "Tournament: 2nd place!", "Tournament: 3rd place!" }
+
+-- { Credits = 100 } -> "+{Credits:100}"
+local function rewardLine(rewards: { [string]: number }): string
+	local words = {}
+	for _, id in { "Scrap", "Credits", "Cores", "EventTokens" } do
+		if (rewards[id] or 0) > 0 then
+			table.insert(words, "+{" .. id .. ":" .. math.floor(rewards[id]) .. "}")
 		end
 	end
-end)
+	return table.concat(words, "  ")
+end
 
--- The Achievement Book: a banner for what you just finished, and a number on its button.
-local CosmeticData = require(UI.Lib.CosmeticData)
-Achievements.ReadyChanged:Connect(Hud.SetBookReady)
-require(ReplicatedStorage.Shared.ProgressionClient).OnNotice(function(notice)
-	if notice.Type == "Achievement" then
-		Announcer.Show({ Title = notice.DisplayName, Subtitle = notice.Difficulty .. " achievement done! Claim it in the book", Accent = require(ReplicatedStorage.Config.Achievements).Colors[notice.Difficulty], Icon = "📖" })
-		ScreenManager.RefreshIfOpen("Achievements")
-	elseif notice.Type == "Achievements" then
-		Hud.SetBookReady(notice.Ready)
-	elseif notice.Type == "PassesChanged" or notice.Type == "Purchase" then
+ProgressionClient.OnNotice(function(notice)
+	if notice.Type == "PassesChanged" or notice.Type == "Purchase" then
 		CosmeticData.Load()
+	elseif notice.Type == "TournamentPrize" then
+		local line = rewardLine(notice.Rewards or {})
+		if line ~= "" or PLACES[notice.Place] then
+			Announcer.Show({ Title = PLACES[notice.Place] or "Tournament over", Subtitle = if line ~= "" then line else "Well fought", Accent = GOLD, Icon = "🏆" })
+		end
+	elseif notice.Type == "TournamentDropped" then
+		Announcer.Show({ Title = "Out of the tournament", Subtitle = "You couldn't take part this time", Accent = RED, Icon = "🏆" })
 	end
 end)
 
@@ -232,7 +224,7 @@ end)
 
 -- A boss dropped its part: reveal it once the player is back from the fight.
 local playerGui = (game:GetService("Players").LocalPlayer :: Player):WaitForChild("PlayerGui")
-require(ReplicatedStorage.Shared.ProgressionClient).OnNotice(function(notice)
+ProgressionClient.OnNotice(function(notice)
 	if notice.Type ~= "BattleReward" or not (notice.Drop or notice.DropFull) then
 		return
 	end
@@ -241,17 +233,18 @@ require(ReplicatedStorage.Shared.ProgressionClient).OnNotice(function(notice)
 	end
 	local item = notice.Drop and GameData.ToItem(notice.Drop)
 	if item then
-		Announcer.Show({ Title = "Boss drop!", Subtitle = item.DisplayName .. ": only this boss has it", Accent = Color3.fromRGB(214, 92, 40), Icon = "★" })
+		Announcer.Show({ Title = "Boss drop!", Subtitle = item.DisplayName, Accent = Color3.fromRGB(214, 92, 40), Icon = "★" })
 		Reveal.Play({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look, Model = item.Model, Tag = item.Tag })
 	elseif notice.DropFull then
-		Announcer.Show({ Title = "No room for the boss drop", Subtitle = "Your inventory is full. Make space and beat the boss again.", Accent = Color3.fromRGB(255, 80, 80) })
+		Announcer.Show({ Title = "No room for the boss drop", Subtitle = "Sell some parts, then beat the boss again", Accent = RED })
 	end
 end)
 
--- Announce what started since the last snapshot.
+-- Weather and events pop up as icons; a banner is only for the very rare ones (a low Weight in Config/World).
+local RARE = 1
 local last = WorldState.Get()
 WorldState.Changed:Connect(function(now)
-	if now.Weather.Id ~= last.Weather.Id and now.Weather.Id ~= "Clear" then
+	if now.Weather.Id ~= last.Weather.Id and now.Weather.Id ~= "Clear" and (now.Weather.Def.Weight or RARE) < RARE then
 		local d = now.Weather.Def
 		Announcer.Show({ Title = d.DisplayName, Subtitle = d.Description, Accent = d.Presentation.Accent, Icon = "☁" })
 	end
@@ -260,7 +253,7 @@ WorldState.Changed:Connect(function(now)
 		before[ev.Id] = true
 	end
 	for _, ev in now.Events do
-		if not before[ev.Id] then
+		if not before[ev.Id] and (ev.Def.Weight or RARE) < RARE then
 			Announcer.Show({ Title = ev.Def.DisplayName, Subtitle = ev.Def.Description, Accent = ev.Def.Accent, Icon = ev.Def.Icon })
 		end
 	end
@@ -270,11 +263,3 @@ WorldState.Changed:Connect(function(now)
 	end
 	last = now
 end)
-
--- Welcome banner for the season that's already running when the player joins.
-if last.Season then
-	local d = last.Season.Def
-	task.delay(2, function()
-		Announcer.Show({ Title = d.DisplayName, Subtitle = d.Tagline, Accent = d.Palette.Primary, Icon = "🎉" })
-	end)
-end
