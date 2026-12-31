@@ -1,37 +1,30 @@
 --!strict
 --[[
-	Craft screen: a tab per machine, limited parts, the season's machine and fighting styles
+	Craft screen: a tab with picture and price for every machine, one for fighting styles and one for cosmetics
 	Owner: Person 3 (World, UI and Events)
 
-	For each machine (Core's enabled Config.LootPools):
-	  * shows pictures of what can drop, the price and EVERY outcome's exact % odds before buying
-	    (required for paid random items; SHARED_CONTRACTS.md 6),
-	  * opens at once: every button names its own full price. Only MAX, which can spend everything, asks first,
-	  * sends the request and plays the reveal for what the server ACTUALLY awarded.
-	The Limited tab counts down to the next rotation (Config.LimitedParts) and shows what comes after.
-	The Styles tab is UI/Screens/CraftStyles, the Cosmetics tab UI/Screens/CraftCosmetics. The "i" button explains how all of it works.
-	Prices, odds and the roll are Person 4 / Person 1's. This screen only displays them:
-	the odds come from the server (CoreClient.GetOdds), never from client maths.
+	The pages are CraftMachine (one of Core's enabled Config.LootPools), CraftStyles and CraftCosmetics. The Limited tab
+	counts down to the next rotation (Config.LimitedParts); the season's machine is only there while a season runs.
+	The "i" button explains how all of it works, in a few short lines.
 ]]
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Ui = require(script.Parent.Parent.Lib.Ui)
-local GameData = require(script.Parent.Parent.Lib.GameData)
-local InfoPanel = require(script.Parent.Parent.Lib.InfoPanel)
-local WorldState = require(script.Parent.Parent.Lib.WorldState)
-local PartIcon = require(script.Parent.Parent.Components.PartIcon)
-local Reveal = require(script.Parent.Parent.Reveal)
-local Announcer = require(script.Parent.Parent.Announcer)
-local Dialog = require(script.Parent.Parent.Lib.Dialog)
+local UI = script.Parent.Parent
+local Ui = require(UI.Lib.Ui)
+local GameData = require(UI.Lib.GameData)
+local InfoPanel = require(UI.Lib.InfoPanel)
+local WorldState = require(UI.Lib.WorldState)
+local CurrencyIcon = require(UI.Components.CurrencyIcon)
+local Fluid = require(UI.Components.Fluid)
+local PartIcon = require(UI.Components.PartIcon)
+local CraftMachine = require(script.Parent.CraftMachine)
 local CraftStyles = require(script.Parent.CraftStyles)
 local CraftCosmetics = require(script.Parent.CraftCosmetics)
-local SoundKit = require(ReplicatedStorage.Shared.SoundKit)
-local Currencies = require(ReplicatedStorage.Config.Currencies)
+local Cosmetics = require(ReplicatedStorage.Config.Cosmetics) :: any
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
 local LimitedParts = require(ReplicatedStorage.Config.LimitedParts) :: any
-local MachineBatch = require(ReplicatedStorage.Config.MachineBatch)
+local StyleRolls = require(ReplicatedStorage.Config.StyleRolls)
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -40,6 +33,8 @@ local Screen = { Title = "Craft" }
 
 local STYLES = "Styles"
 local COSMETICS = "Cosmetics"
+local TABS = 56
+local LUCK_EVERY = 15 -- seconds: weather, events and friends change the luck while the screen is open
 local ACCENTS: { [string]: Color3 } = {
 	ScrapHeap = P.NeonOrange,
 	Foundry = P.ElectricBlue,
@@ -48,134 +43,39 @@ local ACCENTS: { [string]: Color3 } = {
 }
 
 local root: Frame
-local content: Frame?
+local tabRow: Frame
+local card: Frame
 local screens: any = nil -- ScreenManager
-local busy = false
 local selectedId: string? = nil
-local renders = 0 -- which render is on screen, so old timers stop
-local refreshMax: (() -> ())? = nil -- the shown MAX button's count follows your money and space
-
-local function percentText(p: number): string
-	local text = if p >= 1 then string.format("%.2f", p) elseif p >= 0.01 then string.format("%.3f", p) else string.format("%.4f", p)
-	text = string.gsub(text, "0+$", "")
-	text = string.gsub(text, "%.$", "")
-	return text .. "%"
-end
-
-local function currencyName(id: string): string
-	local c = Currencies.Info[id]
-	return if c then c.DisplayName else id
-end
+local page: any = nil -- the machine on show (CraftMachine)
+local tabKey, pageKey = "", ""
+local marks: { [string]: { Stroke: UIStroke, Button: TextButton, Accent: Color3 } } = {}
 
 local function season(): any?
 	local running = WorldState.Get().Season
 	return running and running.Def
 end
 
-local function accentOf(machine: any): Color3
+local function accentOf(machine: GameData.Machine): Color3
 	local def = if machine.Rotation == "Season" then season() else nil
 	return if def then def.Palette.Primary else ACCENTS[machine.Id] or P.ElectricBlue
 end
 
-local function friendsHere(): number
-	local n = (Players.LocalPlayer :: Player):GetAttribute("FriendsHere")
-	return if type(n) == "number" then math.min(n, FriendLuck.MaxFriends) else 0
-end
-
-----------------------------------------------------------------------
--- The explanation behind the "i" button
-----------------------------------------------------------------------
-
 local function explain()
-	local luck = math.floor(FriendLuck.PerFriend * 100 + 0.5)
-	local money = math.floor(FriendLuck.CurrencyPerFriend * 100 + 0.5)
-	InfoPanel.open(root, "HOW OPENING WORKS", {
-		{ Title = "Opening a machine", Text = "Pay the price and the machine gives one random part: first its rarity is rolled, then which part it is. The ODDS list shows the exact chance of every result for your very next open, with your luck already counted." },
-		{ Title = "Rarities", Text = "Common, Uncommon, Rare, Epic, Legendary, Exotic, Mythic, Divine, Celestial, Ascendant, Secret and Primordial, from weakest to strongest. Relic parts only drop from bosses, and Seasonal parts only during an event.", Color = P.Gold },
-		{ Title = "Luck", Text = "Luck makes the rarer results more likely. It comes from upgrades, boosts, the weather and events, and they all add up." , Color = P.SuccessGreen },
-		{ Title = "Friends", Text = string.format("Every friend in your server gives +%d%% luck, +%d%% Scrap from welding and +%d%% Credits from fights, for up to %d friends.", luck, money, money, FriendLuck.MaxFriends), Color = P.SuccessGreen },
-		{ Title = "Guaranteed parts", Text = "Some machines promise a Legendary or better at least once every so many opens. If one does, it says so under its odds." },
-		{ Title = "Variants and mutations", Text = "Any part can come out with a special finish, like Gold or Chrome, or with a mutation. It looks different on your robot too. Some weathers and events make these more common, and event finishes only appear while their event runs.", Color = P.EnergyPurple },
-		{ Title = "Condition", Text = "Every part has a condition from 1 to 100. Low condition shows as scratches, rust and dents, and makes the part weaker. Repair it in the Robots screen." },
-		{ Title = "Limited parts", Text = "The Limited Press only drops the parts it is showing, and they change every " .. math.floor(LimitedParts.RotationSeconds / 3600) .. " hours. They come back in a later rotation.", Color = P.Gold },
-		{ Title = "Event parts", Text = "While an event runs, the Season Forge takes Event Tokens and only drops that event's parts. They carry its tag, like \"Winter 2026\"." },
-		{ Title = "Fighting styles", Text = "In the Styles tab you roll for new ways to fight. A style you already have pays part of the price back. Luck doesn't change these odds." },
-		{ Title = "Cosmetics", Text = "Emotes, KO finishers and victory cutscenes come from crates that cost Credits, from the Achievement Book, or from packs in the Store. They are only for show and never help you win. A crate item you already have pays part of the price back.", Color = P.EnergyPurple },
+	InfoPanel.open(root, "How crafting works", {
+		{ Title = "Opening", Text = "Pay the price, get one random part. The odds are exact and already count your luck." },
+		{ Title = "Luck", Text = "More luck means rarer parts. Upgrades, boosts, weather and events all add to it.", Color = P.SuccessGreen },
+		{ Title = "Friends", Text = string.format("Each friend in your server: +%d%% luck, up to %d friends.", math.floor(FriendLuck.PerFriend * 100 + 0.5), FriendLuck.MaxFriends), Color = P.SuccessGreen },
+		{ Title = "Condition", Text = "1 to 100. Higher is stronger. Repair parts in Robots." },
+		{ Title = "Finishes and mutations", Text = "Any part can come with a rare look. Mutations change its stats too.", Color = P.EnergyPurple },
+		{ Title = "Limited parts", Text = "They change every " .. math.floor(LimitedParts.RotationSeconds / 3600) .. " hours and come back later.", Color = P.Gold },
+		{ Title = "Event parts", Text = "Only made while their event runs.", Color = P.Gold },
+		{ Title = "Styles and cosmetics", Text = "Luck doesn't change their odds. Repeats pay part of the price back. Cosmetics are only for show." },
 	})
 end
 
-----------------------------------------------------------------------
--- Odds
-----------------------------------------------------------------------
-
--- Fills the odds panel from the server. Shows nothing it can't confirm.
-local function fillOdds(oddsPanel: ScrollingFrame, luckLabel: TextLabel, machineId: string, ready: { value: boolean })
-	local loading = Ui.label({ Text = "Loading odds...", TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small, LayoutOrder = 1, Parent = oddsPanel })
-	local odds = GameData.GetOdds(machineId)
-	if not oddsPanel.Parent then
-		return
-	end
-	if not odds then
-		loading.Text = "Couldn't load the odds. Opening is disabled until they load."
-		return
-	end
-	loading:Destroy()
-	ready.value = true
-	luckLabel.Text = string.format("Your luck: x%g", math.floor(odds.Luck * 100 + 0.5) / 100)
-
-	local groups: { [string]: { any } } = {}
-	local totals: { [string]: number } = {}
-	local order: { string } = {}
-	local sum = 0
-	for _, entry in odds.Items do
-		if not groups[entry.Rarity] then
-			groups[entry.Rarity] = {}
-			totals[entry.Rarity] = 0
-			table.insert(order, entry.Rarity)
-		end
-		table.insert(groups[entry.Rarity], entry)
-		totals[entry.Rarity] += entry.Percent
-		sum += entry.Percent
-	end
-	table.sort(order, function(a, b)
-		return Theme.GetRarity(a).Order < Theme.GetRarity(b).Order
-	end)
-	local n = 1
-	for _, id in order do
-		local rarity = Theme.GetRarity(id)
-		-- A line a dark "Secret" colour can still be read on.
-		local color = if rarity.Color.R + rarity.Color.G + rarity.Color.B < 0.6 then P.White else rarity.Color
-		n += 1
-		local head = Ui.make("Frame", { BackgroundColor3 = P.Steel700, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 28), LayoutOrder = n, Parent = oddsPanel })
-		Ui.corner(head, 6)
-		local bar = Ui.make("Frame", { BackgroundColor3 = color, BackgroundTransparency = 0.72, BorderSizePixel = 0, Size = UDim2.fromScale(math.clamp(totals[id] / 100, 0.012, 1), 1), Parent = head })
-		Ui.corner(bar, 6)
-		Ui.label({ Text = id, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Small, TextColor3 = color, Position = UDim2.fromOffset(10, 6), Size = UDim2.new(0.6, 0, 0, 0), Parent = head })
-		Ui.label({ Text = percentText(totals[id]), Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Small, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.new(0.6, -10, 0, 6), Size = UDim2.new(0.4, 0, 0, 0), Parent = head })
-		table.sort(groups[id], function(a, b)
-			return a.DefinitionId < b.DefinitionId
-		end)
-		for _, entry in groups[id] do
-			n += 1
-			local def = GameData.GetDefinition(entry.DefinitionId)
-			local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = n, Parent = oddsPanel })
-			Ui.label({ Text = if def then def.DisplayName else entry.DefinitionId, TextColor3 = P.Steel400, TextSize = Theme.TextSize.Small - 1, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.7, -10, 0, 0), Parent = row })
-			Ui.label({ Text = percentText(entry.Percent), TextSize = Theme.TextSize.Small - 1, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.new(0.7, -10, 0, 0), Size = UDim2.new(0.3, 0, 0, 0), Parent = row })
-		end
-	end
-	local notes = { string.format("Total %s. These are the exact odds of your next open, with your luck included.", percentText(sum)) }
-	for _, pity in odds.Pity or {} do
-		table.insert(notes, string.format("Guaranteed %s or better at least once every %d opens.", pity.Rarity, pity.Threshold))
-	end
-	Ui.label({ Text = table.concat(notes, "\n"), TextSize = Theme.TextSize.Small - 1, TextColor3 = P.Steel400, LayoutOrder = 9999, Parent = oddsPanel })
-end
-
-----------------------------------------------------------------------
--- One machine
-----------------------------------------------------------------------
-
--- The parts a machine can drop right now, best looking first.
-local function partsOf(machine: any): { string }
+-- The parts a machine can make right now.
+local function partsOf(machine: GameData.Machine): { string }
 	if machine.Rotation == "Limited" then
 		return LimitedParts.at(Ui.serverNow()).Parts
 	end
@@ -190,240 +90,130 @@ local function partsOf(machine: any): { string }
 	return ids
 end
 
-local render: () -> ()
-
-local function renderMachine(machine: any, card: Frame, id: number)
-	local accent = accentOf(machine)
-	local price = string.format("%s %s", Ui.formatNumber(machine.Price.Amount), currencyName(machine.Price.Currency))
-
-	local left = Ui.make("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(0.56, -8, 1, 0), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 5, Parent = card })
-	Ui.make("UIPadding", { PaddingRight = UDim.new(0, 10), PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4), Parent = left })
-	Ui.list(left, Enum.FillDirection.Vertical, 10)
-
-	local hero = Ui.make("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1, Parent = left })
-	Ui.corner(hero, 10)
-	Ui.stroke(hero, accent, 1.5, 0.35)
-	Ui.gradient(hero, { P.Steel800:Lerp(accent, 0.34), P.Steel800 }, false, 20)
-	Ui.padding(hero, 12)
-	Ui.list(hero, Enum.FillDirection.Vertical, 4)
-	Ui.label({ Text = machine.DisplayName, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Title, LayoutOrder = 1, Parent = hero })
-	local line = Ui.label({ Text = "One random robot part for " .. price, Font = Theme.Fonts.Heading, TextColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.25), LayoutOrder = 2, Parent = hero })
-	local luckLabel = Ui.label({ Text = "Your luck: ...", Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small, TextColor3 = P.SuccessGreen, LayoutOrder = 4, Parent = hero })
-	local friends = friendsHere()
-	Ui.label({
-		Text = if friends > 0
-			then string.format("%d friend%s here: +%d%% luck, Scrap and Credits", friends, if friends == 1 then "" else "s", math.floor(friends * FriendLuck.PerFriend * 100 + 0.5))
-			else string.format("Play with friends: +%d%% luck, Scrap and Credits for each one here", math.floor(FriendLuck.PerFriend * 100 + 0.5)),
-		TextSize = Theme.TextSize.Small,
-		TextColor3 = if friends > 0 then P.SuccessGreen else P.Steel400,
-		LayoutOrder = 5,
-		Parent = hero,
-	})
-
-	-- What can come out, as pictures.
-	local parts = partsOf(machine)
-	local featured = machine.Rotation ~= nil
-	local grid = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3, Parent = left })
-	Ui.make("UIGridLayout", { CellSize = if featured then UDim2.fromOffset(112, 128) else UDim2.fromOffset(62, 62), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
-	for i, definitionId in parts do
-		local def = GameData.GetDefinition(definitionId) :: GameData.Definition
-		local shown = if featured then "Legendary" else def.MinRarity
-		local tile = Ui.make("Frame", { BackgroundTransparency = 1, LayoutOrder = i, Parent = grid })
-		local picture = PartIcon.part({ Size = if featured then UDim2.new(1, 0, 1, -34) else UDim2.fromScale(1, 1), Parent = tile }, { DefinitionId = definitionId, Rarity = shown, Seed = i })
-		Ui.stroke(picture, if featured then accent else P.Steel600, if featured then 2 else 1.5)
-		if featured then
-			Ui.label({ Text = def.DisplayName, Font = Theme.Fonts.Heading, TextSize = Theme.TextSize.Small - 1, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 0, 1, -32), Parent = tile })
-		end
-	end
+local function captionOf(machine: GameData.Machine): string
 	if machine.Rotation == "Limited" then
 		local now = Ui.serverNow()
-		local current, after = LimitedParts.at(now), LimitedParts.next(now)
-		line.Text = string.format("%s  ·  %s per part", current.Title, price)
-		local timer = Ui.label({ Text = "", Font = Theme.Fonts.Display, TextColor3 = P.Gold, LayoutOrder = 3, Parent = hero })
-		local names = {}
-		for _, definitionId in after.Parts do
-			local def = GameData.GetDefinition(definitionId)
-			table.insert(names, if def then def.DisplayName else definitionId)
-		end
-		Ui.label({ Text = "Up next: " .. after.Title .. " (" .. table.concat(names, ", ") .. ")", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, LayoutOrder = 4, Parent = left })
-		task.spawn(function()
-			while renders == id and timer.Parent do
-				local remaining = current.EndsAt - Ui.serverNow()
-				if remaining <= 0 then
-					render()
-					return
-				end
-				timer.Text = "New parts in " .. Ui.formatDuration(remaining)
-				task.wait(1)
-			end
-		end)
+		local current = LimitedParts.at(now)
+		return string.format("%s · next: %s in %s", current.Title, LimitedParts.next(now).Title, Ui.formatDuration(current.EndsAt - now))
 	elseif machine.Rotation == "Season" then
 		local def = season()
-		if def then
-			line.Text = string.format("%s only  ·  %s per part", def.DisplayName, price)
-		end
+		return if def then "Only during " .. def.DisplayName else "What you can get"
 	end
-
-	local ready = { value = false }
-	local buttons = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, Parent = left })
-	Ui.list(buttons, Enum.FillDirection.Vertical, 8)
-	local note = Ui.label({ Text = "", TextSize = Theme.TextSize.Small, TextColor3 = P.NeonOrange, LayoutOrder = 9, Visible = false, Parent = buttons })
-
-	local function say(text: string)
-		note.Text = text
-		note.Visible = text ~= ""
-	end
-	local function fail(text: string)
-		SoundKit.Play("Error")
-		say(text)
-	end
-	local function openNow(count: number)
-		if busy or Reveal.IsPlaying() then
-			return
-		elseif not ready.value then
-			return fail("The odds are still loading.")
-		end
-		busy = true
-		say("")
-		local items, reward, err = GameData.RequestOpenMachines(machine.Id, count)
-		busy = false
-		if #items == 0 then
-			return fail(GameData.ErrorText(err, machine.Price.Currency))
-		end
-		local shown = {}
-		for i, item in items do
-			shown[i] = { DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look, Model = item.Model, Tag = item.Tag }
-		end
-		Reveal.PlayMany(shown)
-		if reward > 0 then
-			-- First finds at a new rarity pay Credits once (Core's discovery reward).
-			Announcer.Show({ Title = "Collection reward!", Subtitle = string.format("New finds: +%s Credits", Ui.formatNumber(reward)), Accent = P.Gold, Icon = "★" })
-		end
-		render() -- odds can change (pity, luck)
-		if #items < count and err then
-			Announcer.Show({ Title = "Opened " .. #items .. " of " .. count, Subtitle = GameData.ErrorText(err, machine.Price.Currency), Accent = P.NeonOrange })
-		end
-	end
-	local function button(parent: Instance, props: any, label: string, count: number, kind: string): TextButton
-		props.Text = label .. "\n" .. Ui.formatNumber(machine.Price.Amount * count) .. " " .. currencyName(machine.Price.Currency)
-		props.Font = Theme.Fonts.Display
-		props.Sound = ""
-		props.Parent = parent
-		return Ui.button(props, kind)
-	end
-	button(buttons, { TextSize = 20, Size = UDim2.new(1, 0, 0, 60), LayoutOrder = 1 }, "OPEN", 1, "Accent").Activated:Connect(function()
-		openNow(1)
-	end)
-	local pair = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 2, Parent = buttons })
-	button(pair, { TextSize = 16, Size = UDim2.new(0.5, -4, 1, 0) }, "OPEN " .. MachineBatch.Small .. "x", MachineBatch.Small, "Primary").Activated:Connect(function()
-		local can = GameData.GetMaxOpens(machine)
-		if can < MachineBatch.Small then
-			local used, capacity = GameData.GetCapacity()
-			return fail(if capacity - used < MachineBatch.Small then "Not enough room in your inventory" else GameData.ErrorText("insufficient", machine.Price.Currency))
-		end
-		openNow(MachineBatch.Small)
-	end)
-	local maxButton = button(pair, { TextSize = 16, Position = UDim2.new(0.5, 4, 0, 0), Size = UDim2.new(0.5, -4, 1, 0) }, "MAX", 0, "Ghost")
-	maxButton.Activated:Connect(function()
-		-- Counted again: Scrap keeps coming in while this screen is open.
-		local count = GameData.GetMaxOpens(machine)
-		if count == 0 then
-			return fail(GameData.ErrorText("insufficient", machine.Price.Currency))
-		end
-		Dialog.Confirm(root, {
-			Title = "Open " .. count .. " at once?",
-			Text = string.format("This spends %s %s on %d %s.", Ui.formatNumber(machine.Price.Amount * count), currencyName(machine.Price.Currency), count, machine.DisplayName),
-			Yes = "Open " .. count,
-		}, function()
-			openNow(count)
-		end)
-	end)
-	refreshMax = function()
-		local n = GameData.GetMaxOpens(machine)
-		maxButton.Text = "MAX (" .. n .. ")\n" .. Ui.formatNumber(machine.Price.Amount * n) .. " " .. currencyName(machine.Price.Currency)
-	end
-	;(refreshMax :: () -> ())()
-
-	-- Odds table: every outcome, exact %, from the server.
-	local oddsPanel = Ui.make("ScrollingFrame", {
-		BackgroundColor3 = P.Steel800,
-		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.new(0.44, 0, 1, 0),
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 6,
-		Parent = card,
-	})
-	Ui.corner(oddsPanel, 8)
-	Ui.padding(oddsPanel, 10)
-	Ui.list(oddsPanel, Enum.FillDirection.Vertical, 4)
-	Ui.label({ Text = "ODDS", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, LayoutOrder = 0, Parent = oddsPanel })
-	task.spawn(fillOdds, oddsPanel, luckLabel, machine.Id, ready)
+	return "What you can get"
 end
 
-----------------------------------------------------------------------
+local render: () -> ()
+
+local function buildTabs(machines: { GameData.Machine })
+	for _, c in tabRow:GetChildren() do
+		if c:IsA("GuiObject") then
+			c:Destroy()
+		end
+	end
+	table.clear(marks)
+	local count = #machines + 2
+	local layout = tabRow:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout
+	layout.CellSize = UDim2.new(1 / count, -6, 1, 0)
+	local function tab(order: number, id: string, text: string, accent: Color3, currency: string, price: string, picture: (TextButton) -> ())
+		local b: TextButton = Ui.make("TextButton", { Name = id, Text = "", AutoButtonColor = true, BackgroundColor3 = P.Steel700, BorderSizePixel = 0, LayoutOrder = order, Parent = tabRow })
+		Ui.corner(b, 9)
+		Ui.sounds(b)
+		picture(b)
+		local name = Ui.label({ Text = text, Font = Theme.Fonts.Heading, TextYAlignment = Enum.TextYAlignment.Center, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(56, 5), Size = UDim2.new(1, -60, 0, 24), Parent = b })
+		Fluid.fitText(name, 16)
+		CurrencyIcon.new({ Size = 18, Position = UDim2.fromOffset(56, 31), Parent = b }, currency)
+		Ui.label({ Text = price, Font = Theme.Fonts.Display, TextSize = 15, TextYAlignment = Enum.TextYAlignment.Center, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(79, 31), Size = UDim2.new(1, -82, 0, 18), Parent = b })
+		marks[id] = { Stroke = Ui.stroke(b, accent, 2), Button = b, Accent = accent }
+		b.Activated:Connect(function()
+			if selectedId ~= id then
+				selectedId = id
+				render()
+			end
+		end)
+	end
+	local function emoji(text: string): (TextButton) -> ()
+		return function(b)
+			Ui.label({ Text = text, TextSize = 30, TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(4, 4), Size = UDim2.new(0, 48, 1, -8), Parent = b })
+		end
+	end
+	for i, machine in machines do
+		local accent = accentOf(machine)
+		tab(i, machine.Id, if machine.Rotation == "Limited" then "Limited" else machine.DisplayName, accent, machine.Price.Currency, Ui.formatNumber(machine.Price.Amount), function(b)
+			local parts = partsOf(machine)
+			PartIcon.part({ Position = UDim2.fromOffset(4, 4), Size = UDim2.new(0, 48, 1, -8), Parent = b }, { DefinitionId = parts[math.max(1, #parts - i)] or "Shell_Mk1", Rarity = "Legendary", Seed = i })
+		end)
+	end
+	tab(count - 1, STYLES, "Styles", P.WarningRed, StyleRolls.Currency, Ui.formatNumber(StyleRolls.Cost), emoji("🥊"))
+	local cheapest = math.huge
+	for _, crate in Cosmetics.Crates do
+		cheapest = math.min(cheapest, crate.Cost)
+	end
+	tab(count, COSMETICS, "Cosmetics", P.EnergyPurple, Cosmetics.Currency, Ui.formatNumber(cheapest) .. "+", emoji("💃"))
+end
 
 render = function()
-	renders += 1
-	local id = renders
-	refreshMax = nil
-	if content == nil then
+	if not root then
 		return
 	end
-	content:ClearAllChildren()
-
-	local machines = GameData.GetMachines()
-	local machine: any = nil
-	local tabs = {}
-	for _, m in machines do
-		-- The season's machine is only there while a season runs.
+	local machines = {}
+	local machine: GameData.Machine? = nil
+	local ids = {}
+	for _, m in GameData.GetMachines() do
 		if m.Rotation ~= "Season" or season() then
-			table.insert(tabs, m)
+			table.insert(machines, m)
+			table.insert(ids, m.Id)
 			if m.Id == selectedId then
 				machine = m
 			end
 		end
 	end
 	if machine == nil and selectedId ~= STYLES and selectedId ~= COSMETICS then
-		machine = tabs[1]
+		machine = machines[1]
 		selectedId = machine and machine.Id
 	end
+	-- What changes with time: the featured parts and the running season.
+	local when = LimitedParts.at(Ui.serverNow()).Index .. "|" .. (if season() then WorldState.Get().Season.Id else "")
+	local key = table.concat(ids, ",") .. "|" .. when
+	if key ~= tabKey then
+		tabKey = key
+		buildTabs(machines)
+	end
+	for id, m in marks do
+		local on = id == selectedId
+		m.Button.BackgroundColor3 = if on then P.Steel700:Lerp(m.Accent, 0.4) else P.Steel700
+		m.Stroke.Transparency = if on then 0 else 0.75
+		m.Stroke.Thickness = if on then 3 else 1.5
+	end
 
-	local row = Ui.make("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, -48, 0, 44), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X, ScrollBarThickness = 3, Parent = content })
-	Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 3), PaddingTop = UDim.new(0, 2), Parent = row })
-	Ui.list(row, Enum.FillDirection.Horizontal, 8)
-	local function tab(order: number, tabId: string, text: string, accent: Color3)
-		local on = selectedId == tabId
-		local b = Ui.button({ Text = text, TextSize = Theme.TextSize.Small + 2, Size = UDim2.fromOffset(133, 36), LayoutOrder = order, Parent = row }, "Ghost")
-		if on then
-			b.TextColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.3)
-			local stroke = b:FindFirstChildOfClass("UIStroke") :: UIStroke
-			stroke.Color, stroke.Thickness = accent, 2.5
+	local nextPage = tostring(selectedId) .. "|" .. (if machine and machine.Rotation then when else "")
+	if nextPage == pageKey and page then
+		page.RefreshMoney()
+		task.spawn(page.RefreshOdds)
+		return
+	end
+	pageKey = nextPage
+	page = nil
+	for _, c in card:GetChildren() do
+		if c:IsA("GuiObject") then
+			c:Destroy()
 		end
-		b.Activated:Connect(function()
-			selectedId = tabId
-			render()
-		end)
 	end
-	for i, m in tabs do
-		tab(i, m.Id, if m.Rotation == "Limited" then "Limited" else m.DisplayName, accentOf(m))
-	end
-	tab(#tabs + 1, STYLES, "Styles", P.WarningRed)
-	tab(#tabs + 2, COSMETICS, "Cosmetics", P.EnergyPurple)
-	InfoPanel.button(content, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 2) }, explain)
-
-	local card = Ui.panel({ Position = UDim2.fromOffset(0, 50), Size = UDim2.new(1, 0, 1, -50), BackgroundColor3 = P.Steel900, Parent = content })
-	Ui.padding(card, 12)
 	if selectedId == STYLES then
 		CraftStyles.Render(card, root)
 	elseif selectedId == COSMETICS then
 		CraftCosmetics.Render(card, root, screens)
 	elseif machine then
-		renderMachine(machine, card, id)
+		local m = machine
+		page = CraftMachine.new(card, root, m, {
+			Accent = accentOf(m),
+			Parts = partsOf(m),
+			Featured = m.Rotation ~= nil,
+			Caption = function()
+				return captionOf(m)
+			end,
+		})
 	else
-		Ui.label({ Text = "No machines available yet.", TextColor3 = P.Steel400, Parent = card })
+		Ui.label({ Text = "No machines are open right now.", TextColor3 = P.Steel400, Parent = card })
 	end
 end
 
@@ -435,11 +225,34 @@ end
 function Screen.Build(container: Frame, manager: any)
 	root = container
 	screens = manager
-	content = Ui.make("Frame", { Name = "Content", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = container })
+	tabRow = Ui.make("Frame", { Name = "Tabs", BackgroundTransparency = 1, Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -52, 0, TABS), Parent = container })
+	Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(6, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabRow })
+	InfoPanel.button(container, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 8), Size = UDim2.fromOffset(44, 44) }, explain)
+	card = Ui.panel({ Name = "Page", Position = UDim2.fromOffset(0, TABS + 10), Size = UDim2.new(1, 0, 1, -TABS - 10), BackgroundColor3 = P.Steel900, Parent = container })
+	Ui.padding(card, 10)
 	render()
 	GameData.Changed:Connect(function(what)
-		if refreshMax and (what == "Currencies" or what == "Inventory") then
-			refreshMax()
+		if page and container.Visible and (what == "Currencies" or what == "Inventory") then
+			page.RefreshMoney()
+		end
+	end)
+	task.spawn(function()
+		local seconds = 0
+		while container.Parent do
+			task.wait(1)
+			seconds += 1
+			if page and container.Visible then
+				-- The countdown, and new parts the moment they rotate in.
+				local when = LimitedParts.at(Ui.serverNow()).Index .. "|" .. (if season() then WorldState.Get().Season.Id else "")
+				if string.sub(tabKey, -#when) == when then
+					page.RefreshCaption()
+					if seconds % LUCK_EVERY == 0 then
+						task.spawn(page.RefreshOdds)
+					end
+				else
+					render()
+				end
+			end
 		end
 	end)
 end

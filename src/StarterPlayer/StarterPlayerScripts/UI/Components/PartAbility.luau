@@ -53,7 +53,7 @@ function PartAbility.panel(props: { [string]: any }, definitionId: string): Fram
 	Ui.stroke(frame, ability.Color, 1.5, 0.35)
 	Ui.padding(frame, 8)
 	Ui.list(frame, Enum.FillDirection.Vertical, 2)
-	Ui.label({ Text = if ability.Passive then "PASSIVE · ALWAYS ON" else "ABILITY", Font = Theme.Fonts.Heading, TextSize = 11, TextColor3 = P.Steel400, LayoutOrder = 1, Parent = frame })
+	Ui.label({ Text = if ability.Passive then "ALWAYS ON" else "ABILITY", Font = Theme.Fonts.Heading, TextSize = 13, TextColor3 = P.Steel400, LayoutOrder = 1, Parent = frame })
 	Ui.label({ Text = ability.Name, Font = Theme.Fonts.Display, TextSize = 16, TextColor3 = ability.Color, LayoutOrder = 2, Parent = frame })
 	Ui.label({ Text = ability.Description, TextSize = Theme.TextSize.Small, TextColor3 = P.White, TextWrapped = true, LayoutOrder = 3, Parent = frame })
 	for key, value in props do
