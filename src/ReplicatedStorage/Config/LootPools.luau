@@ -15,6 +15,9 @@
 	                 a definition is picked among entries whose Min/MaxRarity include that rarity.
 	                 ConfigValidator checks every rarity with weight > 0 has at least one eligible entry.
 	  LuckAllowed    false = luck is ignored for this pool
+	  SalvageOnly    true = its parts can be salvaged but not sold for Credits, also after a trade (Shared.PartMath).
+	                 Every pool paid with Scrap needs it: a good station makes Scrap without end, so selling those
+	                 parts would pay hundreds of times what fights do.
 	  PaidRandom     true if Cost.Currency can be bought with Robux (directly or indirectly).
 	                 These pools enforce PolicyService.ArePaidRandomItemsRestricted on the server.
 	  Rotation       optional: only some Entries can drop right now. "Limited" = the featured limited parts,
@@ -61,6 +64,7 @@ local LootPools = {
 		RarityWeights = { Common = 700000, Uncommon = 220000, Rare = 65000, Epic = 13000, Legendary = 2000 },
 		Entries = SCRAP,
 		LuckAllowed = true,
+		SalvageOnly = true,
 		PaidRandom = false,
 	},
 	Foundry = {

@@ -61,7 +61,7 @@ function ConfigValidator.rollValue(c: any, pool: any): (number, number)
 	for rarity, w in adjusted do
 		local p = w / total
 		scrap += p * (V.Salvage[rarity] or 0) * factor
-		credits += p * (V.Sell[rarity] or 0) * factor
+		credits += if pool.SalvageOnly then 0 else p * (V.Sell[rarity] or 0) * factor
 	end
 	return scrap, credits
 end
@@ -171,6 +171,8 @@ function ConfigValidator.check(configs: any?): { string }
 			fail(`{where}: Cost.Amount must be a whole number >= 1`)
 		elseif c.Currencies.Info[pool.Cost.Currency].RobuxPurchasable and pool.PaidRandom ~= true then
 			fail(`{where}: costs a Robux-purchasable currency, so PaidRandom must be true`)
+		elseif pool.Cost.Currency == "Scrap" and pool.SalvageOnly ~= true then
+			fail(`{where}: costs Scrap, which has no limit, so SalvageOnly must be true (its parts can't be sold for Credits)`)
 		end
 		local weights = pool.RarityWeights or R.DefaultWeights
 		local total = 0

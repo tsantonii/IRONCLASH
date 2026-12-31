@@ -65,7 +65,7 @@ return function(t)
 		local card = assert(service(kit):View(p))
 		expect.equal(card.Pvp.Wins, 8); expect.equal(card.Pvp.Losses, 4)
 		expect.equal(card.Pve.Losses, 1) -- a draw is no loss
-		expect.equal(card.NetWorth, 1000 + 50 + 50)
+		expect.equal(card.NetWorth, 1000 + 2 * PlayerStats.Worth.Cores) -- Scrap counts for nothing
 		expect.equal(card.Rating, nil); expect.equal(card.Division, nil)
 		expect.equal(card.Power, 100)
 		local component = kit.base:grant(p, "Shell_Mk1", "Rare")
@@ -119,6 +119,28 @@ return function(t)
 		expect.equal(kit.eco.Boards:Get("PlayTime").UpdatedAt, nil)
 		kit.eco.Boards:RefreshNext()
 		expect.equal(kit.eco.Boards:Get("PlayTime").Entries[1].Value, 2)
+	end)
+
+	t.test("a mountain of Scrap or Scrap Heap parts adds nothing to net worth, and a saved record never drops", function()
+		local kit = ProgressionTestKit.new()
+		local p = kit:join()
+		local store = kit.configs.Leaderboards.Boards.NetWorth.Store
+		-- A record from when Scrap still counted, in the shared store and in the player's own save.
+		kit.boards[store] = { [p.UserId] = 90000 }
+		kit:set(p, "Progression", function(x)
+			x.Boards = { NetWorth = 90000 }
+		end)
+		kit:give(p, "Scrap", 1e12)
+		kit:give(p, "Credits", 700)
+		local opened = assert(kit.s.machines:OpenMachine(p, "ScrapHeap"))
+		expect.equal(service(kit):View(p).NetWorth, 700 + opened.DiscoveryReward)
+		kit.eco.Stats:Minute(p)
+		kit.eco.Boards:Flush()
+		expect.equal(kit.boards[store][p.UserId], 90000)
+		kit:give(p, "Credits", 100000) -- and can still be beaten
+		kit.eco.Stats:Minute(p)
+		kit.eco.Boards:Flush()
+		expect.equal(kit.boards[store][p.UserId], 100700 + opened.DiscoveryReward)
 	end)
 
 	t.test("hit sparks never repeat a style and grow with the punch", function()

@@ -16,7 +16,9 @@
 	  PartMath.repairCost(rarity, condition) -> number?      Scrap for one repair (nil when it can't get better)
 	  PartMath.repairedCondition(condition) -> number        the condition after one repair
 	  PartMath.salvageValue(component) -> number             Scrap for salvaging it
-	  PartMath.sellValue(component) -> number                Credits for selling it (includes the upgrade refund)
+	  PartMath.salvageOnly(component) -> boolean             true = from a machine whose parts aren't bought back (Scrap Heap)
+	  PartMath.sellValue(component) -> number                Credits for selling it (includes the upgrade refund);
+	                                                         0 = it can't be sold, only salvaged
 	  PartMath.discoveryReward(rarity) -> number             Credits for a first find at that rarity
 	  PartMath.round(x) -> number                            stat rounding (Components.STAT_DECIMALS)
 ]]
@@ -24,6 +26,7 @@
 local Config = script.Parent.Parent.Config
 local PartEconomy = require(Config.PartEconomy)
 local Components = require(Config.Components)
+local LootPools = require(Config.LootPools) :: any
 
 local PartMath = {}
 
@@ -105,10 +108,19 @@ function PartMath.salvageValue(component: any): number
 	return math.max(1, math.floor(base * PartMath.valueFactor(component) + 0.5))
 end
 
+-- SourceId names the machine a part came from, and a trade keeps it for these parts (InventoryService).
+function PartMath.salvageOnly(component: any): boolean
+	local pool = LootPools[component.SourceId or ""]
+	return pool ~= nil and pool.SalvageOnly == true
+end
+
 function PartMath.sellValue(component: any): number
 	local base = PartEconomy.Value.Sell[component.Rarity] or 0
 	local level = if isFinite(component.Level) then component.Level else 0
 	local refund = math.floor(PartMath.upgradeSpent(component.Rarity, level) * PartEconomy.Value.UpgradeRefund)
+	if PartMath.salvageOnly(component) then
+		return refund -- Credits spent on upgrades still come back
+	end
 	return math.max(1, math.floor(base * PartMath.valueFactor(component) + 0.5)) + refund
 end
 
