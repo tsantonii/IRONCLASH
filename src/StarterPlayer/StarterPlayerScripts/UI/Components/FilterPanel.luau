@@ -3,8 +3,8 @@
 	FilterPanel
 	Owner: Person 4 (Economy and Progression), in Person 3's component style
 
-	The sorting and filtering column of the Market: everything in view, one tap each. It changes a
-	PartFilter state and calls OnChanged; the screen draws the list.
+	The sorting and filtering column of the Market: one tap each. What people use most is in view; look, level and
+	condition are behind "More filters". It changes a PartFilter state and calls OnChanged; the screen draws the list.
 
 	  local panel = FilterPanel.new(parent, {
 	      State = PartFilter.new("Cheapest"), Sorts = { "Cheapest", ... },
@@ -17,12 +17,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Components = require(ReplicatedStorage.Config.Components)
 local Rarities = require(ReplicatedStorage.Config.Rarities) :: any
 local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
+local Fluid = require(script.Parent.Fluid)
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local PartFilter = require(script.Parent.Parent.Lib.PartFilter)
 local Theme = Ui.Theme
 local P = Ui.P
 
 local FilterPanel = {}
+
+local CHIP = 36
 
 export type Options = { State: PartFilter.State, Sorts: { string }, Price: boolean?, Status: boolean?, OnChanged: () -> () }
 
@@ -56,23 +59,26 @@ function FilterPanel.new(parent: Instance, options: Options): any
 	end
 
 	local order = 0
+	local host: GuiObject = frame -- where the next rows go
 	local function nextOrder(): number
 		order += 1
 		return order
 	end
 	local function heading(text: string)
-		Ui.label({ Text = text, Font = Theme.Fonts.Display, TextSize = 12, TextColor3 = P.Steel400, LayoutOrder = nextOrder(), Parent = frame })
+		Ui.label({ Text = text, Font = Theme.Fonts.Display, TextSize = 13, TextColor3 = P.Steel400:Lerp(P.White, 0.3), LayoutOrder = nextOrder(), Parent = host })
 	end
 	-- A row of small buttons, `columns` side by side. isOn() says whether one is lit.
 	local function chips(columns: number, list: { { Text: string, Color: Color3?, IsOn: () -> boolean, Pick: () -> () } })
-		local grid = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder(), Parent = frame })
-		Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / columns, -4, 0, 30), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+		local grid = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder(), Parent = host })
+		Ui.make("UIGridLayout", { CellSize = UDim2.new(1 / columns, -5, 0, CHIP), CellPadding = UDim2.fromOffset(6, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 		for i, chip in list do
 			local color = chip.Color or P.ElectricBlue
 			local b = Ui.make("TextButton", {
-				Text = chip.Text, Font = Theme.Fonts.Heading, TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd, AutoButtonColor = true,
+				Text = chip.Text, Font = Theme.Fonts.Heading, TextWrapped = true, AutoButtonColor = true,
 				BackgroundColor3 = P.Steel700, BorderSizePixel = 0, LayoutOrder = i, Parent = grid,
 			})
+			Ui.make("UIPadding", { PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 3), Parent = b })
+			Fluid.fitText(b, 14, 10)
 			Ui.corner(b, 6)
 			Ui.sounds(b)
 			local stroke = Ui.stroke(b, color, 1.5)
@@ -106,7 +112,7 @@ function FilterPanel.new(parent: Instance, options: Options): any
 	end
 	local function box(props: { [string]: any }, digits: boolean, read: () -> string, write: (string) -> ()): TextBox
 		local input: TextBox = Ui.make("TextBox", {
-			Text = read(), ClearTextOnFocus = false, Font = Theme.Fonts.Heading, TextSize = 13, TextColor3 = P.White, PlaceholderColor3 = P.Steel400,
+			Text = read(), ClearTextOnFocus = false, Font = Theme.Fonts.Heading, TextSize = 15, TextColor3 = P.White, PlaceholderColor3 = P.Steel400,
 			BackgroundColor3 = P.Steel700, BorderSizePixel = 0, TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 		for k, v in props do
@@ -146,13 +152,13 @@ function FilterPanel.new(parent: Instance, options: Options): any
 		return input
 	end
 
-	box({ PlaceholderText = "🔍 Name, ability, seller...", Size = UDim2.new(1, -6, 0, 34), LayoutOrder = nextOrder(), Parent = frame }, false, function()
+	box({ PlaceholderText = "🔍 Name, ability, seller...", Size = UDim2.new(1, -6, 0, 40), LayoutOrder = nextOrder(), Parent = frame }, false, function()
 		return state.Search
 	end, function(text)
 		state.Search = string.sub(text, 1, 40)
 	end)
 
-	local clear = Ui.button({ Text = "Clear filters", TextSize = 12, Size = UDim2.new(1, -6, 0, 28), LayoutOrder = nextOrder(), Parent = frame }, "Danger")
+	local clear = Ui.button({ Text = "Clear filters", TextSize = 15, Size = UDim2.new(1, -6, 0, CHIP), LayoutOrder = nextOrder(), Parent = frame }, "Danger")
 	clear.Activated:Connect(function()
 		PartFilter.clear(state)
 		changed()
@@ -177,7 +183,7 @@ function FilterPanel.new(parent: Instance, options: Options): any
 
 	if options.Price then
 		heading("PRICE IN CORES")
-		local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 30), LayoutOrder = nextOrder(), Parent = frame })
+		local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 38), LayoutOrder = nextOrder(), Parent = frame })
 		for i, key in { "MinPrice", "MaxPrice" } do
 			box({ PlaceholderText = if i == 1 then "From" else "To", Size = UDim2.new(0.5, -3, 1, 0), Position = UDim2.new((i - 1) * 0.5, (i - 1) * 3, 0, 0), Parent = row }, true, function()
 				local value = (state :: any)[key]
@@ -211,6 +217,22 @@ function FilterPanel.new(parent: Instance, options: Options): any
 		})
 	end
 	chips(2, rarities)
+
+	-- The rarely used ones. They stay open while one of them is on.
+	local more = Ui.button({ Name = "More", Text = "More filters", TextSize = 15, Size = UDim2.new(1, -6, 0, CHIP), LayoutOrder = nextOrder(), Parent = frame }, "Ghost")
+	local extra = Ui.make("Frame", { Name = "Extra", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder(), Visible = false, Parent = frame })
+	Ui.list(extra, Enum.FillDirection.Vertical, 6)
+	local open = false
+	table.insert(updates, function()
+		local inUse = (if state.Finish then 1 else 0) + (if state.MinLevel > 0 then 1 else 0) + (if state.MinCondition > 0 then 1 else 0)
+		extra.Visible = open or inUse > 0
+		more.Text = if inUse > 0 then string.format("%d more in use", inUse) elseif open then "Fewer filters" else "More filters"
+	end)
+	more.Activated:Connect(function()
+		open = not extra.Visible
+		update()
+	end)
+	host = extra
 
 	heading("LOOK")
 	choice("Finish", 2, PartFilter.Finishes)
