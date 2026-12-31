@@ -86,6 +86,7 @@ function ScreenManager.Init()
 	})
 	window = Ui.panel({
 		Name = "Window",
+		Active = true, -- a tap between two cards must not reach the HUD behind
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.new(1, -20, 1, -14),

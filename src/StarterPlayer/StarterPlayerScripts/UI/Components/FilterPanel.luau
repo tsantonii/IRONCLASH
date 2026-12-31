@@ -18,6 +18,7 @@ local Components = require(ReplicatedStorage.Config.Components)
 local Rarities = require(ReplicatedStorage.Config.Rarities) :: any
 local PartEconomy = require(ReplicatedStorage.Config.PartEconomy)
 local Fluid = require(script.Parent.Fluid)
+local CurrencyIcon = require(script.Parent.CurrencyIcon)
 local Ui = require(script.Parent.Parent.Lib.Ui)
 local PartFilter = require(script.Parent.Parent.Lib.PartFilter)
 local Theme = Ui.Theme
@@ -25,7 +26,7 @@ local P = Ui.P
 
 local FilterPanel = {}
 
-local CHIP = 36
+local CHIP = 44
 
 export type Options = { State: PartFilter.State, Sorts: { string }, Price: boolean?, Status: boolean?, OnChanged: () -> () }
 
@@ -152,7 +153,7 @@ function FilterPanel.new(parent: Instance, options: Options): any
 		return input
 	end
 
-	box({ PlaceholderText = "🔍 Name, ability, seller...", Size = UDim2.new(1, -6, 0, 40), LayoutOrder = nextOrder(), Parent = frame }, false, function()
+	box({ PlaceholderText = "🔍 Name, ability, seller...", Size = UDim2.new(1, -6, 0, 44), LayoutOrder = nextOrder(), Parent = frame }, false, function()
 		return state.Search
 	end, function(text)
 		state.Search = string.sub(text, 1, 40)
@@ -182,8 +183,8 @@ function FilterPanel.new(parent: Instance, options: Options): any
 	end
 
 	if options.Price then
-		heading("PRICE IN CORES")
-		local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 38), LayoutOrder = nextOrder(), Parent = frame })
+		CurrencyIcon.line({ Font = Theme.Fonts.Display, TextSize = 13, TextColor3 = P.Steel400:Lerp(P.White, 0.3), LayoutOrder = nextOrder(), Parent = host }, "PRICE {Cores}")
+		local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 44), LayoutOrder = nextOrder(), Parent = frame })
 		for i, key in { "MinPrice", "MaxPrice" } do
 			box({ PlaceholderText = if i == 1 then "From" else "To", Size = UDim2.new(0.5, -3, 1, 0), Position = UDim2.new((i - 1) * 0.5, (i - 1) * 3, 0, 0), Parent = row }, true, function()
 				local value = (state :: any)[key]
