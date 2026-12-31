@@ -279,7 +279,7 @@ function CurrencyIcon.plain(text: string): string
 	return table.concat(out)
 end
 
-local lines: { [Frame]: { Style: any, Text: string } } = setmetatable({}, { __mode = "k" }) :: any
+local lines: { [Frame]: { Style: any, Text: string } } = {} -- until the line is destroyed
 
 function CurrencyIcon.setLine(line: Frame, text: string)
 	local data = lines[line]
@@ -342,6 +342,9 @@ function CurrencyIcon.line(props: { [string]: any }, text: string): Frame
 		end
 	end
 	lines[frame] = { Style = style, Text = "" }
+	frame.Destroying:Once(function()
+		lines[frame] = nil
+	end)
 	CurrencyIcon.setLine(frame, text)
 	frame.Parent = props.Parent
 	return frame

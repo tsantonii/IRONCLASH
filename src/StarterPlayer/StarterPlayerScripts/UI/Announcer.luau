@@ -4,7 +4,8 @@
 	Owner: Person 3 (World, UI and Events)
 
 	Big banners that slide in from the top for weather changes, global events
-	and seasons. Banners queue so two at once never overlap.
+	and seasons. Banners queue so two at once never overlap; one that waited too long is old news and is dropped.
+	While a screen is open they come up small from the bottom, clear of its tabs.
 	Subtitle can hold currency pictures: "+{Credits:1200}" (Components/CurrencyIcon.line).
 ]]
 
@@ -18,8 +19,11 @@ local Announcer = {}
 
 type Banner = { Title: string, Subtitle: string, Accent: Color3, Icon: string? }
 
+local SECONDS = 3.5
+local STALE = 8 -- seconds a banner may wait
+
 local gui: ScreenGui
-local queue: { Banner } = {}
+local queue: { { Banner: Banner, At: number } } = {}
 local showing = false
 
 function Announcer.Init()
@@ -27,17 +31,28 @@ function Announcer.Init()
 	Ui.attachScale(gui)
 end
 
+local function screenOpen(): boolean
+	local screens = gui.Parent and gui.Parent:FindFirstChild("IRONCLASH_Screens")
+	local window = screens and screens:FindFirstChild("Window")
+	return window ~= nil and (window :: GuiObject).Visible
+end
+
 local function showNext()
+	while #queue > 0 and os.clock() - queue[1].At > STALE do
+		table.remove(queue, 1)
+	end
 	if showing or #queue == 0 then
 		return
 	end
 	showing = true
 	SoundKit.Play("Announce")
-	local b = table.remove(queue, 1) :: Banner
+	local b = (table.remove(queue, 1) :: any).Banner :: Banner
+	local low = screenOpen()
+	local edge = if low then 1 else 0
 
 	local frame = Ui.panel({
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, -140),
+		AnchorPoint = Vector2.new(0.5, edge),
+		Position = UDim2.new(0.5, 0, edge, if low then 160 else -140),
 		Size = UDim2.fromOffset(560, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = P.Steel900,
@@ -68,9 +83,9 @@ local function showNext()
 		Parent = frame,
 	}, b.Subtitle)
 
-	Ui.tween(frame, 0.45, { Position = UDim2.new(0.5, 0, 0, 70) }, Enum.EasingStyle.Back)
-	task.delay(4.5, function()
-		local tw = Ui.tween(frame, 0.3, { Position = UDim2.new(0.5, 0, 0, -160) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	Ui.tween(frame, 0.45, { Position = UDim2.new(0.5, 0, edge, if low then -20 else 70) }, Enum.EasingStyle.Back)
+	task.delay(SECONDS, function()
+		local tw = Ui.tween(frame, 0.3, { Position = UDim2.new(0.5, 0, edge, if low then 180 else -160) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		tw.Completed:Wait()
 		frame:Destroy()
 		showing = false
@@ -79,7 +94,7 @@ local function showNext()
 end
 
 function Announcer.Show(banner: Banner)
-	table.insert(queue, banner)
+	table.insert(queue, { Banner = banner, At = os.clock() })
 	showNext()
 end
 

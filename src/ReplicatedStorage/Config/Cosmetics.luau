@@ -59,7 +59,7 @@ Cosmetics.List = {
 	Emote_Shadowbox = item("Emote", "Crate", "Epic", "Shadow Boxing", "🥊", "Winning a fight against nobody."),
 	Emote_Bow = item("Emote", "Crate", "Legendary", "Royal Bow", "🎩", "You may applaud."),
 	Emote_Backflip = item("Emote", "Pass", "Exclusive", "Backflip", "🤸", "Clean landing every time.", "DanceFloorPack"),
-	Emote_Worm = item("Emote", "Pass", "Exclusive", "The Worm", "🪱", "Several tons of worm.", "DanceFloorPack"),
+	Emote_Worm = item("Emote", "Pass", "Exclusive", "The Worm", "🐛", "Several tons of worm.", "DanceFloorPack"),
 	Emote_Breakdance = item("Emote", "Pass", "Exclusive", "Windmill", "💿", "The floor is only a suggestion.", "DanceFloorPack"),
 
 	---------------------------------------------------------------- KO finishers
@@ -74,7 +74,7 @@ Cosmetics.List = {
 	KO_Confetti = item("KO", "Crate", "Legendary", "Party Popper", "🎉", "Goes down in a burst of confetti."),
 	KO_BlackHole = item("KO", "Pass", "Exclusive", "Black Hole", "🕳️", "Lifted, spun and spat out by a tiny black hole.", "FinisherPack"),
 	KO_Meteor = item("KO", "Pass", "Exclusive", "Meteor Strike", "☄️", "Something large falls on them.", "FinisherPack"),
-	KO_GoldRush = item("KO", "Pass", "Exclusive", "Gold Rush", "🪙", "Knocked out so hard they pay out.", "FinisherPack"),
+	KO_GoldRush = item("KO", "Pass", "Exclusive", "Gold Rush", "💰", "Knocked out so hard they pay out.", "FinisherPack"),
 
 	---------------------------------------------------------------- Victory cutscenes
 	Win_Champion = item("Victory", "Default", "Common", "Champion", "🏆", "Arms up under the spotlight."),
