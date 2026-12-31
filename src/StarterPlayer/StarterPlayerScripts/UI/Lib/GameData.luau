@@ -40,7 +40,7 @@ GameData.Changed = changed.Event
 -- Fired with Core's ClickResult { Scrap, Crit, Combo, Auto, ... } once the server has paid a click.
 GameData.ClickConfirmed = CoreClient.ClickConfirmed
 
-export type Definition = { Id: string, DisplayName: string, Slot: string, ModelRef: string?, Season: string?, Boss: number?, Limited: boolean?, MinRarity: string, MaxRarity: string }
+export type Definition = { Id: string, DisplayName: string, Slot: string, ModelRef: string?, Season: string?, Boss: number?, Contender: number?, Limited: boolean?, MinRarity: string, MaxRarity: string }
 export type Item = {
 	Uid: string,
 	DefinitionId: string,
@@ -124,7 +124,7 @@ local DEFINITIONS: { [string]: Definition } = {}
 for id, d in Components.Definitions do
 	DEFINITIONS[id] = {
 		Id = id, DisplayName = d.DisplayName, Slot = d.Category, ModelRef = d.ModelRef,
-		Season = d.Season, Boss = d.Boss, Limited = d.Limited, MinRarity = d.MinRarity, MaxRarity = d.MaxRarity,
+		Season = d.Season, Boss = d.Boss, Contender = d.Contender, Limited = d.Limited, MinRarity = d.MinRarity, MaxRarity = d.MaxRarity,
 	}
 end
 

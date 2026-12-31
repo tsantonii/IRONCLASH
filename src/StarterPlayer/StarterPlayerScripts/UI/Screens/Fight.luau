@@ -286,12 +286,13 @@ local function opponentCard(grid: Instance, opp: any, tier: any, done: number)
 		Pause = 1.6,
 		Dark = locked,
 	})
-	local drop = BossDrops.part(level)
-	if drop then
+	for i, drop in BossDrops.parts(level) do
 		-- What only this boss drops.
-		local part = PartIcon.part({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 4), Size = UDim2.fromOffset(46, 46), ZIndex = 2, Parent = picture }, { DefinitionId = drop, Rarity = "Legendary", Seed = level }, { Locked = locked })
+		local part = PartIcon.part({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -4, 0, 4 + (i - 1) * 52), Size = UDim2.fromOffset(46, 46), ZIndex = 2, Parent = picture }, { DefinitionId = drop, Rarity = "Legendary", Seed = level }, { Locked = locked })
 		Ui.stroke(part, P.Gold, 1.5)
 	end
+	-- The chance of a part, before luck.
+	Ui.label({ Text = string.format("🎁 %d%%", math.floor(BossDrops.chance(level, 1) * 100 + 0.5)), Font = Theme.Fonts.Heading, TextSize = 12, TextColor3 = if opp.Boss then P.Gold else P.Steel400, Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(60, 16), AutomaticSize = Enum.AutomaticSize.None, ZIndex = 2, Parent = picture })
 	local function row(text: string, y: number, height: number, size: number, color: Color3, font: Enum.Font?)
 		return Ui.label({
 			Text = text,
@@ -308,8 +309,11 @@ local function opponentCard(grid: Instance, opp: any, tier: any, done: number)
 	row(string.format("LV %d%s", level, if opp.Boss then "  ·  BOSS" else ""), 176, 16, Theme.TextSize.Small, if opp.Boss then P.WarningRed else tier.Color, Theme.Fonts.Heading)
 	row(opp.DisplayName, 193, 22, 18, if locked then P.Steel400 else P.White, Theme.Fonts.Display).TextWrapped = false
 	local style = Config.Styles[opp.Style]
-	row(string.format("%s  ·  %s", if style then style.DisplayName else opp.Style, string.rep("★", math.clamp(math.ceil(opp.Difficulty / 2), 1, 5))), 216, 16, 12, P.Steel400)
-	row(if locked or not character then "" else "“" .. character.Line .. "”", 234, 32, 12, P.Steel400)
+	row(if style then style.DisplayName else opp.Style, 216, 16, 12, P.Steel400)
+	-- Ten stars: full ones for how hard it is.
+	local stars = row(string.format('%s<font color="#4a5160">%s</font>', string.rep("★", opp.Difficulty), string.rep("★", 10 - opp.Difficulty)), 233, 16, 13, P.Gold)
+	stars.RichText = true
+	row(if locked or not character then "" else "“" .. character.Line .. "”", 251, 32, 12, P.Steel400)
 	local b = Ui.button({
 		Text = if locked then "🔒 Locked" elseif level <= done then "✓ Rematch" else "Fight",
 		Size = UDim2.new(1, 0, 0, 38),
@@ -362,7 +366,7 @@ local function renderCampaign()
 	end
 	heading(string.upper(current.DisplayName) .. string.format("   ·   levels %d–%d", current.Levels[1], current.Levels[2]), 10, current.Color)
 	local grid = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 11, Parent = page })
-	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(196, 326), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(196, 343), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
 	for level = current.Levels[1], current.Levels[2] do
 		local opp = Opponents.Get(level)
 		if opp then

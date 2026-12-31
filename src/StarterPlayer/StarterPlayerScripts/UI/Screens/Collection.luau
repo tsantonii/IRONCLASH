@@ -58,6 +58,7 @@ local function renderAchievements()
 	Ui.label({ Text = def.DisplayName, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, LayoutOrder = 0, Parent = achievements })
 	local waiting = 0
 	local where = if def.Boss then "Dropped only by the boss of level " .. def.Boss
+		elseif def.Contender then "A rare drop from campaign robots past level 20, and sometimes in the parts shop"
 		elseif def.Season then "Only during " .. (Seasons.Get(def.Season) and Seasons.Get(def.Season).DisplayName or def.Season)
 		elseif def.Limited then "Only from the Limited Press while it is featured"
 		else nil

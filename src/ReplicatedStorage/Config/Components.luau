@@ -164,7 +164,8 @@ Components.PlainVariants = { Standard = true, Weathered = true }
 --[[
 	The other lines, one row per part: { id, DisplayName, stats in CategoryStats order }.
 	  Line        what they have in common
-	  Boss        only dropped by that campaign level (Config.BossDrops)
+	  Boss        exclusive: only dropped by the boss of that campaign level (Config.BossDrops), which also wears it
+	  Contender   worn by the robot of that level, but any robot from level 21 that isn't a boss can drop it
 	  Season      only from that season's machine, missions and shop; tagged with the season's name
 	  Limited     only from the Limited Press while it is featured (Config.LimitedParts)
 	Every id has its own model in Shared.PartModels.
@@ -195,6 +196,7 @@ local function line(info: any, rows: { any })
 			Variants = info.Variants or DEFAULT_VARIANTS,
 			Line = info.Line,
 			Boss = row.Boss,
+			Contender = row.Contender,
 			Season = info.Season,
 			Limited = info.Limited,
 		}
@@ -232,18 +234,39 @@ line({ Line = "Solar", Min = "Epic", Max = "Ascendant", Limited = true }, {
 	{ "Wiring_Solar", "Flare Conduits", { { 5, 8 }, { 20, 33 }, { 3, 6 } } },
 	{ "Shell_Solar", "Sunplate Armor", { { 18, 29 }, { 10, 17 } } },
 })
--- Boss parts: Boss = the campaign level that drops it.
+-- Boss parts: two for each of the twelve bosses, made to look like it. Later bosses' are a little better.
 line({ Line = "Boss", Min = "Rare", Max = "Relic", Variants = BOSS_VARIANTS }, {
 	{ "Shell_DrillSergeant", "Drill Sergeant's Plate", { { 15, 25 }, { 8, 13 } }, Boss = 5 },
 	{ "Skeleton_BlockBoss", "Block Boss Girders", { { 105, 145 }, { 55, 75 }, { 8, 13 } }, Boss = 10 },
 	{ "Shell_Warden", "Warden's Portcullis", { { 18, 29 }, { 9, 14 } }, Boss = 15 },
 	{ "Neuroptics_Regent", "Regent's Crown", { { 66, 85 }, { 9, 14 }, { 2, 5 } }, Boss = 20 },
-	{ "Wiring_VoltageQueen", "Queen's Voltage Web", { { 6, 9 }, { 20, 32 }, { 4, 7 } }, Boss = 21 },
-	{ "Skeleton_Colossus", "Colossus Pillars", { { 120, 160 }, { 62, 82 }, { 9, 15 } }, Boss = 22 },
-	{ "Systems_Inferno", "Inferno Engine Block", { { 12, 17 }, { 62, 90 } }, Boss = 23 },
-	{ "Shell_TheWall", "The Wall", { { 22, 34 }, { 9, 15 } }, Boss = 24 },
 	{ "Systems_Omega", "Omega Breaker Fists", { { 14, 19 }, { 55, 80 } }, Boss = 25 },
 	{ "Neuroptics_Champion", "Champion's Helm", { { 70, 90 }, { 10, 16 }, { 3, 7 } }, Boss = 30 },
+	{ "Skeleton_DrillSergeant", "Drill Sergeant's Boots", { { 90, 130 }, { 46, 64 }, { 7, 12 } }, Boss = 5 },
+	{ "Shell_BlockBoss", "Block Boss Work Vest", { { 16, 27 }, { 8, 13 } }, Boss = 10 },
+	{ "Skeleton_Warden", "Warden's Gatehouse", { { 110, 150 }, { 57, 77 }, { 8, 14 } }, Boss = 15 },
+	{ "Shell_Regent", "Regent's Mantle", { { 19, 30 }, { 11, 16 } }, Boss = 20 },
+	{ "Shell_Omega", "Omega Spineplate", { { 21, 32 }, { 10, 15 } }, Boss = 25 },
+	{ "Shell_Champion", "Champion's Cape and Belt", { { 21, 33 }, { 10, 16 } }, Boss = 30 },
+	{ "Shell_Lodestone", "Lodestone's Great Magnet", { { 22, 33 }, { 11, 17 } }, Boss = 35 },
+	{ "Skeleton_Lodestone", "Lodestone's Poles", { { 122, 162 }, { 62, 82 }, { 10, 15 } }, Boss = 35 },
+	{ "Shell_Ringmaster", "Ringmaster's Tailcoat", { { 21, 32 }, { 13, 19 } }, Boss = 40 },
+	{ "Skeleton_Ringmaster", "Ringmaster's Riding Boots", { { 120, 160 }, { 50, 68 }, { 12, 18 } }, Boss = 40 },
+	{ "Shell_JadeEmperor", "Jade Dragon Robe", { { 22, 34 }, { 13, 19 } }, Boss = 45 },
+	{ "Skeleton_JadeEmperor", "Jade Palace Pillars", { { 126, 166 }, { 60, 80 }, { 11, 17 } }, Boss = 45 },
+	{ "Shell_TyrantRex", "Tyrant's Hide", { { 25, 37 }, { 10, 16 } }, Boss = 50 },
+	{ "Skeleton_TyrantRex", "Tyrant's Tail and Talons", { { 132, 172 }, { 68, 90 }, { 10, 16 } }, Boss = 50 },
+	{ "Shell_BlackSun", "Eclipse Plate", { { 23, 35 }, { 15, 21 } }, Boss = 55 },
+	{ "Skeleton_BlackSun", "Black Sun Orbits", { { 130, 170 }, { 58, 76 }, { 12, 18 } }, Boss = 55 },
+	{ "Shell_IroncladZero", "Wings of Zero", { { 25, 37 }, { 14, 20 } }, Boss = 60 },
+	{ "Skeleton_IroncladZero", "Steps of the First", { { 136, 176 }, { 62, 82 }, { 13, 19 } }, Boss = 60 },
+})
+-- The four Boss Robots before Omega Breaker. Not exclusive: see Contender above.
+line({ Line = "Boss", Min = "Rare", Max = "Relic", Variants = BOSS_VARIANTS }, {
+	{ "Wiring_VoltageQueen", "Queen's Voltage Web", { { 6, 9 }, { 20, 32 }, { 4, 7 } }, Contender = 21 },
+	{ "Skeleton_Colossus", "Colossus Pillars", { { 120, 160 }, { 62, 82 }, { 9, 15 } }, Contender = 22 },
+	{ "Systems_Inferno", "Inferno Engine Block", { { 12, 17 }, { 62, 90 } }, Contender = 23 },
+	{ "Shell_TheWall", "The Wall", { { 22, 34 }, { 9, 15 } }, Contender = 24 },
 })
 -- Seasonal parts.
 line({ Line = "Winter", Season = "Winter", Min = "Rare", Max = "Seasonal" }, {

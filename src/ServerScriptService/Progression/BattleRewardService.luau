@@ -13,9 +13,8 @@
 	Notice: { Type = "BattleReward", BattleId, Rewards = { [currency] = amount }, Limited = true? }.
 	Limited means a daily PvP limit was reached, so nothing was paid.
 
-	Bosses can drop their own part (Config.BossDrops): Drop = the component in the notice, or DropFull = true when
-	the inventory had no room. The first drop of each boss is certain and stays waiting until it was really given:
-	Progression.BossFirst = { [level] = true }.
+	A campaign win can drop a part (Config.BossDrops): Drop = the component in the notice, or DropFull = true when the
+	inventory had no room. No win is certain to. (Progression.BossFirst in older saves is no longer used.)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -47,49 +46,45 @@ function Class.CreditMultiplier(self: any, player: any): number
 	return 1 + Upgrades.value("CreditBonus", deps.upgradeLevel(player, "CreditBonus")) + deps.passCreditBonus(player) + deps.friendBonus(player)
 end
 
--- The boss's own part, if this win drops one. Returns the component, or nil and "full" when there was no room.
-function Class._bossDrop(self: any, player: any, level: number): (any?, string?)
-	local deps: Deps = self._deps
-	local core, drops = deps.core, deps.bossDrops
-	local definitionId = drops.part(level)
-	if definitionId == nil then
-		return nil, nil
-	end
-	local key = tostring(level)
-	local first = not (core.area(player, "Progression").BossFirst or {})[key]
-	if not first and core.rng:NextNumber() >= drops.chance(core.luck(player)) then
-		return nil, nil
-	end
-	local weights, total = drops.weights(level), 0
-	local order = {}
-	for rarity, weight in weights do
+-- Picks a key of { [id] = weight }, always in the same order for the same roll.
+local function pick(rng: any, weights: { [string]: number }): string
+	local order, total = {}, 0
+	for id, weight in weights do
 		total += weight
-		table.insert(order, rarity)
+		table.insert(order, id)
 	end
 	table.sort(order)
-	local at, rarity = core.rng:NextNumber() * total, order[#order]
+	local at = rng:NextNumber() * total
 	for _, id in order do
 		at -= weights[id]
 		if at < 0 then
-			rarity = id
-			break
+			return id
 		end
 	end
-	local component, err = core.grantPart(player, definitionId, rarity, "Boss", { SourceId = "Boss:" .. key, Lucky = true })
-	if component == nil then
-		if err ~= "full" then
-			core.log(`[BattleRewards] boss {key} drop failed: {tostring(err)}`)
-		end
-		return nil, err
+	return order[#order]
+end
+
+-- The part this campaign win drops, if it does. Returns the component, or nil and "full" when there was no room.
+function Class._drop(self: any, player: any, level: any): (any?, string?)
+	local deps: Deps = self._deps
+	local core, drops = deps.core, deps.bossDrops
+	if type(level) ~= "number" or core.rng:NextNumber() >= drops.chance(level, core.luck(player)) then
+		return nil, nil
 	end
-	if first then
-		core.update(player, "Progression", function(p)
-			p.BossFirst = p.BossFirst or {}
-			p.BossFirst[key] = true
-			return p
-		end)
+	local rarity = pick(core.rng, drops.weights(level))
+	local ids = {}
+	for _, entry in drops.pool(level, rarity) do
+		ids[entry.DefinitionId] = entry.Weight
 	end
-	return component, nil
+	if next(ids) == nil then
+		return nil, nil
+	end
+	local kind = if drops.isBoss(level) then "Boss" else "Campaign"
+	local component, err = core.grantPart(player, pick(core.rng, ids), rarity, kind, { SourceId = kind .. ":" .. level, Lucky = true })
+	if component == nil and err ~= "full" then
+		core.log(`[BattleRewards] level {level} drop failed: {tostring(err)}`)
+	end
+	return component, err
 end
 
 -- Whole Credits after bonuses. The tiny nudge stops 8 * 1.25 landing on 9.999.
@@ -219,8 +214,8 @@ function Class.OnBattle(self: any, player: any, outcome: any)
 		deps.addPoints(player, points)
 	end
 	local drop, dropErr = nil, nil
-	if outcome.Mode == "Pve" and outcome.Won and outcome.Boss then
-		drop, dropErr = self:_bossDrop(player, outcome.Level)
+	if outcome.Mode == "Pve" and outcome.Won then
+		drop, dropErr = self:_drop(player, outcome.Level)
 	end
 	deps.notify(player, {
 		Type = "BattleReward", BattleId = outcome.BattleId, Rewards = paid,

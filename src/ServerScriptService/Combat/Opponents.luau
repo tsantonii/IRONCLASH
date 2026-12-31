@@ -39,14 +39,6 @@ function Opponents.BuildPart(spec: any): any
 	return { DefinitionId = spec.DefinitionId, Category = definition.Category, Rarity = spec.Rarity, Stats = stats, Mutation = "None", Variant = "Standard" }
 end
 
--- Every level past the first few is a real step up from the one before (CombatConfig.Campaign).
-local function climb(stats: any, level: number)
-	local C = CombatConfig.Campaign
-	local steps = math.max(0, level - C.EasyLevels)
-	stats.MaxHealth *= 1 + C.HealthPerLevel * steps
-	stats.Damage *= 1 + C.DamagePerLevel * steps
-end
-
 local cache: { [number]: any } = {}
 
 -- The fighter for a PvE level, ready for BattleEngine.Simulate, plus its config entry.
@@ -66,7 +58,8 @@ function Opponents.Get(level: any): (any, any)
 				stats.MaxHealth *= tier.HealthMult
 			end
 		end
-		climb(stats, level)
+		stats.MaxHealth *= CombatOpponents.Power[level]
+		stats.Damage *= CombatOpponents.Power[level]
 		if opponent.Boss then
 			stats.MaxHealth *= CombatConfig.Battle.BossHealthMult
 			stats.Damage *= CombatConfig.Battle.BossDamageMult

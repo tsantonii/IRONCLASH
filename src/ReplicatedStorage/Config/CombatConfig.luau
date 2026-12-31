@@ -98,10 +98,6 @@ CombatConfig.Battle = table.freeze({
 	BossDamageMult = 0.75,
 })
 
--- The campaign gets steeper: on top of its better parts, every opponent after level EasyLevels has this much
--- more health and damage per level.
-CombatConfig.Campaign = table.freeze({ EasyLevels = 3, HealthPerLevel = 0.02, DamagePerLevel = 0.01 })
-
 --[[
 	Fighting styles. Each changes how the fight is simulated, not just how it looks.
 	Multipliers: 1 = no change. Chances: 0 to 1.
