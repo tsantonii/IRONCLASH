@@ -137,10 +137,12 @@ end
 do
 	local sky = { UR = { 12, 0, 148 }, FR = { 0, 0, 0 }, UL = { 0, 0, -38 }, FL = { 60, 0, 60 }, H = { 0, 0, -9 }, T = { 0, -14, 10 }, N = { 14, -24, 0 }, TL = { 4, 0, -8 }, TR = { 26, 0, 14 }, SL = { -6, 0, 8 }, SR = { -44, 0, -6 } }
 	local floor = { UR = { 46, 0, -36 }, FR = { 0, 0, 0 }, UL = { 0, 0, -38 }, FL = { 60, 0, 60 }, H = { 0, 0, 9 }, T = { -14, 22, -10 }, N = { -16, 20, 0 }, TL = { 26, 0, -14 }, TR = { 4, 0, 8 }, SL = { -44, 0, 6 }, SR = { -6, 0, -8 } }
+	-- Between the two the straight arm comes round in front of the chest, not through it.
+	local pass = { UR = { 82, 0, 38 }, FR = { 6, 0, 0 }, UL = { 0, 0, -38 }, FL = { 60, 0, 60 }, T = { -7, 4, 0 }, N = { -1, -2, 0 }, TL = { 15, 0, -11 }, TR = { 15, 0, 11 }, SL = { -25, 0, 7 }, SR = { -25, 0, -7 } }
 	local roll = { UL = { 80, 0, -10 }, UR = { 80, 0, 10 }, FL = { 95, 0, 30 }, FR = { 65, 0, -30 }, TL = { 26, 0, -10 }, TR = { 26, 0, 10 }, SL = { -48, 0, 4 }, SR = { -48, 0, -4 } }
 	MOVES.Emote_Disco = { Loop = true, Keys = {
-		{ 0, sky }, { 0.4, floor }, { 0.8, sky }, { 1.2, floor }, { 1.6, sky }, { 1.9, roll }, { 2.1, mirror(roll) }, { 2.3, roll }, { 2.5, mirror(roll) },
-		{ 2.8, mirror(sky) }, { 3.2, mirror(floor) }, { 3.6, mirror(sky) }, { 4, mirror(floor) }, { 4.4, sky },
+		{ 0, sky }, { 0.2, pass, "flow" }, { 0.4, floor }, { 0.6, pass, "flow" }, { 0.8, sky }, { 1, pass, "flow" }, { 1.2, floor }, { 1.4, pass, "flow" }, { 1.6, sky }, { 1.9, roll }, { 2.1, mirror(roll) }, { 2.3, roll }, { 2.5, mirror(roll) },
+		{ 2.8, mirror(sky) }, { 3, mirror(pass), "flow" }, { 3.2, mirror(floor) }, { 3.4, mirror(pass), "flow" }, { 3.6, mirror(sky) }, { 3.8, mirror(pass), "flow" }, { 4, mirror(floor) }, { 4.4, sky },
 	} }
 end
 

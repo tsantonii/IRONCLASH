@@ -187,6 +187,9 @@ local SPRINGS = {
 local REACT = { { "Hips", 15 }, { "Torso", 16 }, { "Head", 21 }, { "UpperArmL", 17 }, { "UpperArmR", 17 }, { "ForearmL", 20 }, { "ForearmR", 20 } }
 local SPRING_MAX = 0.3 -- radians
 local REACT_MAX = 0.75
+local FREE_UP, FREE_DOWN = 14, 9 -- how fast a clip gets a foot to itself, and gives it back (whole feet a second)
+local DROP_SOFT = 0.06 -- studs before a leg is straight that the hips start to give
+local CROUCH = 1.24 -- studs a hip stays from a planted ankle
 local STEP_MAX = 1 / 60 -- springs are stepped at least this finely
 local SNAP = 6 -- moved further than this in one frame: put down there, not walked
 local THIGH_BONE = 1.1
@@ -265,6 +268,10 @@ function Motion:Blend(first: Pose, seconds: number)
 		end
 	end
 	self._blend = { T = 0, For = seconds, Rot = rot, Root = self._lastRoot - first.Root, RootSpeed = limit(self._rootSpeed * seconds, 0.6) }
+end
+
+function Motion:Blending(): boolean
+	return self._blend ~= nil
 end
 
 local function fade(s: number): (number, number) -- of what was left, and of its speed
@@ -487,7 +494,7 @@ local function rollFor(hip: Vector3, sole: Vector3, ahead: Vector3, boot: number
 	end
 	local way = if (sole - hip):Dot(ahead) < 0 then -1 else 1
 	local low, high = 0, if way < 0 then most else math.min(most, 0.38)
-	for _ = 1, 6 do
+	for _ = 1, 11 do -- to a thousandth, or the boot trembles
 		local try = (low + high) / 2
 		if (ankleOver(sole, ahead, way * try, boot, s) - hip).Magnitude > reach then
 			low = try
@@ -650,9 +657,10 @@ end
 	`want` 0..1: whether this move leaves the feet to us. `neutral`: stand on the stance's own spots instead of the clip's
 	(the walk, whose legs swing by themselves). `dance`: "step" = small lifts are the clip's own and its feet are followed
 	closely, in quick steps; "slide" = the feet glide where the clip has them, only never through or above the floor.
+	`settle`: the clip is only fading in, so a foot that is up is just on its way down.
 	Fills pose.Foot: { [side] = { how the boot is turned (the robot's space), weight } }.
 ]]
-function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: number, want: number, neutral: any?, dance: string?)
+function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: number, want: number, neutral: any?, dance: string?, settle: boolean?)
 	local walking = self._gait ~= nil
 	if not walking then
 		self.Landed = nil
@@ -684,7 +692,16 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 		if dance then
 			free = math.max(free, math.clamp((0.62 - shin.UpVector.Y) / 0.25, 0, 1)) -- lying, kneeling, upside down
 		end
-		spots[side] = { At = p, Yaw = yawOf(shin.LookVector), Free = free }
+		if settle then
+			free = 0
+		end
+		-- Neither let go nor taken over in one frame.
+		local known = if self._feet and not jump then self._feet[side] else nil
+		if known then
+			free = known.Free + math.clamp(free - known.Free, -FREE_DOWN * dt, FREE_UP * dt)
+			known.Free = free
+		end
+		spots[side] = { At = p, Yaw = yawOf(shin.LookVector), Free = free * free * (3 - 2 * free) }
 	end
 
 	local feet = self._feet
@@ -692,7 +709,7 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 		feet = {}
 		for side, spot in spots do
 			local p = base * spot.At
-			feet[side] = { P = Vector3.new(p.X, base.Position.Y, p.Z), Yaw = yawOf(base:VectorToWorldSpace(CFrame.Angles(0, spot.Yaw, 0).LookVector)), Up = 0, S = nil }
+			feet[side] = { P = Vector3.new(p.X, base.Position.Y, p.Z), Yaw = yawOf(base:VectorToWorldSpace(CFrame.Angles(0, spot.Yaw, 0).LookVector)), Up = 0, S = nil, Free = if spot.Free > 0.5 then 1 else 0 }
 		end
 		self._feet = feet
 	end
@@ -742,13 +759,23 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 	for side, f in feet do
 		local p, yaw = goal(side)
 		pitch[side] = 0
+		if dance ~= "slide" then
+			f.Slip = nil
+		end
 		if walking then
 			pitch[side] = if f.Air then f.Pitch or 0 else 0
 			if not f.Air then
 				f.Yaw = turnTo(f.Yaw, yawOf(base.LookVector), 1 - math.exp(-2.5 * dt))
 			end
 		elseif dance == "slide" then
-			f.P, f.Yaw, f.Up, f.S = p, yaw, 0, nil
+			-- From wherever it was, not in one jump.
+			local slip = f.Slip or { P = f.P - p, Yaw = turnTo(0, f.Yaw - yaw, 1), Up = f.Up or 0 }
+			local left = math.exp(-14 * dt)
+			slip.P *= left
+			slip.Yaw *= left
+			slip.Up *= left
+			f.Slip = slip
+			f.P, f.Yaw, f.Up, f.S = p + slip.P, yaw + slip.Yaw, slip.Up, nil
 			stand += f.P
 			standing += 1
 		elseif f.S then
@@ -796,9 +823,9 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 	for side, f in feet do
 		ahead[side] = flat(base:VectorToObjectSpace(CFrame.Angles(0, f.Yaw, 0).LookVector)).Unit
 	end
-	local drop = 0
+	local drop, rise = 0, 0
 	for side, f in feet do
-		if spots[side].Free < 0.5 and not (walking and f.Air) then
+		if spots[side].Free < 1 and not (walking and f.Air) then
 			local hip = (hips + shift) * joints["Thigh" .. side].Joint
 			local reach = (joints["Shin" .. side].Joint.Magnitude + bone) * 0.985
 			local target = footAt[side]
@@ -806,13 +833,17 @@ function Motion:Feet(pose: Pose, joints: any, base: CFrame, s: number, dt: numbe
 				target = ankleOver(target, ahead[side], rollFor(hip, target, ahead[side], boot, reach, s, most), boot, s)
 			end
 			local to = target - hip
-			if to.Magnitude > reach then
-				local across = math.min(flat(to).Magnitude, reach * 0.95)
-				drop = math.max(drop, -to.Y - math.sqrt(reach * reach - across * across))
-			end
+			local across = math.min(flat(to).Magnitude, reach * 0.95)
+			-- Begins gently a little before the leg is straight: no knee snaps through.
+			local short, soft = -to.Y - math.sqrt(reach * reach - across * across), DROP_SOFT * s
+			short = if short > soft then short else math.max(0, short + soft) ^ 2 / (4 * soft)
+			drop = math.max(drop, short * (1 - spots[side].Free))
+			-- And no knee folds until the shin lies in the floor.
+			local near = CROUCH * s - to.Magnitude + soft
+			rise = math.max(rise, math.min(math.max(0, near), near * near / (4 * soft)) * (1 - spots[side].Free))
 		end
 	end
-	shift -= Vector3.new(0, math.min(math.max(drop, 0), 0.7 * s) * w, 0)
+	shift -= Vector3.new(0, (math.min(drop, 0.7 * s) - rise) * w, 0)
 	pose.Root += shift / s
 	hips += shift
 

@@ -48,6 +48,7 @@ local Characters = require(script.Parent.Characters)
 local MeshRobots = require(script.Parent.MeshRobots)
 local RobotGear = require(script.Parent.RobotGear)
 local RobotMotion = require(script.Parent.RobotMotion)
+local RobotClearance = require(script.Parent.RobotClearance)
 local PartAura = require(script.Parent.Parent.PartAura)
 local PartMeshes = require(script.Parent.Parent.PartMeshes)
 local PartModels = require(script.Parent.Parent.PartModels)
@@ -61,12 +62,15 @@ local ORBIT_SPEED = 1.1 -- radians a second
 
 local SERVO_SPEED = 1.5 -- how fast the head and waist motors turn; they start and stop dead
 local LOOKS = { 0, 0.55, -0.55, 0.28, -0.28 } -- where a standing robot looks, one after the other
-local SOLE = { Vector3.new(0, -1.2, -0.75), Vector3.new(0, -1.2, 0.45) } -- toe and heel of a modelled boot, from the knee
+local LIFT_MOST = 0.8 -- studs at scale 1 that a robot is put up at most to keep all of it out of the floor
+local GIVE = 34 -- how quickly an arm gives way to the chest it touches (a spring that never swings past)
 local ANKLE = Vector3.new(0, RobotMotion.AnkleY, 0)
 local SIDES = { "L", "R" }
 local ANKLE_MOST = 0.95 -- radians a boot turns against its shin
--- Dances whose feet glide over the floor. In the others every foot stays where it was put until it steps.
-local SLIDES = { Emote_Moonwalk = true, Emote_RunningMan = true, Emote_Worm = true, Emote_Breakdance = true }
+local ANKLE_PLANTED = 1.6 -- and one that stands on the floor under a deep knee
+-- Moves whose feet glide over the floor: dances, and spins on the balls of the feet. In the others every foot stays where
+-- it was put until it steps.
+local SLIDES = { HeavySpin = true, TauntSpin = true, Emote_Moonwalk = true, Emote_RunningMan = true, Emote_Worm = true, Emote_Breakdance = true }
 
 -- Precompute key poses as CFrames (rotation only) and root offsets as Vector3.
 local function quatCFrame(q: { number }): CFrame
@@ -394,6 +398,9 @@ function RobotRig.new(visual: any, options: any?)
 	end
 	self._cframes = table.create(#self._parts)
 	self._world = {}
+	self._careful = (opts.Detail or 1) >= 0.5 -- far away nobody sees an arm touch a chest
+	self._room = { L = { X = Vector3.zero, V = Vector3.zero }, R = { X = Vector3.zero, V = Vector3.zero } } -- how far each arm has given way
+	self._armJoints = { L = {}, R = {} }
 
 	self.Base = CFrame.new()
 	self.Offset = Vector3.zero -- extra local offset (knockback), in the rig's own space
@@ -493,7 +500,7 @@ function RobotRig:_become(other: any)
 	for _, part in self._parts do
 		part:Destroy()
 	end
-	for _, field in { "_joints", "_byName", "_parts", "_glow", "_ownGlow", "_decor", "_skin", "_cframes", "_boots", "GlowColor", "ViewScale" } do
+	for _, field in { "_joints", "_byName", "_parts", "_glow", "_ownGlow", "_decor", "_skin", "_cframes", "_boots", "_clearance", "GlowColor", "ViewScale" } do
 		self[field] = other[field]
 	end
 	for _, part in self._parts do
@@ -530,6 +537,7 @@ function RobotRig:_wear(id: string)
 			self._ownGlow[part] = part.Color
 		end
 	end
+	self._clearance = if body.Shape then RobotClearance.new({ body.Shape }) else nil
 	self.GlowColor = body.Glow
 	local float = if self.Character and self.Character.Float then 1 else 0 -- room above a robot that hangs in the air
 	self.ViewScale = math.max(1, self._size * (body.Height + float) / VIEW_HEIGHT)
@@ -559,6 +567,14 @@ function RobotRig:_wearParts(set: any)
 			self._ownGlow[part] = part.Color
 		end
 	end
+	local shapes = {}
+	for _, id in set.Ids do
+		local body = MeshRobots.Get(id)
+		if body and body.Shape then
+			table.insert(shapes, body.Shape)
+		end
+	end
+	self._clearance = if #shapes > 0 then RobotClearance.new(shapes) else nil
 	self.GlowColor = PartMeshes.glow(set) or self.GlowColor
 	self.ViewScale = math.max(1, self._size * (top + 0.2) / VIEW_HEIGHT)
 	self._boots = true
@@ -567,18 +583,13 @@ function RobotRig:_wearParts(set: any)
 	end
 end
 
--- Some fighting stances crouch lower than the legs bend, which would push a modelled boot through the floor.
+-- Puts the robot on the floor when any piece of it would be in it: a boot in a deep crouch, a shoulder of one lying down.
 function RobotRig:_ground(base: CFrame, count: number)
-	local lift = 0
-	for _, foot in { "FootL", "FootR" } do
-		for _, point in SOLE do
-			lift = math.max(lift, -base:PointToObjectSpace(self._world[foot] * (point * self.Scale)).Y)
-		end
-	end
+	local lift = math.min(self._clearance:Below(self._world, self.Scale, base.Position.Y), LIFT_MOST * self.Scale)
 	if lift <= 0 then
 		return
 	end
-	local up = base.UpVector * lift
+	local up = Vector3.new(0, lift, 0)
 	for name, cf in self._world do
 		self._world[name] = cf + up
 	end
@@ -966,7 +977,7 @@ function RobotRig:Step(dt: number)
 	local floats = self.Character ~= nil and self.Character.Float
 	local plant = 0
 	local still = anim ~= nil and (anim.Down or anim.Cosmetic or anim.Hold)
-	local dance: string? = if anim and anim.Cosmetic and not anim.Down then (if SLIDES[anim.Name] then "slide" else "step") else nil
+	local dance: string? = if anim == nil or anim.Down then nil elseif SLIDES[anim.Name] then "slide" elseif anim.Cosmetic then "step" else nil
 	if floats then
 		local up = if HOVERS[self._name] or (anim and anim.Hold) then 0 else HOVER_HEIGHT
 		self._hover += (up - self._hover) * (1 - math.exp(-12 * dt))
@@ -995,11 +1006,14 @@ function RobotRig:Step(dt: number)
 				self._stance = neutral
 			end
 		end
-		motion:Feet(pose, self._byName, base, self.Scale, dt, plant, neutral, dance)
+		motion:Feet(pose, self._byName, base, self.Scale, dt, plant, neutral, dance, self._name == "Idle" and motion:Blending())
 		local heard = self.OnStep or self.OnFoot
 		if motion.Landed and heard then
 			heard(motion.Landed.Position, motion.Landed.Strength)
 		end
+	end
+	if self._clearance and self._careful then
+		self:_makeRoom(pose, dt)
 	end
 	self._orbit = (self._orbit + ORBIT_SPEED * dt) % (2 * math.pi)
 	if dt > 0 then
@@ -1007,6 +1021,33 @@ function RobotRig:Step(dt: number)
 		self._beforeFor = dt
 	end
 	self:_draw()
+end
+
+-- The arms lie on the chest and the head, not in them (RobotClearance).
+function RobotRig:_makeRoom(pose: any, dt: number)
+	local rot, by, s = pose.Rot, self._byName, self.Scale
+	local jump = dt <= 0 or dt > 0.3
+	for _, side in SIDES do
+		local arm, places = "UpperArm" .. side, self._armJoints[side]
+		places.Shoulder, places.Elbow, places.Neck = by[arm].Joint / s, by["Forearm" .. side].Joint / s, by.Head.Joint / s
+		local want = self._clearance:Arm(side, rot[arm], places, rot["Forearm" .. side], rot.Head)
+		local give = self._room[side]
+		if jump then
+			give.X, give.V = want, Vector3.zero
+		else -- a critically damped spring, exactly
+			local off, fade = give.X - want, math.exp(-GIVE * dt)
+			local k = (give.V + off * GIVE) * dt
+			give.X, give.V = want + (off + k) * fade, (give.V - k * GIVE) * fade
+		end
+		local now: Vector3 = give.X
+		local angle = now.Magnitude
+		if angle > 1e-3 then
+			local before = rot[arm]
+			rot[arm] = CFrame.fromAxisAngle(now / angle, angle) * before
+			local fore = "Forearm" .. side
+			rot[fore] = rot[arm]:ToObjectSpace(CFrame.fromAxisAngle(now / angle, angle * RobotClearance.Tilt) * before * rot[fore])
+		end
+	end
 end
 
 function RobotRig:SetStride(_speed: number) end
@@ -1056,8 +1097,9 @@ function RobotRig:_feet(base: CFrame)
 			rot = rot:Lerp(base.Rotation * own[1], own[2])
 		end
 		local axis, angle = shin.Rotation:ToObjectSpace(rot):ToAxisAngle()
-		if angle > ANKLE_MOST then
-			rot = shin.Rotation * CFrame.fromAxisAngle(axis, ANKLE_MOST)
+		local most = if own then ANKLE_MOST + (ANKLE_PLANTED - ANKLE_MOST) * own[2] else ANKLE_MOST
+		if angle > most then
+			rot = shin.Rotation * CFrame.fromAxisAngle(axis, most)
 		end
 		world["Foot" .. side] = rot + ankle - rot * (ANKLE * s)
 	end
@@ -1079,7 +1121,8 @@ function RobotRig:_draw()
 		cframes[i] = cf * CFrame.new(j.Offset)
 	end
 	self:_feet(base)
-	if self._boots and self._motion._feetWeight < 0.5 and not (self._current and self._current.Down) then
+	local anim = self._current
+	if self._clearance and (self._motion._feetWeight < 0.5 or (anim and (anim.Cosmetic or anim.Hold))) then
 		self:_ground(base, i)
 	end
 	for _, d in self._decor do

@@ -33,9 +33,10 @@ local RunService = game:GetService("RunService")
 
 local Index = require(script.Index)
 local PartIndex = require(script.PartIndex)
+local RobotClearance = require(script.Parent.RobotClearance)
 
 export type Piece = { Joint: string, Group: string, Centre: Vector3, Size: Vector3, Part: MeshPart, Mesh: any }
-export type Body = { Joints: { [string]: Vector3 }, Looks: any, Glow: Color3, Pieces: { Piece }, Triangles: number, Height: number, Users: number, Used: number }
+export type Body = { Joints: { [string]: Vector3 }, Looks: any, Glow: Color3, Pieces: { Piece }, Triangles: number, Height: number, Users: number, Used: number, Shape: RobotClearance.Shape? }
 
 local MeshRobots = {
 	Enabled = true,
@@ -245,8 +246,9 @@ local function cut(data: buffer, chunks: { any }, spec: any): { any }
 	return out
 end
 
--- Adds one chunk to a mesh; mirrored: the same thing for the other side of the body.
-local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: boolean, centre: Vector3, prism: boolean, only: { boolean }?, boot: boolean?)
+-- Adds one chunk to a mesh; mirrored: the same thing for the other side of the body. `shape`, `joint`: what the body fills
+-- there (RobotClearance) grows with it.
+local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: boolean, centre: Vector3, prism: boolean, only: { boolean }?, boot: boolean?, shape: RobotClearance.Shape?, joint: string)
 	local verts, normals, colors, faces = MeshRobots.Decode(data, chunk.At)
 	local used: { boolean }? = nil
 	if only then -- the vertices of the other half would count towards this one's size
@@ -262,6 +264,7 @@ local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: 
 	local flip = Vector3.new(if mirrored then -1 else 1, 1, 1)
 	local half = chunk.Size / 2
 	local v, n, c = table.create(#verts), table.create(#normals), table.create(#colors)
+	local places = table.create(#verts, Vector3.zero)
 	local hues = if prism then table.create(#verts, 0) else nil
 	for i, p in verts do
 		if used and not used[i] then
@@ -269,6 +272,7 @@ local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: 
 			continue
 		end
 		local at = (chunk.Centre + p * half) * flip
+		places[i] = at
 		v[i] = mesh:AddVertex(at - centre)
 		if hues then
 			hues[i] = hue(at)
@@ -303,6 +307,9 @@ local function addChunk(mesh: EditableMesh, data: buffer, chunk: any, mirrored: 
 		end
 	end
 	breathe()
+	if shape then
+		RobotClearance.Add(shape, joint, places, faces, mirrored, breathe)
+	end
 end
 
 -- Devices give editable meshes a fixed amount of memory (a desktop: about a dozen whole robots, measured 2026-12-22).
@@ -314,7 +321,7 @@ local function learn()
 	MeshRobots.Limit = math.clamp(MeshRobots.Triangles() + made, 12000, MeshRobots.Limit)
 end
 
-local function buildPart(data: buffer, chunks: { any }, spec: any, half: any, prism: boolean): (MeshPart, any)
+local function buildPart(data: buffer, chunks: { any }, spec: any, half: any, prism: boolean, shape: RobotClearance.Shape?): (MeshPart, any)
 	local mesh = AssetService:CreateEditableMesh()
 	if mesh == nil then
 		learn()
@@ -325,7 +332,7 @@ local function buildPart(data: buffer, chunks: { any }, spec: any, half: any, pr
 	local ok, result = pcall(function()
 		for _, use in spec.Use do
 			local by: Cut? = half.Cut
-			addChunk(mesh, data, chunks[math.abs(use)], use < 0, half.Centre, prism, if by then by.Of[math.abs(use)] else nil, if by then by.Boot else nil)
+			addChunk(mesh, data, chunks[math.abs(use)], use < 0, half.Centre, prism, if by then by.Of[math.abs(use)] else nil, if by then by.Boot else nil, shape, half.Joint)
 		end
 		fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(mesh), { FixedSize = true })
 		if fixed == nil then
@@ -424,6 +431,8 @@ local function build(id: string): Body
 	local prismatic = own ~= nil and string.find(id, "_Prism") ~= nil
 	local data = EncodingService:DecompressBuffer(source.Data, Enum.CompressionAlgorithm.Zstd)
 	local pieces: { Piece } = {}
+	-- (cracks and blotches lie on a part, and what grows on one is small)
+	local shape: RobotClearance.Shape? = if string.match(id, "_Crack$") or string.match(id, "_Patch$") or string.match(id, "^Extra_") then nil else {}
 	sliceStart = os.clock()
 	made = 0
 	local ok, err = pcall(function()
@@ -435,7 +444,7 @@ local function build(id: string): Body
 				made += source.Chunks[math.abs(use)].Triangles
 			end
 			for _, half in cut(data, source.Chunks, m) do
-				local part, mesh = buildPart(data, source.Chunks, m, half, prismatic and (m.Group == "paint" or m.Group == "base" or m.Group == "accent"))
+				local part, mesh = buildPart(data, source.Chunks, m, half, prismatic and (m.Group == "paint" or m.Group == "base" or m.Group == "accent"), shape)
 				breathe()
 				table.insert(pieces, { Joint = half.Joint, Group = m.Group, Centre = half.Centre, Size = half.Size, Part = part, Mesh = mesh })
 				part.Name = half.Joint .. "_" .. m.Group
@@ -457,7 +466,7 @@ local function build(id: string): Body
 	end
 	return {
 		Joints = source.Joints, Height = if own then 0 else height(source.Joints, pieces), Glow = if own then nil else source.Looks.glow,
-		Looks = if own then PartIndex[own] else source.Looks, Pieces = pieces, Triangles = source.Triangles, Users = 0, Used = os.clock(),
+		Looks = if own then PartIndex[own] else source.Looks, Pieces = pieces, Triangles = source.Triangles, Users = 0, Used = os.clock(), Shape = shape,
 	} :: any
 end
 
