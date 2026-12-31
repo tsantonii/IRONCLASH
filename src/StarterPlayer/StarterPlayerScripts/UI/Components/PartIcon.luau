@@ -71,6 +71,48 @@ local VIEW = {
 	Shell = Vector3.new(-0.5, 0.3, -1),
 }
 local FOV = 28
+local FILL = 0.93 -- of the card, by what is shown
+
+-- Points the camera from that side at these parts, so that they lie in the middle and fill the picture either way.
+local function frameUp(camera: Camera, parts: { Instance }, from: Vector3, aspect: number)
+	local corners: { Vector3 } = {}
+	for _, part in parts do
+		if part:IsA("BasePart") then
+			for i = 0, 7 do
+				table.insert(corners, part.CFrame * (part.Size / 2 * Vector3.new(if i % 2 == 0 then 1 else -1, if i // 2 % 2 == 0 then 1 else -1, if i // 4 == 0 then 1 else -1)))
+			end
+		end
+	end
+	if #corners == 0 then
+		return
+	end
+	local turned = CFrame.lookAt(Vector3.zero, -from)
+	local tall = math.tan(math.rad(FOV / 2)) * FILL
+	local at, away = Vector3.zero, 0
+	for _, corner in corners do
+		at += corner / #corners
+	end
+	for _, corner in corners do
+		away = math.max(away, (corner - at).Magnitude / tall)
+	end
+	for _ = 1, 4 do -- what is nearer looks bigger: closing in on it takes a few rounds
+		local eye = turned + at + from * away
+		local left, right, low, high, near = math.huge, -math.huge, math.huge, -math.huge, math.huge
+		for _, corner in corners do
+			local p = eye:PointToObjectSpace(corner)
+			left, right = math.min(left, p.X / -p.Z), math.max(right, p.X / -p.Z)
+			low, high = math.min(low, p.Y / -p.Z), math.max(high, p.Y / -p.Z)
+			near = math.min(near, -p.Z)
+		end
+		at += (turned.RightVector * (left + right) / 2 + turned.UpVector * (low + high) / 2) * away
+		away = math.max(away * math.max((high - low) / 2, (right - left) / 2 / aspect) / tall, away - near + 0.5)
+	end
+	camera.CFrame = turned + at + from * away
+end
+
+local function aspectOf(frame: Frame): number
+	return math.max(frame.AbsoluteSize.X, 1) / math.max(frame.AbsoluteSize.Y, 1)
+end
 
 local function newViewport(parent: Instance): (ViewportFrame, Camera)
 	local view: ViewportFrame = Ui.make("ViewportFrame", {
@@ -108,18 +150,16 @@ local function categoryOf(look: any): string
 	return if definition then definition.Category else string.match(look.DefinitionId, "^(%a+)_") or "Shell"
 end
 
--- The modelled part standing where it sits on a robot; and its box.
-local function assemble(set: any, scale: number): (Model, Vector3, Vector3)
+-- The modelled part standing where it sits on a robot.
+local function assemble(set: any, scale: number): Model
 	local model = Instance.new("Model")
-	local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
 	for _, piece in PartMeshes.pieces(set) do
 		local part = piece.Part
 		part.Size *= scale
 		part.CFrame = CFrame.new((PartMeshes.Rest[piece.Joint] + piece.Offset.Position) * scale) * piece.Offset.Rotation
-		low, high = low:Min(part.Position - part.Size / 2), high:Max(part.Position + part.Size / 2)
 		part.Parent = model
 	end
-	return model, low, high
+	return model
 end
 
 -- The modelled part as an anchored Model for the world; yields while it loads, nil when there is none to be had.
@@ -150,14 +190,10 @@ end
 local function buildBlocks(frame: Frame, look: any, locked: boolean)
 	local category = categoryOf(look)
 	local view, camera = newViewport(frame)
-	local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
 	local model = Instance.new("Model")
 	for _, piece in PartModels.pieces(look, 1) do
 		local part, offset = PartModels.make(piece, 1)
 		part.CFrame = CFrame.new(CENTRES[piece.Joint]) * offset
-		local half = Vector3.one * (part.Size.Magnitude * 0.36)
-		low = low:Min(part.Position - half)
-		high = high:Max(part.Position + half)
 		part.Parent = model
 	end
 	if category == "Wiring" then
@@ -171,12 +207,7 @@ local function buildBlocks(frame: Frame, look: any, locked: boolean)
 		stand.Parent = model
 	end
 	model.Parent = view
-	if low.X < high.X then
-		local centre = (low + high) / 2
-		local radius = (high - low).Magnitude * 0.42
-		local from = (VIEW[category] or VIEW.Shell).Unit
-		camera.CFrame = CFrame.lookAt(centre + from * (radius / math.sin(math.rad(FOV / 2))), centre)
-	end
+	frameUp(camera, model:GetDescendants(), (VIEW[category] or VIEW.Shell).Unit, aspectOf(frame))
 	if locked then
 		view.ImageColor3 = Color3.new(0, 0, 0)
 		view.ImageTransparency = 0.25
@@ -184,19 +215,10 @@ local function buildBlocks(frame: Frame, look: any, locked: boolean)
 end
 
 local function buildMeshes(frame: Frame, look: any, locked: boolean, set: any): ViewportFrame
-	local model, low, high = assemble(set, 1)
+	local model = assemble(set, 1)
 	local view, camera = newViewport(frame)
 	model.Parent = view
-	local centre = (low + high) / 2
-	local half = (high - low) / 2
-	local from = (VIEW[categoryOf(look)] or VIEW.Shell).Unit
-	local turned = CFrame.lookAt(Vector3.zero, -from)
-	local function reach(axis: Vector3): number -- how far its box goes to that side of the picture
-		return math.abs(axis.X) * half.X + math.abs(axis.Y) * half.Y + math.abs(axis.Z) * half.Z
-	end
-	local aspect = math.max(frame.AbsoluteSize.X, 1) / math.max(frame.AbsoluteSize.Y, 1)
-	local fit = math.max(reach(turned.UpVector), reach(turned.RightVector) / aspect) * 1.04
-	camera.CFrame = CFrame.lookAt(centre + from * (fit / math.tan(math.rad(FOV / 2)) + reach(from) * 0.6), centre)
+	frameUp(camera, model:GetChildren(), (VIEW[categoryOf(look)] or VIEW.Shell).Unit, aspectOf(frame))
 	if locked then
 		view.ImageColor3 = Color3.new(0, 0, 0)
 	end
@@ -386,7 +408,12 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 	local viewScale = 0
 	local function aim() -- a tall robot's camera stands further back
 		viewScale = rig.ViewScale
-		camera.CFrame = CFrame.lookAt(Vector3.new(0, 3.6, -15.5) * viewScale, Vector3.new(0, 2.95, 0) * viewScale)
+		if show then
+			local wide = if string.sub(show, 1, 6) == "Emote_" then 1.18 else 1.5
+			camera.CFrame = CFrame.lookAt(Vector3.new(0, 4.2, -15.5 * wide) * viewScale, Vector3.new(0, if wide > 1.2 then 3.8 else 3.3, 0) * viewScale)
+		else
+			camera.CFrame = CFrame.lookAt(Vector3.new(0, 3.6, -15.5) * viewScale, Vector3.new(0, 2.95, 0) * viewScale)
+		end
 	end
 	local function clearScene()
 		if scene then
@@ -397,8 +424,7 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 	local function perform()
 		clearScene()
 		local id = show :: string
-		local wide = if string.sub(id, 1, 6) == "Emote_" then 1.18 else 1.5
-		camera.CFrame = CFrame.lookAt(Vector3.new(0, 4.2, -15.5 * wide), Vector3.new(0, if wide > 1.2 then 3.8 else 3.3, 0))
+		aim()
 		local name = if string.sub(id, 1, 3) == "KO_" then CutsceneFx.KoAnim(id) elseif string.sub(id, 1, 4) == "Win_" then CutsceneFx.VictoryAnim(id) else id
 		rig:SetBase(CFrame.Angles(0, angle, 0))
 		rig:SetGlow(nil)
@@ -458,7 +484,7 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 			elseif options.Turn ~= false then
 				angle += dt * 0.5
 			end
-			if not show and rig.ViewScale ~= viewScale then
+			if rig.ViewScale ~= viewScale then
 				aim() -- its modelled body arrived
 			end
 			if options.Moves and not show then -- shows off: throws these one after the other
@@ -493,6 +519,7 @@ function PartIcon.robot(props: any, visual: any, opts: any?): (Frame, (any) -> (
 		else
 			clearScene()
 			rig:Play("Idle", { Fade = 0.15 })
+			aim()
 		end
 	end
 end
