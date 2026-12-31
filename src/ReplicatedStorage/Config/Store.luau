@@ -18,7 +18,7 @@
 	  Production    speed of the production line (2 = twice as fast)
 	  UnlocksProduction  the production line works without Machine Efficiency
 	  Cosmetics     Config.Cosmetics ids with Source = "Pass" and this pass: only for show, never random
-	Products: Rewards use the same kinds as Config.Milestones, but only "Currency", "Boost" and "InventorySpace"
+	Products: Rewards use the same kinds as Progression.Rewards, but only "Currency", "Boost" and "InventorySpace"
 	  (room for Amount more parts, saved and kept forever, up to Config.Inventory.MaxBonus.Capacity in all).
 	  PlannedPrice  what the Robots screen shows until Roblox gives the live price; keep it equal to the dashboard's
 

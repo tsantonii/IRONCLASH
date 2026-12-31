@@ -12,6 +12,8 @@
 	      poolId = a machine (Config.LootPools id): adds that machine's own boosts, event modifiers and
 	      source bonuses. nil = the luck that applies at every machine. Machines always pass their pool.
 	  ModifierService.GetClick(player) -> { BaseScrap, Multiplier, CritChance, CritMultiplier }
+	      Multiplier = (1 + additive) * multipliers * (1 + the welding station's Bonus). The station multiplies the
+	      whole, so "x5" on its screen means five times the Scrap whatever else the player has.
 	  ModifierService.GetMutationChanceMultiplier(player, poolId?) -> number
 	  ModifierService.GetAutoScavengePerTick(player, permanentOnly?) -> number (scrap per tick, before rounding)
 	      permanentOnly = true leaves out timed boosts and event modifiers.
@@ -38,6 +40,7 @@ export type Deps = {
 	boosts: any, -- BoostService instance
 	log: (string) -> (),
 	clickConfig: any?, -- defaults to Config.Click (must be the same table ClickService uses)
+	stationBonus: ((player: any) -> number)?, -- StationService's GetBonus
 }
 
 local function isFinite(n: any): boolean
@@ -120,6 +123,7 @@ function Class.GetClick(self: any, player: any): { BaseScrap: number, Multiplier
 
 	local eventAdd, eventMult = self._deps.events:Aggregate("ClickScrap")
 	local sourceAdd, sourceMult = self:_sourceTotals(player, "ClickScrap")
+	local station = if self._deps.stationBonus then self._deps.stationBonus(player) else 0
 	local multiplier = (
 		1
 		+ CoreUpgrades.level(upgrades, "ClickMultiplier") * CoreUpgrades.ClickMultiplier.PerLevel
@@ -129,6 +133,7 @@ function Class.GetClick(self: any, player: any): { BaseScrap: number, Multiplier
 	)
 		* eventMult
 		* sourceMult
+		* (1 + station)
 
 	local critChance = math.min(
 		ClickConfig.Crit.BaseChance + CoreUpgrades.level(upgrades, "CritChance") * CoreUpgrades.CritChance.PerLevel,

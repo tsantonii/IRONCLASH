@@ -198,7 +198,7 @@ function Class._insert(self: any, player: any, component: any): (boolean, any, n
 		stats.ComponentsObtained = (stats.ComponentsObtained or 0) + 1
 		return stats
 	end)
-	-- Collection achievement: first part of this definition at this rarity pays Credits once.
+	-- Collection reward: first part of this definition at this rarity pays Credits once.
 	local reward = 0
 	if isNewRarity and not PartEconomy.Discovery.NoRewardSources[component.Source] then
 		local amount = PartMath.discoveryReward(component.Rarity)

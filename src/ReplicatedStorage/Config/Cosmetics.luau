@@ -12,7 +12,6 @@
 	          "Victory" (the 5 second cutscene after a fight you win)
 	  Source  "Default"      everybody has it
 	          "Crate"        from the Credits crates in Craft, Cosmetics
-	          "Achievement"  only from the Achievement Book (Config.Achievements)
 	          "Pass"         only with that Config.Store pass; never saved, so a refund ends cleanly
 
 	Crates cost Credits, which can't be bought with Robux. They show their exact odds before every opening and
@@ -34,7 +33,6 @@ Cosmetics.Default = { KO = "KO_Classic", Victory = "Win_Champion" } :: { [string
 Cosmetics.WheelSlots = 8 -- emotes on the wheel
 Cosmetics.DefaultWheel = { "Emote_Wave", "Emote_Cheer" }
 Cosmetics.EmoteCooldown = 1.5 -- seconds between emotes
-Cosmetics.EmoteCountSeconds = 10 -- seconds between emotes that count for achievements
 Cosmetics.EmoteSeconds = 45 -- a dance ends by itself after this long
 Cosmetics.EmoteLeash = 5 -- studs: walking further than this ends it
 
@@ -58,8 +56,8 @@ Cosmetics.List = {
 	Emote_Griddy = item("Emote", "Crate", "Epic", "The Griddy", "🏈", "Heels, arms, goggles."),
 	Emote_AirGuitar = item("Emote", "Crate", "Epic", "Air Guitar", "🎶", "The solo goes on far too long."),
 	Emote_Moonwalk = item("Emote", "Crate", "Legendary", "Moonwalk", "🌙", "Forwards, but backwards."),
-	Emote_Shadowbox = item("Emote", "Achievement", "Epic", "Shadow Boxing", "🥊", "Winning a fight against nobody."),
-	Emote_Bow = item("Emote", "Achievement", "Legendary", "Royal Bow", "🎩", "You may applaud."),
+	Emote_Shadowbox = item("Emote", "Crate", "Epic", "Shadow Boxing", "🥊", "Winning a fight against nobody."),
+	Emote_Bow = item("Emote", "Crate", "Legendary", "Royal Bow", "🎩", "You may applaud."),
 	Emote_Backflip = item("Emote", "Pass", "Exclusive", "Backflip", "🤸", "Clean landing every time.", "DanceFloorPack"),
 	Emote_Worm = item("Emote", "Pass", "Exclusive", "The Worm", "🪱", "Several tons of worm.", "DanceFloorPack"),
 	Emote_Breakdance = item("Emote", "Pass", "Exclusive", "Windmill", "💿", "The floor is only a suggestion.", "DanceFloorPack"),
@@ -73,7 +71,7 @@ Cosmetics.List = {
 	KO_BlastOff = item("KO", "Crate", "Epic", "Blast Off", "🚀", "Up first. Then very much down."),
 	KO_Meltdown = item("KO", "Crate", "Epic", "Meltdown", "🔥", "Overheats and folds into a smoking pile."),
 	KO_LastBow = item("KO", "Crate", "Legendary", "Last Bow", "🌹", "To its knees in a rain of petals, then lights out."),
-	KO_Confetti = item("KO", "Achievement", "Legendary", "Party Popper", "🎉", "Goes down in a burst of confetti."),
+	KO_Confetti = item("KO", "Crate", "Legendary", "Party Popper", "🎉", "Goes down in a burst of confetti."),
 	KO_BlackHole = item("KO", "Pass", "Exclusive", "Black Hole", "🕳️", "Lifted, spun and spat out by a tiny black hole.", "FinisherPack"),
 	KO_Meteor = item("KO", "Pass", "Exclusive", "Meteor Strike", "☄️", "Something large falls on them.", "FinisherPack"),
 	KO_GoldRush = item("KO", "Pass", "Exclusive", "Gold Rush", "🪙", "Knocked out so hard they pay out.", "FinisherPack"),
@@ -86,7 +84,7 @@ Cosmetics.List = {
 	Win_TitleBelt = item("Victory", "Crate", "Epic", "Title Belt", "🥇", "A golden belt comes down from above."),
 	Win_Thunder = item("Victory", "Crate", "Epic", "Thunder Lord", "🌩️", "Lightning strikes on your command."),
 	Win_ZeroG = item("Victory", "Crate", "Legendary", "Zero Gravity", "🪐", "So light on its feet it leaves them."),
-	Win_Encore = item("Victory", "Achievement", "Legendary", "Encore", "🌹", "Roses, curtains and a bow."),
+	Win_Encore = item("Victory", "Crate", "Legendary", "Encore", "🌹", "Roses, curtains and a bow."),
 	Win_Rocket = item("Victory", "Pass", "Exclusive", "Rocket Exit", "🚀", "Jets on, straight up and back for the pose.", "ShowstopperPack"),
 	Win_Throne = item("Victory", "Pass", "Exclusive", "Golden Throne", "👑", "A throne rises. Sit. Reign.", "ShowstopperPack"),
 	Win_Inferno = item("Victory", "Pass", "Exclusive", "Inferno", "🔥", "Walks out of a ring of fire without looking back.", "ShowstopperPack"),

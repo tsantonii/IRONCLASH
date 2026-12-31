@@ -28,7 +28,6 @@
 --   GetWorld         optional () -> world modifiers (Person 3's WorldEventService.GetActiveModifiers)
 --   SavedRobots      optional SavedRobots: queued players with nobody to fight get a saved robot
 --   GetLook          optional (player) -> { KO, Victory }: Config.Cosmetics ids, only for show (Person 4)
---   OnWatched        optional (spectator) when a fight they watched reached its end
 --   Now, NewSeed     optional, for tests
 --
 -- Saved robots: a Casual battle against a copy of another player's robot has Players.A only
@@ -69,7 +68,6 @@ function BattleService.new(deps: any)
 	self._now = deps.Now or os.clock
 	self._saved = deps.SavedRobots
 	self._getLook = deps.GetLook
-	self._onWatched = deps.OnWatched
 	local rng = Random.new()
 	self._newSeed = deps.NewSeed or function()
 		return rng:NextInteger(1, 2 ^ 31 - 1)
@@ -82,19 +80,16 @@ function BattleService.new(deps: any)
 	return self
 end
 
--- Person 4: fn(player, outcome) is called once per player when a battle finishes (rewards, quests).
+-- Person 4: fn(player, outcome) is called once per player when a battle finishes (rewards).
 -- outcome: { BattleId, Mode, Won, Draw, ... } with Level/Tier/Boss/FirstClear/DeclaredRewards for PvE,
 -- OpponentUserId/Forfeit for PvP. Must not yield for long; errors are contained.
 function BattleService:SetOnFinished(fn: (any, any) -> ())
 	self._onFinished = fn
 end
 
--- Person 4: how a player's knock-outs and victories look (Config.Cosmetics), and who watched a fight.
+-- Person 4: how a player's knock-outs and victories look (Config.Cosmetics).
 function BattleService:SetGetLook(fn: (any) -> any)
 	self._getLook = fn
-end
-function BattleService:SetOnWatched(fn: (any) -> ())
-	self._onWatched = fn
 end
 
 local function uid(player: any): number
@@ -857,26 +852,6 @@ end
 
 ---------------------------------------------------------------- Results
 
--- Facts about how a side fought, for Person 4's achievements: the last game's ending, the whole series' counts.
-local function report(battle: any, side: string): any
-	local last = battle.Games[#battle.Games]
-	local r = {
-		KO = last.EndReason == "KO" and last.Winner == side,
-		HealthLeft = math.clamp(last.FinalHealth[side] / math.max(last.StartHealth[side], 1), 0, 1),
-		Seconds = last.Duration,
-		Crits = 0, Dodges = 0, Whiffs = 0,
-	}
-	local other = if side == "A" then "B" else "A"
-	for _, g in battle.Games do
-		if g.Totals then
-			r.Crits += g.Totals[side].Crits
-			r.Dodges += g.Totals[side].Dodges
-			r.Whiffs += g.Totals[side].Misses + g.Totals[other].Dodges
-		end
-	end
-	return r
-end
-
 local function score(winner: string, side: string): number
 	return if winner == "Draw" then 0.5 elseif winner == side then 1 else 0
 end
@@ -916,7 +891,6 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 			BattleId = battle.Id, Mode = "Pve", Won = won, Draw = winner == "Draw",
 			Level = battle.Pve.Level, Tier = battle.Pve.Tier, Boss = battle.Pve.Boss,
 			FirstClear = firstClear, DeclaredRewards = if won then battle.Pve.Rewards else nil,
-			Report = report(battle, "A"),
 		})
 	else
 		summary.Saved = if battle.Saved then true else nil
@@ -929,7 +903,6 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 				BattleId = battle.Id, Mode = battle.Mode, Won = s == 1, Draw = s == 0.5,
 				OpponentUserId = if battle.Players[other] then uid(battle.Players[other]) elseif battle.Saved then battle.Saved.UserId else nil,
 				Saved = battle.Saved ~= nil, Forfeit = reason == "Forfeit",
-				Report = report(battle, side),
 			})
 		end
 	end
@@ -942,12 +915,6 @@ function BattleService:_finish(battle: any, reason: string?, forfeitSide: string
 	end
 	for _, spectator in battle.Spectators do
 		self:_send_(spectator, "Combat_BattleFinished", summary)
-		if self._onWatched and reason == nil then
-			local ok, err = pcall(self._onWatched, spectator)
-			if not ok then
-				warn("[BattleService] OnWatched failed: " .. tostring(err))
-			end
-		end
 	end
 	if not battle.Private then
 		self:_broadcast_("Combat_FeedFinished", summary)

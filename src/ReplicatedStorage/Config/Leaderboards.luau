@@ -3,7 +3,7 @@
 	Config.Leaderboards
 	Owner: Person 4 (Economy and Progression)
 
-	Boards and weekly prizes. Scores are written by the server only (Progression.LeaderboardService).
+	The boards. They are for glory: no board pays a prize. Scores are written by the server only (Progression.LeaderboardService).
 
 	  Period   "Week"     points that start again every Monday 00:00 UTC (lifetime stats are kept elsewhere)
 	           "Season"   points for the running season only
@@ -11,13 +11,6 @@
 	  Slow     true = the metric is only looked at once a minute (it is dear to work out)
 	  Store    OrderedDataStore name. Week and Season boards add the period to it. Never rename a live one.
 ]]
-
-local function credits(amount: number)
-	return { Kind = "Currency", Currency = "Credits", Amount = amount }
-end
-local function cores(amount: number)
-	return { Kind = "Currency", Currency = "Cores", Amount = amount }
-end
 
 return {
 	Boards = {
@@ -38,18 +31,4 @@ return {
 	FlushSeconds = 60, -- scores are written this often...
 	MaxWritesPerFlush = 30, -- ...and no more than this many at once; the rest wait for the next round
 	RefreshSeconds = 15, -- one board's top list is read every this many seconds: one somebody waits for, else the next in turn
-
-	Weekly = {
-		-- Prizes are worked out this long after the reset, so every server has written its last scores.
-		SettleDelaySeconds = 15 * 60,
-		-- Best matching rank only.
-		Prizes = {
-			{ MaxRank = 1, Rewards = { cores(25), credits(1000), { Kind = "Unlock", Id = "WeeklyChampion" }, { Kind = "Unlock", Id = "WeeklyTrophy" } } },
-			{ MaxRank = 3, Rewards = { cores(15), credits(600), { Kind = "Unlock", Id = "WeeklyElite" } } },
-			{ MaxRank = 10, Rewards = { cores(8), credits(400), { Kind = "Unlock", Id = "WeeklyElite" } } },
-			{ MaxRank = 50, Rewards = { cores(3), credits(200) } },
-		},
-		-- Everyone else who earned at least this many points.
-		Participation = { MinPoints = 30, Rewards = { credits(75) } },
-	},
 }

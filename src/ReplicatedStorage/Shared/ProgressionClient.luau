@@ -7,13 +7,12 @@
 	"busy" (the last request is still running) or "bad_request". Never work out a price or result on the client:
 	show what these return. What each Value holds is in documentation/ECONOMY.md, section 10.
 
-	  GetOverview()                        goals, milestones, titles, machines, production line, active bonuses
-	  EquipTitle(id?)
+	  GetOverview()                        titles, collection, machines, production line, active bonuses
+	  GetTitles()                          the titles the player owns: { Worn?, Titles = { { Id, DisplayName, Rarity? } } }
+	  EquipTitle(id?)                      wear one of them; nil takes it off
 	  GetUpgrades() / BuyUpgrade(id, level)        level = the Level shown on the card; "stale" = refresh the shop
 	  SetProduction(poolId?)
 	  GetSeason() / BuySeasonItem(id)
-	  GetMissions() / ClaimMission("Daily" | "Weekly" | "Event", id)
-	  GetAchievements() / ClaimAchievement(id)                the Achievement Book
 	  GetCosmetics() / EquipCosmetic(id) / SetEmoteSlot(slot, id?) / OpenCosmeticCrate(crateId)
 	  Emote(id) / StopEmote()              everybody sees the dance (player attribute "Emote")
 	  GetLeaderboard(boardId)              "Weekly", "Season", "Wins", "Championships", "Collection", "RareFinds", "WinStreak",
@@ -26,10 +25,8 @@
 	                                       prices in Cores; price for MarketBuy = the price shown ("stale" if it changed)
 
 	Events (each returns a connection):
-	  OnNotice(fn(notice))        notice.Type = "Milestone" | "Quest" | "BattleReward" | "Produced" | "ProductionStopped" |
-	                              "WeeklyPrize" | "TournamentPrize" | "TournamentDropped" | "Purchase" | "PassesChanged" |
-	                              "TradeInvite" | "TradeClosed" | "Missions" ({ Ready } = rewards waiting) |
-	                              "Achievement" ({ Id, DisplayName, Difficulty }) | "Achievements" ({ Ready }) |
+	  OnNotice(fn(notice))        notice.Type = "BattleReward" | "Produced" | "ProductionStopped" | "TournamentPrize" | "TournamentDropped" | "Purchase" | "PassesChanged" |
+	                              "TradeInvite" | "TradeClosed" |
 	                              "MarketSold" ({ Part, Price, Got, Buyer }) | "MarketReturned" ({ Part })
 	                              A "BattleReward" from a boss can carry Drop (the part) or DropFull
 	  OnTournament(fn({ View, Event? }))
@@ -60,14 +57,11 @@ end
 function ProgressionClient.GetOverview()
 	return invoke("Progression_GetOverview")
 end
+function ProgressionClient.GetTitles()
+	return invoke("Progression_GetTitles")
+end
 function ProgressionClient.EquipTitle(id: string?)
 	return invoke("Progression_EquipTitle", id)
-end
-function ProgressionClient.GetAchievements()
-	return invoke("Progression_GetAchievements")
-end
-function ProgressionClient.ClaimAchievement(id: string)
-	return invoke("Progression_ClaimAchievement", id)
 end
 function ProgressionClient.GetCosmetics()
 	return invoke("Progression_GetCosmetics")
@@ -101,12 +95,6 @@ function ProgressionClient.GetSeason()
 end
 function ProgressionClient.BuySeasonItem(id: string)
 	return invoke("Progression_BuySeasonItem", id)
-end
-function ProgressionClient.GetMissions()
-	return invoke("Progression_GetMissions")
-end
-function ProgressionClient.ClaimMission(groupId: string, missionId: string)
-	return invoke("Progression_ClaimMission", groupId, missionId)
 end
 function ProgressionClient.GetLeaderboard(boardId: string)
 	return invoke("Progression_GetLeaderboard", boardId)

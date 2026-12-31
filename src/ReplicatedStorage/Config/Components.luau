@@ -165,7 +165,7 @@ Components.PlainVariants = { Standard = true, Weathered = true }
 	The other lines, one row per part: { id, DisplayName, stats in CategoryStats order }.
 	  Line        what they have in common
 	  Boss        only dropped by that campaign level (Config.BossDrops)
-	  Season      only from that season's machine, missions and shop; tagged with the season's name
+	  Season      only from that season's machine and shop; tagged with the season's name
 	  Limited     only from the Limited Press while it is featured (Config.LimitedParts)
 	Every id has its own model in Shared.PartModels.
 ]]

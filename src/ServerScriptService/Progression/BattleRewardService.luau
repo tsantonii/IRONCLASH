@@ -10,6 +10,7 @@
 	Saved in Progression:
 	  Counters = { PveWins, PveLosses, PvpWins, BossWins, Streak, BestStreak }
 	  PvpDay   = { Day, Paid, Opponents = { [userId] = paid battles today } }
+	  BossDay  = { Day, Cores }: Cores paid today for beating bosses again
 	Notice: { Type = "BattleReward", BattleId, Rewards = { [currency] = amount }, Limited = true? }.
 	Limited means a daily PvP limit was reached, so nothing was paid.
 
@@ -128,6 +129,25 @@ function Class._takePvpSlot(self: any, player: any, opponentId: string): boolean
 	return allowed
 end
 
+-- Cores for beating a boss again, up to the daily limit.
+function Class._bossCores(self: any, player: any): number
+	local deps: Deps = self._deps
+	local config = deps.config.Pve
+	local today = math.floor(deps.core.now() / DAY)
+	local amount = 0
+	deps.core.update(player, "Progression", function(p)
+		local day = p.BossDay
+		if type(day) ~= "table" or day.Day ~= today then
+			day = { Day = today, Cores = 0 }
+		end
+		amount = math.clamp(config.RepeatBossCoresPerDay - day.Cores, 0, config.RepeatBossCores)
+		day.Cores += amount
+		p.BossDay = day
+		return p
+	end)
+	return amount
+end
+
 function Class._pve(self: any, player: any, outcome: any): { [string]: number }
 	local config = self._deps.config.Pve
 	local declared = outcome.DeclaredRewards or {}
@@ -138,10 +158,16 @@ function Class._pve(self: any, player: any, outcome: any): { [string]: number }
 			c.BossWins = (c.BossWins or 0) + 1
 		end
 	end)
+	local cores = 0
+	if outcome.FirstClear then
+		cores = config.FirstClearCores[tostring(outcome.Level)] or 0
+	elseif outcome.Boss then
+		cores = self:_bossCores(player)
+	end
 	return {
 		Scrap = math.floor((declared.Scrap or 0) * mult),
-		Credits = self:_credits(player, (declared.Credits or 0) * mult),
-		Cores = if outcome.FirstClear then config.FirstClearCores[tostring(outcome.Level)] or 0 else 0,
+		Credits = self:_credits(player, (declared.Credits or 0) * mult + config.WinCredits),
+		Cores = cores,
 	}
 end
 

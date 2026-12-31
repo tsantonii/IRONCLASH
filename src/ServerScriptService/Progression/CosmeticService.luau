@@ -31,11 +31,10 @@ export type Deps = {
 	clock: () -> number,
 	canEmote: (player: any) -> boolean, -- alive and not in a fight
 	showEmote: (player: any, id: string) -> (), -- tells every client
-	dancersNear: (player: any) -> number, -- other players dancing next to them
 }
 
 function Class.new(deps: Deps)
-	return setmetatable({ _deps = deps, _shown = {} :: { [any]: number }, _counted = {} :: { [any]: number } }, Class)
+	return setmetatable({ _deps = deps, _shown = {} :: { [any]: number } }, Class)
 end
 
 function Class._owns(self: any, player: any, saved: any, id: any): boolean
@@ -203,8 +202,6 @@ function Class.OpenCrate(self: any, player: any, crateId: string): (any?, string
 		saved.Owned[pick] = true
 		saved.SinceNew = saved.SinceNew or {}
 		saved.SinceNew[crateId] = if new then 0 else (saved.SinceNew[crateId] or 0) + 1
-		p.Counters = p.Counters or {}
-		p.Counters.CosmeticCrates = (p.Counters.CosmeticCrates or 0) + 1
 		return p
 	end)
 	if not ok then
@@ -242,29 +239,12 @@ function Class.Emote(self: any, player: any, id: string): (boolean?, string?)
 		return nil, "cooldown"
 	end
 	self._shown[player] = now
-	local company = deps.dancersNear(player) > 0
 	deps.showEmote(player, id)
-	-- Counted for achievements now and then, so mashing the button isn't the way to finish them.
-	if now - (self._counted[player] or -math.huge) >= deps.config.EmoteCountSeconds then
-		self._counted[player] = now
-		deps.core.update(player, "Progression", function(p)
-			p.Counters = p.Counters or {}
-			p.Counters.EmotesUsed = (p.Counters.EmotesUsed or 0) + 1
-			if company then
-				p.Counters.DanceParties = (p.Counters.DanceParties or 0) + 1
-			end
-			p.Seen = p.Seen or {}
-			p.Seen.Emotes = p.Seen.Emotes or {}
-			p.Seen.Emotes[id] = true
-			return p
-		end)
-	end
 	return true, nil
 end
 
 function Class.Forget(self: any, player: any)
 	self._shown[player] = nil
-	self._counted[player] = nil
 end
 
 return { new = Class.new, Class = Class }

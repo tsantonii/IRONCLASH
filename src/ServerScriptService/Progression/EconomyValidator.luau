@@ -7,8 +7,8 @@
 	so a typo or an exploitable number is caught before players see it.
 
 	  EconomyValidator.check(configs) -> { string }     problems; empty = fine
-	  configs = { Upgrades, MachineProgression, BattleRewards, Milestones, Leaderboards, Tournaments, Trading,
-	              Store, SeasonalEconomy, LootPools, Cosmetics, Achievements, Seasons? }
+	  configs = { Upgrades, MachineProgression, BattleRewards, BossDrops, Leaderboards, Tournaments, Trading, Market?,
+	              Store, SeasonalEconomy, LootPools, Cosmetics, Seasons? }
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -98,6 +98,13 @@ function EconomyValidator.check(c: any): { string }
 			fail("BattleRewards.Pve.FirstClearCores: bad entry " .. tostring(level))
 		end
 	end
+	if not whole(battle.Pve.WinCredits, 0, 1000) then
+		fail("BattleRewards.Pve.WinCredits must be a whole number")
+	end
+	-- Cores are also sold for Robux, so fights may only pay a few a day.
+	if not whole(battle.Pve.RepeatBossCores, 0, 10) or not whole(battle.Pve.RepeatBossCoresPerDay, 0, 20) then
+		fail("BattleRewards.Pve: RepeatBossCores 0-10 and RepeatBossCoresPerDay 0-20")
+	end
 	for _, mode in { "Casual" } do
 		for _, key in { "Win", "Draw", "Loss", "WinPoints", "DrawPoints", "LossPoints" } do
 			if not whole(battle.Pvp[mode] and battle.Pvp[mode][key], 0, 10000) then
@@ -125,54 +132,7 @@ function EconomyValidator.check(c: any): { string }
 		fail("BossDrops: needs 0 <= Chance <= MaxChance <= 1")
 	end
 
-	---------------------------------------------------------------- Missions
-	local function missions(list: any, where: string)
-		local ids = {}
-		for _, m in list do
-			local at = `Missions.{where}.{tostring(m.Id)}`
-			if type(m.Id) ~= "string" or ids[m.Id] then
-				fail(at .. ": ids must be unique strings")
-			else
-				ids[m.Id] = true
-			end
-			if not Metrics.isValid(m.Metric) or not whole(m.Goal, 1, 1e9) then
-				fail(at .. ": bad Metric or Goal")
-			end
-			rewards(m.Rewards, at)
-		end
-	end
-	for kind, pools in { Daily = c.Missions.Daily, Weekly = c.Missions.Weekly } do
-		for _, difficulty in c.Missions.Difficulties do
-			if #(pools[difficulty] or {}) == 0 then
-				fail(`Missions.{kind}: no {difficulty} missions`)
-			else
-				missions(pools[difficulty], kind .. "." .. difficulty)
-			end
-		end
-	end
-	for _, season in c.Seasons and c.Seasons.List or {} do
-		missions(c.Missions.event(season.Id), season.Id)
-	end
-
-	---------------------------------------------------------------- Milestones
-	local seen = {}
-	for _, m in c.Milestones do
-		local where = "Milestones." .. tostring(m.Id)
-		if type(m.Id) ~= "string" or seen[m.Id] then
-			fail(where .. ": ids must be unique strings")
-		else
-			seen[m.Id] = true
-		end
-		if not Metrics.isValid(m.Metric) or not whole(m.Goal, 1, 1e9) then
-			fail(where .. ": bad Metric or Goal")
-		end
-		if m.Luck ~= nil and not between(m.Luck, 0.001, 1) then
-			fail(where .. ": Luck must be 0.001 to 1")
-		end
-		rewards(m.Rewards, where)
-	end
-
-	---------------------------------------------------------------- Cosmetics and achievements
+	---------------------------------------------------------------- Cosmetics
 	local C = c.Cosmetics
 	for id, entry in C.List do
 		local where = "Cosmetics." .. tostring(id)
@@ -186,7 +146,7 @@ function EconomyValidator.check(c: any): { string }
 			if pass == nil or not table.find(pass.Cosmetics or {}, id) then
 				fail(where .. ": its pass doesn't name it")
 			end
-		elseif entry.Source ~= "Crate" and entry.Source ~= "Default" and entry.Source ~= "Achievement" then
+		elseif entry.Source ~= "Crate" and entry.Source ~= "Default" then
 			fail(where .. ": bad Source")
 		end
 	end
@@ -214,26 +174,6 @@ function EconomyValidator.check(c: any): { string }
 			fail(`Cosmetics.Crates.{id}: empty or not in CrateOrder`)
 		end
 	end
-	local chapters, achievementIds = {}, {}
-	for _, chapter in c.Achievements.Chapters do
-		chapters[chapter.Id] = true
-	end
-	for _, a in c.Achievements.List do
-		local where = "Achievements." .. tostring(a.Id)
-		if type(a.Id) ~= "string" or achievementIds[a.Id] then
-			fail(where .. ": ids must be unique strings")
-		else
-			achievementIds[a.Id] = true
-		end
-		if not chapters[a.Chapter] or not table.find(c.Achievements.Difficulties, a.Difficulty) then
-			fail(where .. ": bad Chapter or Difficulty")
-		end
-		if not Metrics.isValid(a.Metric) or not whole(a.Goal, 1, 1e9) then
-			fail(where .. ": bad Metric or Goal")
-		end
-		rewards(a.Rewards, where)
-	end
-
 	---------------------------------------------------------------- Leaderboards
 	local stores = {}
 	for id, board in c.Leaderboards.Boards do
@@ -251,23 +191,6 @@ function EconomyValidator.check(c: any): { string }
 			fail(where .. ": bad Period")
 		end
 	end
-	local weekly = c.Leaderboards.Weekly
-	local lastRank = 0
-	-- No parts as weekly prizes: they need inventory space, and the prize is paid without asking first.
-	local PRIZE_KINDS = { "Currency", "Unlock" }
-	for _, tier in weekly.Prizes do
-		if not whole(tier.MaxRank, lastRank + 1, c.Leaderboards.Size) then
-			fail("Leaderboards.Weekly.Prizes: MaxRank must rise and fit in Size")
-		else
-			lastRank = tier.MaxRank
-		end
-		rewards(tier.Rewards, "Leaderboards.Weekly.Prizes", PRIZE_KINDS)
-	end
-	rewards(weekly.Participation.Rewards, "Leaderboards.Weekly.Participation", PRIZE_KINDS)
-	if not between(weekly.SettleDelaySeconds, 2 * c.Leaderboards.FlushSeconds, 86400) then
-		fail("Leaderboards.Weekly.SettleDelaySeconds must leave servers time to write their last scores")
-	end
-
 	---------------------------------------------------------------- Tournaments
 	local T = c.Tournaments
 	if not between(T.RegistrationSeconds, 10, T.CycleSeconds - 1) then
@@ -371,6 +294,10 @@ function EconomyValidator.check(c: any): { string }
 	end
 
 	---------------------------------------------------------------- Seasons
+	local tokens = c.SeasonalEconomy.Battle
+	if not whole(tokens.PveWin, 1, 1000) or not whole(tokens.PvpWin, 1, 1000) or not whole(tokens.MaxPerDay, 1, 10000) then
+		fail("SeasonalEconomy.Battle: PveWin, PvpWin and MaxPerDay must be whole numbers of at least 1")
+	end
 	for shopId, shop in c.SeasonalEconomy.Shops do
 		local items = {}
 		for _, item in shop do
@@ -391,27 +318,9 @@ function EconomyValidator.check(c: any): { string }
 			end
 		end
 	end
-	for setId, quests in c.SeasonalEconomy.Quests do
-		local questIds = {}
-		for _, q in quests do
-			local where = `SeasonalEconomy.{setId}.{tostring(q.Id)}`
-			if type(q.Id) ~= "string" or questIds[q.Id] then
-				fail(where .. ": ids must be unique strings")
-			else
-				questIds[q.Id] = true
-			end
-			if not Metrics.isValid(q.Metric) or not whole(q.Goal, 1, 1e9) then
-				fail(where .. ": bad Metric or Goal")
-			end
-			rewards(q.Rewards, where)
-		end
-	end
 	for _, season in c.Seasons and c.Seasons.List or {} do
 		if season.ShopId and c.SeasonalEconomy.Shops[season.ShopId] == nil then
 			fail(`SeasonalEconomy: season {season.Id} wants shop {season.ShopId}`)
-		end
-		if season.QuestSetId and c.SeasonalEconomy.Quests[season.QuestSetId] == nil then
-			fail(`SeasonalEconomy: season {season.Id} wants quests {season.QuestSetId}`)
 		end
 	end
 	return problems

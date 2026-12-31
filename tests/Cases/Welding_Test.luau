@@ -4,6 +4,8 @@ return function(t)
 	local ServerScriptService = game:GetService("ServerScriptService")
 	local TestKit = require(game:GetService("ServerStorage").UnitTest.TestKit)
 	local Weld = require(ReplicatedStorage.Config.Weld)
+	local CoreUpgrades = require(ReplicatedStorage.Config.CoreUpgrades)
+	local Upgrades = require(ReplicatedStorage.Config.Upgrades)
 	local ClickConfig = require(ReplicatedStorage.Config.Click)
 	local MachineBatch = require(ReplicatedStorage.Config.MachineBatch)
 	local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
@@ -22,18 +24,144 @@ return function(t)
 		return cfg
 	end
 
+	-- A player standing at their station who taps WELD `taps` times a second (0 = just stands there), in steps of a
+	-- tenth of a second, until done() says so. Returns the seconds it took. Same server code as the game.
+	local function weld(kit, p, taps, done)
+		local step, seq, sent = 0, p.LastTap or 0, 0
+		while not done() do
+			assert(step < 36000, "an hour of welding was not enough")
+			if step % 5 == 0 then
+				kit.s.clicks:AutoTick({ p })
+			end
+			if sent < taps * (step + 1) / 10 then
+				seq += 1
+				sent += 1
+				kit.s.clicks:HandleClick(p, seq)
+			end
+			kit.clock += 0.1
+			step += 1
+		end
+		p.LastTap = seq
+		return step / 10
+	end
+	local function atStation(opts)
+		local kit = TestKit.new(opts)
+		local p = kit:join()
+		kit.s.station:Assign(p)
+		kit.s.station:SetWelding(p, true)
+		return kit, p
+	end
+	local function setLevel(kit, p, level)
+		kit.data:Update(p, "Station", function(s)
+			s.Level = level
+			return s
+		end)
+	end
+
 	------------------------------------------------------------ Stations
-	t.test("levels: names, rising bonus and price, a look of their own, and never overpowered", function()
+	t.test("levels: a name, a new look, and at least 1.5 times the Scrap of the level before", function()
 		for i, def in Weld.Levels do
-			expect.truthy(type(def.Name) == "string" and def.Name ~= "", "name " .. i)
+			expect.truthy(type(def.Name) == "string" and def.Name ~= "" and type(def.New) == "string", "name " .. i)
 			if i > 1 then
 				local before = Weld.Levels[i - 1]
-				expect.truthy(def.Bonus > before.Bonus and def.Cost > (before.Cost or 0) * 1.8, "level " .. i)
-				-- Each level takes longer to earn than the one before, even with the better station.
-				expect.truthy(def.Cost / (1 + before.Bonus) > (before.Cost or 0) / (1 + (if i > 2 then Weld.Levels[i - 2].Bonus else 0)), "effort " .. i)
+				expect.truthy(1 + def.Bonus >= 1.5 * (1 + before.Bonus), "jump " .. i)
+				expect.truthy(def.Cost > (before.Cost or 0) * 2, "price " .. i)
 			end
 		end
-		expect.truthy(Weld.Levels[Weld.MaxLevel].Bonus <= 9, "at most ten times the first bench")
+		expect.truthy(1 + Weld.Levels[2].Bonus >= 2, "the first upgrade doubles it")
+	end)
+
+	t.test("a weld really pays the level's multiple, whatever else multiplies it", function()
+		for _, upgraded in { false, true } do
+			local base
+			for level, def in Weld.Levels do
+				local kit, p = atStation({ requireStation = true, clickConfig = plain() })
+				if upgraded then
+					kit.data:Update(p, "Upgrades", function(u)
+						u.ClickPower, u.ClickMultiplier = CoreUpgrades.ClickPower.MaxLevel, CoreUpgrades.ClickMultiplier.MaxLevel
+						return u
+					end)
+					kit.s.boosts:AddTimed(p, "ShopScrap", "ClickScrap", 1, 60, "Test")
+				end
+				setLevel(kit, p, level)
+				local paid = kit.s.modifiers:GetClick(p)
+				base = base or paid.Multiplier
+				expect.near(paid.Multiplier, base * (1 + def.Bonus), 1e-6)
+				local result = kit.s.clicks:HandleClick(p, 1)
+				expect.near(result.Scrap, paid.BaseScrap * paid.Multiplier, 1)
+				expect.equal(kit.s.currency:Get(p, "Scrap"), result.Scrap)
+			end
+		end
+	end)
+
+	t.test("the best weld possible stays far below the cap on one click", function()
+		local kit, p = atStation({ requireStation = true })
+		kit.data:Update(p, "Upgrades", function(u)
+			for _, id in { "ClickPower", "ClickMultiplier", "CritPower" } do
+				u[id] = CoreUpgrades[id].MaxLevel
+			end
+			return u
+		end)
+		setLevel(kit, p, Weld.MaxLevel)
+		kit.s.boosts:AddTimed(p, "ShopScrap", "ClickScrap", 1, 60, "Test")
+		local click = kit.s.modifiers:GetClick(p)
+		local best = click.BaseScrap * click.Multiplier * click.CritMultiplier
+			* (1 + ClickConfig.Combo.MaxSteps * ClickConfig.Combo.BonusPerStep) * ClickConfig.Overcharge.Multiplier
+		-- Left for the 2x pass, the Combo and Overcharge upgrades and event weekends.
+		expect.truthy(best * 20 < ClickConfig.MaxScrapPerClick, "best weld: " .. best)
+	end)
+
+	t.test("a new player opens the first machine after about half a minute, and buys station level 2 soon after", function()
+		local machine = LootPools.ScrapHeap.Cost.Amount
+		for taps, limits in { [3] = { 35, 55 }, [4] = { 28, 45 }, [5] = { 20, 35 } } do
+			local kit, p = atStation({ requireStation = true, seed = taps })
+			local function has(amount)
+				return function()
+					return kit.s.currency:Get(p, "Scrap") >= amount
+				end
+			end
+			local first = weld(kit, p, taps, has(machine))
+			assert(first >= limits[1] and first <= limits[2], `{taps} taps a second: first machine after {first} s`)
+			kit.s.currency:Spend(p, "Scrap", machine, "Test")
+			local second = weld(kit, p, taps, has(Weld.Levels[2].Cost))
+			assert(second <= 65, `{taps} taps a second: level 2 after {second} s more`)
+		end
+	end)
+
+	t.test("prices: early levels pay for themselves within minutes, the last ones are long goals", function()
+		-- What five taps a second make on the first bench without upgrades, measured over five minutes.
+		local kit, p = atStation({ requireStation = true })
+		local until_ = kit.clock + 300
+		weld(kit, p, 5, function()
+			return kit.clock >= until_
+		end)
+		local bare = kit.s.currency:Get(p, "Scrap") / 300
+		for level = 2, 4 do
+			local def, before = Weld.Levels[level], Weld.Levels[level - 1]
+			local payback = def.Cost / (bare * (def.Bonus - before.Bonus))
+			assert(payback >= 15 and payback <= 600, `level {level} pays for itself in {payback} s without any other upgrade`)
+		end
+		-- Then a player who always buys what pays for itself soonest: Click Power or the next station level.
+		local level, power, total, last = 1, 0, 0, 0
+		while level < Weld.MaxLevel do
+			local income = bare * (1 + power) * (1 + Weld.Levels[level].Bonus)
+			local stationCost = Weld.Levels[level + 1].Cost
+			local stationPayback = stationCost / (bare * (1 + power) * (Weld.Levels[level + 1].Bonus - Weld.Levels[level].Bonus))
+			local powerCost = Upgrades.cost("ClickPower", power)
+			if powerCost and powerCost / (income / (1 + power)) < stationPayback then
+				total += powerCost / income
+				power += 1
+			else
+				level += 1
+				local wait = stationCost / income
+				total += wait
+				assert(wait > last, `level {level} takes longer to earn than the one before`)
+				assert(stationPayback >= 3 and stationPayback <= 4 * 3600, `level {level} pays for itself in {stationPayback} s`)
+				last = wait
+			end
+		end
+		assert(last >= 30 * 60, "the last level is a real goal: " .. last)
+		assert(total >= 2 * 3600 and total <= 12 * 3600, "hours of welding to the top: " .. total / 3600)
 	end)
 
 	t.test("bad saved levels are read safely", function()

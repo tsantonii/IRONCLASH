@@ -129,7 +129,7 @@ PartEconomy.Value = {
 	MaxReturnRoundTrip = 0.5,
 }
 
--- Collection achievements: the first time a player gets a part line (definition) at a rarity
+-- Collection reward: the first time a player gets a part line (definition) at a rarity
 -- they have never had for it, they earn Credits. Paid once per definition and rarity.
 -- A small extra on top of the part itself: a common find pays less than a won fight, a legendary one less than a Foundry.
 PartEconomy.Discovery = {

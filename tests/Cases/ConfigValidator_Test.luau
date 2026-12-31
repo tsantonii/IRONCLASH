@@ -64,6 +64,16 @@ return function(t)
 		expect.truthy(hasProblem(ConfigValidator.check(d), "MinSeconds"))
 	end)
 
+	-- A station level nobody would notice, or one cheaper than the last, is refused.
+	t.test("detects weak or cheap welding station levels", function()
+		local c = copy()
+		c.Weld.Levels[2].Bonus = 0.25
+		expect.truthy(hasProblem(ConfigValidator.check(c), "at least 1.5 times"))
+		local d = copy()
+		d.Weld.Levels[5].Cost = 10
+		expect.truthy(hasProblem(ConfigValidator.check(d), "whole Cost above"))
+	end)
+
 	-- Exactly five categories are required.
 	t.test("detects wrong category count", function()
 		local c = copy()
