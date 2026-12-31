@@ -5,6 +5,8 @@
 
 	The pages are CraftMachine (one of Core's enabled Config.LootPools), CraftStyles and CraftCosmetics. The Limited tab
 	counts down to the next rotation (Config.LimitedParts); the season's machine is only there while a season runs.
+	A machine that isn't unlocked yet has a padlock on its tab, and its buttons say what to do first (the server decides:
+	GetOverview; what each goal is called is here).
 	The "i" button explains how all of it works, in a few short lines.
 ]]
 
@@ -24,6 +26,7 @@ local CraftCosmetics = require(script.Parent.CraftCosmetics)
 local Cosmetics = require(ReplicatedStorage.Config.Cosmetics) :: any
 local FriendLuck = require(ReplicatedStorage.Config.FriendLuck)
 local LimitedParts = require(ReplicatedStorage.Config.LimitedParts) :: any
+local ProgressionClient = require(ReplicatedStorage.Shared.ProgressionClient)
 local StyleRolls = require(ReplicatedStorage.Config.StyleRolls)
 
 local Theme = Ui.Theme
@@ -49,7 +52,9 @@ local screens: any = nil -- ScreenManager
 local selectedId: string? = nil
 local page: any = nil -- the machine on show (CraftMachine)
 local tabKey, pageKey = "", ""
-local marks: { [string]: { Stroke: UIStroke, Button: TextButton, Accent: Color3 } } = {}
+local marks: { [string]: { Stroke: UIStroke, Button: TextButton, Accent: Color3, Padlock: TextLabel } } = {}
+local locks: { [string]: CraftMachine.Lock } = {} -- machines the server says are still locked
+local asking = false
 
 local function season(): any?
 	local running = WorldState.Get().Season
@@ -108,6 +113,51 @@ local function captionOf(machine: GameData.Machine): string
 	return "What you can get"
 end
 
+-- { Metric, Count, Have } from Config.MachineProgression, in words.
+local function lockText(goal: any): CraftMachine.Lock
+	if goal and goal.Metric == "MachinesOpened" then
+		return {
+			Short = string.format("Open %d parts first", goal.Count),
+			Long = string.format("Open %d more part%s from other machines first", goal.Count - goal.Have, if goal.Count - goal.Have == 1 then "" else "s"),
+		}
+	elseif goal and goal.Metric == "PveCleared" then
+		return { Short = string.format("Beat fight level %d", goal.Count), Long = string.format("Beat level %d in Fight to unlock this machine", goal.Count) }
+	end
+	return { Short = "Locked", Long = "This machine isn't unlocked yet" }
+end
+
+-- Asks the server which machines are locked. Nothing changes on screen when it can't say.
+local function refreshLocks()
+	if asking then
+		return
+	end
+	asking = true
+	local reply = ProgressionClient.GetOverview()
+	asking = false
+	if not reply.ok or type(reply.Value) ~= "table" or type(reply.Value.Machines) ~= "table" then
+		return
+	end
+	table.clear(locks)
+	for _, machine in reply.Value.Machines do
+		if not machine.Unlocked then
+			local open = nil
+			for _, goal in machine.Requires or {} do
+				if goal.Have < goal.Count then
+					open = goal
+					break
+				end
+			end
+			locks[machine.PoolId] = lockText(open)
+		end
+	end
+	for id, m in marks do
+		m.Padlock.Visible = locks[id] ~= nil
+	end
+	if page then
+		page.RefreshMoney()
+	end
+end
+
 local render: () -> ()
 
 local function buildTabs(machines: { GameData.Machine })
@@ -129,7 +179,8 @@ local function buildTabs(machines: { GameData.Machine })
 		Fluid.fitText(name, 16)
 		CurrencyIcon.new({ Size = 18, Position = UDim2.fromOffset(56, 31), Parent = b }, currency)
 		Ui.label({ Text = price, Font = Theme.Fonts.Display, TextSize = 15, TextYAlignment = Enum.TextYAlignment.Center, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(79, 31), Size = UDim2.new(1, -82, 0, 18), Parent = b })
-		marks[id] = { Stroke = Ui.stroke(b, accent, 2), Button = b, Accent = accent }
+		local padlock = Ui.label({ Name = "Padlock", Text = "🔒", TextSize = 18, TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, AutomaticSize = Enum.AutomaticSize.None, Position = UDim2.new(0, 32, 1, -26), Size = UDim2.fromOffset(22, 22), ZIndex = 5, Visible = locks[id] ~= nil, Parent = b })
+		marks[id] = { Stroke = Ui.stroke(b, accent, 2), Button = b, Accent = accent, Padlock = padlock }
 		b.Activated:Connect(function()
 			if selectedId ~= id then
 				selectedId = id
@@ -217,6 +268,14 @@ render = function()
 			Caption = function()
 				return captionOf(m)
 			end,
+			Lock = function()
+				return locks[m.Id]
+			end,
+			Opened = function()
+				if next(locks) then
+					task.spawn(refreshLocks)
+				end
+			end,
 		})
 	else
 		Ui.label({ Text = "No machines are open right now.", TextColor3 = P.Steel400, Parent = card })
@@ -237,6 +296,7 @@ function Screen.Build(container: Frame, manager: any)
 	card = Ui.panel({ Name = "Page", Position = UDim2.fromOffset(0, TABS + 10), Size = UDim2.new(1, 0, 1, -TABS - 10), BackgroundColor3 = P.Steel900, Parent = container })
 	Ui.padding(card, 10)
 	render()
+	task.spawn(refreshLocks)
 	GameData.Changed:Connect(function(what)
 		if page and container.Visible and (what == "Currencies" or what == "Inventory") then
 			page.RefreshMoney()
@@ -254,6 +314,9 @@ function Screen.Build(container: Frame, manager: any)
 					page.RefreshCaption()
 					if seconds % LUCK_EVERY == 0 then
 						task.spawn(page.RefreshOdds)
+						if next(locks) then
+							task.spawn(refreshLocks) -- a fight won or a part opened elsewhere
+						end
 					end
 				else
 					render()
@@ -264,6 +327,7 @@ function Screen.Build(container: Frame, manager: any)
 end
 
 function Screen.Refresh()
+	task.spawn(refreshLocks)
 	render()
 end
 

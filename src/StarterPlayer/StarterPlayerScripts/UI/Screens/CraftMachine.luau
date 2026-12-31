@@ -10,7 +10,9 @@
 	Prices, odds and the roll are Person 4 / Person 1's. This page only shows them: the odds come from the server
 	(CoreClient.GetOdds), never from client maths, and the reveal plays what the server ACTUALLY awarded.
 
-	  local page = CraftMachine.new(card, root, machine, { Accent, Parts = { definitionId }, Caption() -> string })
+	  local page = CraftMachine.new(card, root, machine, { Accent, Parts = { definitionId }, Featured, Caption() -> string,
+	      Lock() -> CraftMachine.Lock?,     what must be done before this machine opens (nil = nothing, or not known yet)
+	      Opened() })                       after parts were opened
 	  page.RefreshMoney()     after the balance or the inventory changed
 	  page.RefreshOdds()      asks the server again; what is on show stays until the answer is there
 ]]
@@ -46,7 +48,8 @@ local LOADING = "Loading odds"
 local busy = false
 local lastOdds: { [string]: GameData.Odds } = {} -- shown while the server is asked again
 
-export type Options = { Accent: Color3, Parts: { string }, Featured: boolean, Caption: () -> string }
+export type Lock = { Short: string, Long: string } -- on the buttons / when one is pressed
+export type Options = { Accent: Color3, Parts: { string }, Featured: boolean, Caption: () -> string, Lock: () -> Lock?, Opened: () -> () }
 
 function CraftMachine.percent(p: number): string
 	local text = if p >= 1 then string.format("%.2f", p) elseif p >= 0.01 then string.format("%.3f", p) else string.format("%.4f", p)
@@ -211,6 +214,7 @@ function CraftMachine.new(card: Frame, root: Frame, machine: GameData.Machine, o
 			shown[i] = { DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look, Model = item.Model, Tag = item.Tag }
 		end
 		task.spawn(page.RefreshOdds) -- they can change with every open (guaranteed parts, luck)
+		options.Opened()
 		Reveal.PlayMany(shown)
 		if reward > 0 then
 			-- First finds at a new rarity pay Credits once (Core's discovery reward).
@@ -224,14 +228,19 @@ function CraftMachine.new(card: Frame, root: Frame, machine: GameData.Machine, o
 	-- Why this many can't be opened now, or nil.
 	local function problem(count: number): string?
 		local used, capacity = GameData.GetCapacity()
-		return if not ready then LOADING
+		local lock = options.Lock()
+		return if lock then lock.Short
+			elseif not ready then LOADING
 			elseif capacity - used < count then FULL
 			elseif (GameData.GetCurrencies()[currency] or 0) < machine.Price.Amount * count then SHORT
 			else nil
 	end
 	local function blockedAt(count: number): (string) -> ()
 		return function(reason)
-			if reason == FULL then
+			local lock = options.Lock()
+			if lock and reason == lock.Short then
+				say(lock.Long)
+			elseif reason == FULL then
 				say("Not enough room. Sell some parts first.")
 			elseif reason == SHORT then
 				say(string.format("You need {%s:%d} more", currency, math.max(1, machine.Price.Amount * count - (GameData.GetCurrencies()[currency] or 0))))
