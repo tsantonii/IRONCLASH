@@ -51,7 +51,6 @@
           "World": {
             "$className": "Folder",
             "$ignoreUnknownInstances": true,
-            "ShopStall": { "$path": "../../../src/StarterPlayer/StarterPlayerScripts/World/ShopStall.luau" },
             "Companions": { "$path": "../../../src/StarterPlayer/StarterPlayerScripts/World/Companions.luau" }
           },
           "UI": {

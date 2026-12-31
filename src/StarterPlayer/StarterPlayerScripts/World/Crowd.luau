@@ -21,8 +21,7 @@ local Settings = require(UI:WaitForChild("Lib"):WaitForChild("Settings")) :: any
 
 local Crowd = {}
 
-local MAX_DISTANCE = 260 -- studs from the camera; robots further away stay still
-local FRAME = 1 / 30 -- update rate
+local MAX_DISTANCE = 200 -- studs from the camera; robots further away stay still
 
 type Fan = {
 	Model: Model,
@@ -185,16 +184,9 @@ function Crowd.Init()
 		end)
 	end
 
-	local acc = 0
 	local targets: { [number]: number } = {}
 	local sinceFeed = math.huge
-	RunService.Heartbeat:Connect(function(dt)
-		acc += dt
-		if acc < FRAME then
-			return
-		end
-		local step = acc
-		acc = 0
+	RunService.RenderStepped:Connect(function(step: number)
 		if Settings.Get("ReduceEffects") then
 			return
 		end

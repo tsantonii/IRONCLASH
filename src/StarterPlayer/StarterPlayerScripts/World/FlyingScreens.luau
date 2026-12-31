@@ -79,7 +79,7 @@ function FlyingScreens.Init()
 			end
 		end
 	end)
-	RunService.Heartbeat:Connect(function()
+	RunService.RenderStepped:Connect(function()
 		local camera = workspace.CurrentCamera
 		if not camera then
 			return

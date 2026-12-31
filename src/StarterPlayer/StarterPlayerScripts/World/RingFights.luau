@@ -6,7 +6,7 @@
 	What a passer-by sees at a ring with a fight on: the two robots fighting (World/FightStage) and two
 	camera drones filming them (World/Drone, flown by Shared/Combat/DroneCam). The billboards show the
 	drones' picture: RingFights.View(ringId) is exactly where the active drone is and looks.
-	With no fight on, one drone films the champion statue instead.
+	With no fight on, RingFights.View() gives a slow flight round an empty ring for the billboards' idle picture.
 
 	While the player is in or watching a fight (Person 2's "CombatHUD" is up) the robots here step aside, because
 	the presenter draws its own; the drones stay and keep out of the player's own camera.
@@ -34,7 +34,6 @@ local LEAVE_SECONDS = 2.5
 type Crew = { Cams: { any }, Drones: { any }, Stage: any?, BattleId: string?, Frame: CFrame?, Down: string?, Leaving: number?, Started: number }
 local crews: { [number]: Crew } = {} -- by ring id
 local idleCam = DroneCam.new(0.1)
-local idleDrone: any = nil
 local folder: Folder
 
 -- The active drone of a ring: its camera in the ring's own space, field of view and number.
@@ -59,7 +58,7 @@ end
 local function newCrew(): Crew
 	local cams = { DroneCam.new(0.12, 1), DroneCam.new(0.62, 1) }
 	for i, cam in cams do
-		-- They come down from above the ring, clear of the scoreboard.
+		-- They come down from above the ring.
 		cam.Position = Vector3.new(if i == 1 then 13 else -13, 32, 4)
 	end
 	return { Cams = cams, Drones = {}, Started = os.clock() }
@@ -100,7 +99,7 @@ function RingFights.Init()
 
 	local byRing: { [number]: any } = {}
 	local sinceFeed = math.huge
-	RunService.Heartbeat:Connect(function(dt)
+	RunService.RenderStepped:Connect(function(dt)
 		sinceFeed += dt
 		if sinceFeed > 0.2 then
 			sinceFeed = 0
@@ -182,20 +181,7 @@ function RingFights.Init()
 			end
 		end
 
-		-- Nothing on: one drone keeps the champion company.
 		idleCam:Step(dt, Vector3.new(0, 5.2, 0))
-		local spot = CollectionService:GetTagged("ChampionStatue")[1]
-		local wanted = next(crews) == nil and spot ~= nil and spot:IsA("BasePart") and ((spot :: BasePart).Position - eye).Magnitude < STAGE_DISTANCE
-		if wanted then
-			if idleDrone == nil then
-				idleDrone = Drone.new(folder)
-			end
-			local base = (spot :: BasePart).CFrame
-			idleDrone:Pose(base * idleCam:GetCFrame(), base:VectorToWorldSpace(idleCam.Acceleration), dt)
-		elseif idleDrone then
-			idleDrone:Destroy()
-			idleDrone = nil
-		end
 	end)
 end
 

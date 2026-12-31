@@ -45,8 +45,8 @@ type Fx = {
 	Hum: Sound?,
 	Name: TextLabel,
 	Info: TextLabel,
-	Arms: { { Model: Model, Rest: CFrame, Phase: number } },
-	Spinners: { { Model: Model, Rest: CFrame, Speed: number } },
+	Arms: { { Model: Model, Rest: CFrame, Phase: number } }, -- Phase runs on, faster while welding, so a change of speed never jumps
+	Spinners: { { Model: Model, Rest: CFrame, Speed: number, Angle: number } },
 	On: number, -- 0..1, eased
 	Kick: number, -- extra light from a press
 	Level: number,
@@ -79,7 +79,7 @@ local function sign(model: Model, own: boolean): (TextLabel, TextLabel)
 	gui.Name = "StationSign"
 	gui.Size = UDim2.fromScale(9, 2)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, if (model:GetAttribute("Level") or 1) >= 10 then 10.6 else 8.8, 0)
-	gui.MaxDistance = 75
+	gui.MaxDistance = if own then 200 else 75 -- your own reads from anywhere on the plaza
 	gui.LightInfluence = 0
 	gui.Adornee = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
 	local function line(y: number, h: number, color: Color3, font: Enum.Font): TextLabel
@@ -183,7 +183,7 @@ local function add(inst: Instance)
 		if d:IsA("Model") and d.Name == "HelperArm" then
 			table.insert(fx.Arms, { Model = d, Rest = d:GetPivot(), Phase = i * 1.9 })
 		elseif d:IsA("Model") and d.Name == "Spinner" then
-			table.insert(fx.Spinners, { Model = d, Rest = d:GetPivot(), Speed = if #fx.Spinners == 0 then 0.9 else -1.4 })
+			table.insert(fx.Spinners, { Model = d, Rest = d:GetPivot(), Speed = if #fx.Spinners == 0 then 0.9 else -1.4, Angle = 0 })
 		elseif d:IsA("ProximityPrompt") and not own then
 			d.Enabled = false
 		end
@@ -228,12 +228,14 @@ local function step(dt: number)
 		end
 		if near then
 			for _, s in fx.Spinners do
-				s.Model:PivotTo(s.Rest * CFrame.Angles(0, t * s.Speed * (1 + fx.On), 0))
+				s.Angle = (s.Angle + dt * s.Speed * (1 + fx.On)) % (2 * math.pi)
+				s.Model:PivotTo(s.Rest * CFrame.Angles(0, s.Angle, 0))
 			end
 		end
 		if near and #fx.Arms > 0 then
 			for _, arm in fx.Arms do
-				local swing = if reduce then 0 else math.sin(t * (0.5 + fx.On * 0.9) + arm.Phase) * math.rad(9 + 13 * fx.On)
+				arm.Phase = (arm.Phase + dt * (0.5 + fx.On * 0.9)) % (2 * math.pi)
+				local swing = if reduce then 0 else math.sin(arm.Phase) * math.rad(9 + 13 * fx.On)
 				arm.Model:PivotTo(arm.Rest * CFrame.Angles(0, swing, 0))
 			end
 		end
@@ -345,10 +347,8 @@ function WeldFx.Init()
 			SoundKit.Play("GearOn")
 		end
 	end)
-	RunService.Heartbeat:Connect(function(dt)
-		step(dt)
-		own(dt)
-	end)
+	RunService.RenderStepped:Connect(step)
+	RunService.Heartbeat:Connect(own) -- with the physics: it moves the character
 	task.spawn(function()
 		while true do
 			task.wait(1)

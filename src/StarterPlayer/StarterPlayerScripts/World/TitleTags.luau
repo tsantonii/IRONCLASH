@@ -3,7 +3,7 @@
 	TitleTags
 	Owner: Person 3 (World, UI and Events)
 
-	The title a player wears (attributes "Title" and "TitleRarity", set by Progression.MilestoneService), floating over
+	The title a player wears (attributes "Title" and "TitleRarity", set by Progression.ProgressionBootstrap), floating over
 	their name in its rarity's colour.
 ]]
 
