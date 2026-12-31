@@ -78,7 +78,6 @@ for name, mod in {
 	Crowd = Crowd,
 	Sprint = Sprint,
 	WeldFx = WeldFx,
-	ChampionStatue = require(WorldFolder:WaitForChild("ChampionStatue")),
 	RingFights = require(WorldFolder:WaitForChild("RingFights")),
 	Music = require(WorldFolder:WaitForChild("Music")),
 	Companions = require(WorldFolder:WaitForChild("Companions")),
@@ -90,7 +89,6 @@ for name, mod in {
 		require(UI.Offers).Init(ScreenManager)
 	end },
 	CrowdSound = require(WorldFolder:WaitForChild("CrowdSound")),
-	ShopStall = require(WorldFolder:WaitForChild("ShopStall")),
 	Dances = require(WorldFolder:WaitForChild("Dances")),
 	TitleTags = require(WorldFolder:WaitForChild("TitleTags")),
 	EmoteWheel = { Init = function()

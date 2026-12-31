@@ -10,6 +10,14 @@
 
 	  CurrencyIcon.new({ Size = 28, Position?, AnchorPoint?, LayoutOrder?, ZIndex?, Parent }, "Scrap") -> Frame
 	  CurrencyIcon.onButton(button, "Credits", size?)   at the left end of a price button
+	  CurrencyIcon.price(button, id) -> handle   "Verb (icon) 1,234" centred in a button, shrunk to fit it:
+	                                     handle.Set("Sell", 1234); an amount of nil shows the verb alone; handle.Enable(false) greys it out
+	  CurrencyIcon.line(props, text)     a line of text with pictures in it: "You get {Credits:1200} now", "Not enough {Scrap}".
+	                                     {Id} is the picture and the name, {Id:n} the picture and the amount. props are a TextLabel's
+	                                     (TextSize, Font, TextColor3, TextXAlignment, Size, ...); it wraps like a label does
+	  CurrencyIcon.setLine(line, text)   changes it
+	  CurrencyIcon.plain(text)           the same text with words only ("1,200 Credits"), for places that take a string
+	  CurrencyIcon.Names[id]
 	  CurrencyIcon.bump(icon)            a little jump, when the amount goes up
 	  CurrencyIcon.Colors[id]            the currency's main colour
 ]]
@@ -27,6 +35,8 @@ local CurrencyIcon = {}
 CurrencyIcon.Colors = {
 	Scrap = rgb(255, 146, 54), Credits = rgb(64, 178, 255), Cores = rgb(176, 104, 255), EventTokens = rgb(255, 206, 92),
 } :: { [string]: Color3 }
+
+CurrencyIcon.Names = { Scrap = "Scrap", Credits = "Credits", Cores = "Cores", EventTokens = "Event Tokens" } :: { [string]: string }
 
 type Mover = (t: number) -> ()
 local moving: { [Frame]: Mover } = {}
@@ -183,6 +193,158 @@ function CurrencyIcon.onButton(button: TextButton, id: string, size: number?): F
 		pad.PaddingLeft = UDim.new(0, if icon.Visible then room else 10)
 	end)
 	return icon
+end
+
+export type Price = { Set: (verb: string, amount: number?) -> (), Enable: (on: boolean) -> (), Icon: Frame }
+
+function CurrencyIcon.price(button: TextButton, id: string): Price
+	button.Text = ""
+	local size = button.TextSize
+	local row = Ui.make("Frame", { Name = "Price", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, ZIndex = button.ZIndex, Parent = button })
+	Ui.list(row, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	local fit = Ui.make("UIScale", { Parent = row })
+	local function text(order: number): TextLabel
+		return Ui.make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, Font = button.Font, TextSize = size, TextColor3 = button.TextColor3, Text = "", LayoutOrder = order, ZIndex = button.ZIndex, Parent = row })
+	end
+	local verbLabel = text(1)
+	local icon = CurrencyIcon.new({ Size = math.floor(size * 1.3), LayoutOrder = 2, ZIndex = button.ZIndex, Parent = row }, id)
+	local amountLabel = text(3)
+	amountLabel.Font = Ui.Theme.Fonts.Display
+	-- Shrinks, never grows, so long amounts stay inside the button. Text bounds don't depend on the scale.
+	local function refit()
+		local layout = button.AbsoluteSize.X
+		local gui = button:FindFirstAncestorWhichIsA("ScreenGui")
+		local outer = gui and gui:FindFirstChildOfClass("UIScale")
+		local room = layout / (if outer then outer.Scale else 1) - 16
+		local want = (if verbLabel.Visible then verbLabel.TextBounds.X / math.max(0.01, fit.Scale * (if outer then outer.Scale else 1)) + 6 else 0)
+			+ (if icon.Visible then icon.Size.X.Offset + 6 + amountLabel.TextBounds.X / math.max(0.01, fit.Scale * (if outer then outer.Scale else 1)) else 0)
+		if room > 10 and want > 0 then
+			local s = math.clamp(room / want, 0.45, 1)
+			if math.abs(s - fit.Scale) > 0.02 then
+				fit.Scale = s
+			end
+		end
+	end
+	button:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+	verbLabel:GetPropertyChangedSignal("TextBounds"):Connect(refit)
+	amountLabel:GetPropertyChangedSignal("TextBounds"):Connect(refit)
+	return {
+		Icon = icon,
+		Set = function(verb: string, amount: number?)
+			verbLabel.Text = verb
+			verbLabel.Visible = verb ~= ""
+			icon.Visible = amount ~= nil
+			amountLabel.Visible = amount ~= nil
+			amountLabel.Text = if amount then Ui.formatNumber(amount) else ""
+			task.defer(refit)
+		end,
+		Enable = function(on: boolean)
+			verbLabel.TextTransparency = if on then 0 else 0.45
+			amountLabel.TextTransparency = if on then 0 else 0.45
+			button.BackgroundTransparency = if on then 0 else 0.45
+		end,
+	}
+end
+
+-- "a {Scrap:5}." -> { "a ", { Id = "Scrap", Amount = 5 }, "." }
+local function pieces(text: string): { any }
+	local out, at = {}, 1
+	while true do
+		local from, to, id, amount = string.find(text, "{(%a+):?([%d%.]*)}", at)
+		if not from or not CurrencyIcon.Names[id :: string] then
+			if from then
+				table.insert(out, string.sub(text, at, to))
+				at = (to :: number) + 1
+				continue
+			end
+			break
+		end
+		if (from :: number) > at then
+			table.insert(out, string.sub(text, at, (from :: number) - 1))
+		end
+		table.insert(out, { Id = id, Amount = tonumber(amount) })
+		at = (to :: number) + 1
+	end
+	if at <= #text then
+		table.insert(out, string.sub(text, at))
+	end
+	return out
+end
+
+function CurrencyIcon.plain(text: string): string
+	local out = {}
+	for _, p in pieces(text) do
+		table.insert(out, if type(p) == "string" then p elseif p.Amount then Ui.formatNumber(p.Amount) .. " " .. CurrencyIcon.Names[p.Id] else CurrencyIcon.Names[p.Id])
+	end
+	return table.concat(out)
+end
+
+local lines: { [Frame]: { Style: any, Text: string } } = setmetatable({}, { __mode = "k" }) :: any
+
+function CurrencyIcon.setLine(line: Frame, text: string)
+	local data = lines[line]
+	if not data or data.Text == text then
+		return
+	end
+	data.Text = text
+	for _, c in line:GetChildren() do
+		if c:IsA("GuiObject") then
+			c:Destroy()
+		end
+	end
+	local st = data.Style
+	local order = 0
+	local function add(parent: Instance, words: string, color: Color3?)
+		order += 1
+		Ui.make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, Font = st.Font, TextSize = st.TextSize, TextColor3 = color or st.TextColor3, Text = words, LayoutOrder = order, ZIndex = st.ZIndex, Parent = parent })
+	end
+	-- Words are separate labels, so the row can wrap between them. What touches a picture (a full stop) stays with it.
+	local open: Frame? = nil -- the group a picture started
+	for _, p in pieces(text) do
+		if type(p) == "string" then
+			local rows = string.split(p, "\n")
+			for i, row in rows do
+				if i > 1 then
+					open = nil
+					order += 1
+					Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 1), LayoutOrder = order, Parent = line })
+				end
+				local first = string.match(row, "^%S+")
+				if open and first then
+					add(open, first)
+					row = string.sub(row, #first + 1)
+				end
+				open = nil
+				for word in string.gmatch(row, "%S+") do
+					add(line, word)
+				end
+			end
+		else
+			order += 1
+			local group = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, LayoutOrder = order, ZIndex = st.ZIndex, Parent = line })
+			Ui.list(group, Enum.FillDirection.Horizontal, 3, nil, Enum.VerticalAlignment.Center)
+			CurrencyIcon.new({ Size = math.floor(st.TextSize * 1.15), LayoutOrder = 0, ZIndex = st.ZIndex, Parent = group }, p.Id)
+			add(group, if p.Amount then Ui.formatNumber(p.Amount) else CurrencyIcon.Names[p.Id], CurrencyIcon.Colors[p.Id]:Lerp(WHITE, 0.35))
+			open = group
+		end
+	end
+end
+
+function CurrencyIcon.line(props: { [string]: any }, text: string): Frame
+	local style = { Font = props.Font or Ui.Theme.Fonts.Body, TextSize = props.TextSize or Ui.Theme.TextSize.Body, TextColor3 = props.TextColor3 or Ui.P.White, ZIndex = props.ZIndex or 1 }
+	local frame: Frame = Ui.make("Frame", { Name = "CurrencyLine", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+	local align = props.TextXAlignment or Enum.TextXAlignment.Left
+	local layout = Ui.list(frame, Enum.FillDirection.Horizontal, math.ceil(style.TextSize * 0.28), if align == Enum.TextXAlignment.Center then Enum.HorizontalAlignment.Center elseif align == Enum.TextXAlignment.Right then Enum.HorizontalAlignment.Right else Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	layout.Wraps = true
+	for k, v in props do
+		if k ~= "Parent" and k ~= "Font" and k ~= "TextSize" and k ~= "TextColor3" and k ~= "TextXAlignment" then
+			(frame :: any)[k] = v
+		end
+	end
+	lines[frame] = { Style = style, Text = "" }
+	CurrencyIcon.setLine(frame, text)
+	frame.Parent = props.Parent
+	return frame
 end
 
 function CurrencyIcon.bump(icon: Frame)

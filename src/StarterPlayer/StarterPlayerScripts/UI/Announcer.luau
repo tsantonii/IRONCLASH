@@ -5,9 +5,11 @@
 
 	Big banners that slide in from the top for weather changes, global events
 	and seasons. Banners queue so two at once never overlap.
+	Subtitle can hold currency pictures: "+{Credits:1200}" (Components/CurrencyIcon.line).
 ]]
 
 local Ui = require(script.Parent.Lib.Ui)
+local CurrencyIcon = require(script.Parent.Components.CurrencyIcon)
 local SoundKit = require(game:GetService("ReplicatedStorage").Shared.SoundKit)
 local Theme = Ui.Theme
 local P = Ui.P
@@ -58,14 +60,13 @@ local function showNext()
 		LayoutOrder = 1,
 		Parent = frame,
 	})
-	Ui.label({
-		Text = b.Subtitle,
+	CurrencyIcon.line({
 		TextSize = Theme.TextSize.Body,
 		TextColor3 = P.White,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		LayoutOrder = 2,
 		Parent = frame,
-	})
+	}, b.Subtitle)
 
 	Ui.tween(frame, 0.45, { Position = UDim2.new(0.5, 0, 0, 70) }, Enum.EasingStyle.Back)
 	task.delay(4.5, function()

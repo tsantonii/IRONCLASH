@@ -6,9 +6,11 @@
 	One confirm pop-up for every screen, so they all look and behave the same:
 	  Dialog.Confirm(parent, { Title, Text, Yes = "Confirm", No = "Cancel", Danger = false }, onYes)
 	It covers `parent`, animates in and out, and closes on either button.
+	Text can hold currency pictures: "You get {Credits:1200}" (Components/CurrencyIcon.line).
 ]]
 
 local Ui = require(script.Parent.Ui)
+local CurrencyIcon = require(script.Parent.Parent.Components.CurrencyIcon)
 
 local Theme = Ui.Theme
 local P = Ui.P
@@ -44,8 +46,7 @@ function Dialog.Confirm(parent: GuiObject, opts: Options, onYes: () -> ())
 		local t = Ui.label({ Text = opts.Title, Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, LayoutOrder = 1, ZIndex = 52, Parent = box })
 		t.TextXAlignment = Enum.TextXAlignment.Center
 	end
-	local body = Ui.label({ Text = opts.Text, LayoutOrder = 2, ZIndex = 52, Parent = box })
-	body.TextXAlignment = Enum.TextXAlignment.Center
+	CurrencyIcon.line({ LayoutOrder = 2, ZIndex = 52, TextXAlignment = Enum.TextXAlignment.Center, Parent = box }, opts.Text)
 	local row = Ui.make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 3, ZIndex = 52, Parent = box })
 	Ui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
 	local no = Ui.button({ Text = opts.No or "Cancel", Sound = "Cancel", Size = UDim2.fromOffset(160, 48), LayoutOrder = 1, ZIndex = 53, Parent = row }, "Ghost")
