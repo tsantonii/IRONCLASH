@@ -6,10 +6,10 @@
 	Makes pressing WELD worth getting into a rhythm for. It shows what Core's click rules (Config.Click) already do:
 	  - heat: a bar along the button that every press fills; the button gets hotter with it. Full = Overcharge, double
 	    Scrap for a few seconds, and the bar runs back down as the time does
-	  - combo: how many presses in a row and the bonus they give; every step of the bonus is a small celebration
-	  - each press: the button gives, a few sparks fly off it, and what it paid jumps out (bigger for a crit)
+	  - combo: how many presses in a row and the bonus they give; every step of the bonus gives a few sparks
+	  - each press: the button gives, a few sparks fly off it, and the Scrap it paid rises above it (bigger for a crit)
 	The numbers are the server's (ClickConfirmed); between answers the bar and combo only cool down the way the
-	server's do. Reduce effects: no sparks, no jumping, only the bar, the numbers and the colors.
+	server's do. Reduce effects: no sparks, no movement, only the bar, the numbers and the colors.
 
 	  WeldMeter.Attach(button)
 	  WeldMeter.Heat() -> number   0..1, 1 = overcharged (World/WeldFx throws more sparks when hot)
@@ -21,12 +21,15 @@ local RunService = game:GetService("RunService")
 local Ui = require(script.Parent.Lib.Ui)
 local GameData = require(script.Parent.Lib.GameData)
 local Settings = require(script.Parent.Lib.Settings)
+local CurrencyIcon = require(script.Parent.Components.CurrencyIcon)
 local Click = require(ReplicatedStorage.Config.Click)
+local CoreClient = require(ReplicatedStorage.Shared.CoreClient)
 
 local P = Ui.P
 local WHITE = Color3.new(1, 1, 1)
 local COOL, WARM, HOT = P.NeonOrange, Color3.fromRGB(255, 92, 40), Color3.fromRGB(255, 196, 64)
 local MOST_SPARKS = 28
+local LANES = { 0, -84, 84 } -- where the amounts rise, in turn, so quick presses don't cover each other
 
 local WeldMeter = {}
 
@@ -45,30 +48,52 @@ local function heatNow(now: number): number
 	return math.clamp((charge - idle * Click.Overcharge.DrainPerIdleSecond) / Click.Overcharge.Threshold, 0, 1)
 end
 
--- What one press paid. It hops out to one side and falls away, so quick presses don't pile up.
+type Pay = { Row: Frame, Scale: UIScale, Label: TextLabel, Turn: number, Shrink: Tween? }
+local pays: { Pay } = {}
+local nextPay = 0
+
+-- What one press paid: the Scrap picture and the amount rise from the button and shrink away. The rows are made once
+-- and used again.
 local function payText(button: GuiObject, text: string, crit: boolean, hot: boolean)
-	local calm = Settings.Get("ReduceEffects")
-	local x = math.random(-78, 78)
-	local label = Ui.make("TextLabel", {
-		BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, x * 0.5, 0, -34), Size = UDim2.fromOffset(140, 32),
-		Text = text, Font = Ui.Theme.Fonts.Display, TextSize = if crit then 32 elseif hot then 26 else 22, TextColor3 = if crit then WHITE else if hot then HOT else P.Gold, ZIndex = 8, Parent = button,
-	})
-	Ui.make("UIStroke", { Color = if crit then P.NeonOrange else Color3.fromRGB(60, 30, 8), Thickness = if crit then 3 else 2, Parent = label })
-	if not calm then
-		local scale = Ui.make("UIScale", { Scale = if crit then 1.6 else 0.7, Parent = label })
-		Ui.tween(scale, 0.18, { Scale = 1 }, Enum.EasingStyle.Back)
-		label.Rotation = x / 13
+	if #pays == 0 then
+		for i = 1, 6 do
+			local row = Ui.make("Frame", { Name = "Pay" .. i, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(150, 34), Visible = false, ZIndex = 8, Parent = button })
+			Ui.list(row, Enum.FillDirection.Horizontal, 5, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+			CurrencyIcon.new({ Size = 26, LayoutOrder = 1, ZIndex = 8, Parent = row }, "Scrap")
+			local label = Ui.make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(), AutomaticSize = Enum.AutomaticSize.XY, Font = Ui.Theme.Fonts.Display, TextSize = 25, LayoutOrder = 2, ZIndex = 8, Parent = row })
+			Ui.make("UIStroke", { Color = Color3.fromRGB(60, 30, 8), Thickness = 2, Parent = label })
+			pays[i] = { Row = row, Scale = Ui.make("UIScale", { Parent = row }), Label = label, Turn = 0 }
+		end
 	end
-	Ui.tween(label, 0.28, { Position = UDim2.new(0.5, x, 0, if crit then -92 else -76) })
-	task.delay(if crit then 0.55 else 0.32, function()
-		local edge = label:FindFirstChildOfClass("UIStroke") :: UIStroke
-		Ui.tween(label, 0.3, { Position = label.Position + UDim2.fromOffset(x * 0.12, if calm then 0 else 14), TextTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		Ui.tween(edge, 0.3, { Transparency = 1 })
-		task.wait(0.32)
-		label:Destroy()
+	nextPay += 1
+	local pay = pays[(nextPay - 1) % #pays + 1]
+	pay.Turn += 1
+	if pay.Shrink then
+		pay.Shrink:Cancel()
+	end
+	local turn = pay.Turn
+	local x = LANES[(nextPay - 1) % #LANES + 1]
+	pay.Label.Text = text
+	pay.Label.TextColor3 = if crit then WHITE elseif hot then HOT else P.Gold
+	pay.Row.Position = UDim2.new(0.5, x, 0, -46)
+	pay.Scale.Scale = if crit then 1.25 elseif hot then 1.1 else 1
+	pay.Row.Visible = true
+	if not Settings.Get("ReduceEffects") then
+		Ui.tween(pay.Row, 0.5, { Position = UDim2.new(0.5, x, 0, -92) })
+	end
+	task.delay(if crit then 0.7 else 0.5, function()
+		if pay.Turn ~= turn then
+			return
+		end
+		local shrink = Ui.tween(pay.Scale, 0.15, { Scale = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		pay.Shrink = shrink
+		shrink.Completed:Once(function()
+			if pay.Turn == turn then
+				pay.Row.Visible = false
+			end
+		end)
 	end)
 end
-
 -- A few short sparks off the button's top edge.
 local function fly(button: GuiObject, count: number, color: Color3)
 	if Settings.Get("ReduceEffects") then
@@ -99,12 +124,10 @@ function WeldMeter.Attach(button: TextButton)
 	-- The combo, just above it.
 	local comboLabel = Ui.make("TextLabel", { Name = "Combo", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, -6), Size = UDim2.fromOffset(300, 22), Font = Ui.Theme.Fonts.Display, TextSize = 17, TextColor3 = WHITE, Text = "", Visible = false, ZIndex = 6, Parent = button })
 	Ui.make("UIStroke", { Color = Color3.fromRGB(50, 20, 4), Thickness = 2, Parent = comboLabel })
-	local comboScale = Ui.make("UIScale", { Parent = comboLabel })
 	local glow = Ui.stroke(button, HOT, 3, 1)
-	local buttonScale = button:FindFirstChildOfClass("UIScale") :: UIScale
 
 	-- Your press is felt at once; the answer brings what it paid.
-	button.Activated:Connect(function()
+	CoreClient.Clicked:Connect(function()
 		if button.Visible then
 			fly(button, 3, if WeldMeter.Heat() >= 1 then HOT else P.NeonOrange)
 		end
@@ -122,10 +145,6 @@ function WeldMeter.Attach(button: TextButton)
 		if over and not wasOver then
 			overUntil = now + Click.Overcharge.DurationSeconds
 			fly(button, 14, HOT)
-			if not Settings.Get("ReduceEffects") and buttonScale then
-				buttonScale.Scale = 1.14
-				Ui.tween(buttonScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
-			end
 		elseif not over then
 			overUntil = 0
 		end
@@ -143,10 +162,6 @@ function WeldMeter.Attach(button: TextButton)
 		local per = Click.Combo.ClicksPerStep
 		if combo > before and combo % per == 0 and combo <= per * Click.Combo.MaxSteps then
 			fly(button, 6, WHITE)
-			if not Settings.Get("ReduceEffects") then
-				comboScale.Scale = 1.45
-				Ui.tween(comboScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-			end
 		end
 	end)
 
@@ -162,7 +177,7 @@ function WeldMeter.Attach(button: TextButton)
 		fill.BackgroundColor3 = if over then WHITE else COOL:Lerp(HOT, shown)
 		button.BackgroundColor3 = if over then HOT:Lerp(WARM, 0.35) else COOL:Lerp(WARM, shown)
 		button.Text = if over then "WELD ×" .. Click.Overcharge.Multiplier else "WELD"
-		glow.Transparency = if over then (if Settings.Get("ReduceEffects") then 0.2 else 0.3 + 0.2 * math.sin(now * 9)) else 1 - 0.5 * shown
+		glow.Transparency = if over then 0.1 else 1 - 0.5 * shown
 
 		local alive = now - lastAt <= Click.Combo.WindowSeconds and combo >= 5
 		if not alive and now - lastAt > Click.Combo.WindowSeconds then

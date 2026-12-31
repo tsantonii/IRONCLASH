@@ -2,10 +2,8 @@
 -- ProgressionBootstrap
 -- Owner: Person 4 (Economy and Progression). First version written by Person 1 for Person 4.
 --
--- Starts Person 4's server systems on top of Core:
---   1. daily rewards at the giant tree (DailyRewardService, Config.DailyRewards)
---   2. the economy: upgrades, machine unlocks, battle rewards, milestones, seasons, leaderboards, tournaments,
---      trading and the Robux store (ProgressionRoot)
+-- Starts Person 4's server systems on top of Core: upgrades, machine unlocks, battle rewards, titles, seasons,
+-- leaderboards, tournaments, trading, the player market and the Robux store (ProgressionRoot).
 -- Remotes are declared in Remotes.ProgressionDefinitions and bound through Core's RemoteGuard, which checks
 -- argument types and rate limits first. This file only connects real services; the rules are in the modules.
 
@@ -33,8 +31,6 @@ local ClickService = require(Core:WaitForChild("ClickService")) :: any
 local PaidRandomPolicy = require(Core:WaitForChild("PaidRandomPolicy")) :: any
 local RemoteGuard = require(Core:WaitForChild("RemoteGuard")) :: any
 
-local DailyRewardService = require(script.Parent.DailyRewardService)
-local DailyRewardsConfig = require(ReplicatedStorage.Config.DailyRewards)
 local FriendLuckConfig = require(ReplicatedStorage.Config.FriendLuck)
 local EconomyLog = require(script.Parent.EconomyLog)
 local Hub = require(script.Parent.HubActivity)
@@ -65,52 +61,6 @@ local function reply(value: any, err: string?): any
 	end
 	return { ok = true, Value = value }
 end
-
----------------------------------------------------------------- Daily rewards
-
-local dailyProblems = DailyRewardService.validate(DailyRewardsConfig)
-if #dailyProblems > 0 then
-	error("[Progression] Config.DailyRewards is invalid, progression NOT started:\n  " .. table.concat(dailyProblems, "\n  "))
-end
-
-local daily = DailyRewardService.new({
-	config = DailyRewardsConfig,
-	now = os.time,
-	rng = Random.new(),
-	rewardSetId = function(now)
-		local current = season(now)
-		return current and current.Def.LoginRewardsId
-	end,
-	isLoaded = function(player)
-		return PlayerDataService.IsLoaded(player)
-	end,
-	getArea = function(player)
-		return PlayerDataService.GetArea(player, DailyRewardService.AREA)
-	end,
-	update = function(player, fn)
-		PlayerDataService.Update(player, DailyRewardService.AREA, fn)
-	end,
-	addCurrency = function(player, currency, amount, reason)
-		return CurrencyService.Add(player, currency, amount, reason)
-	end,
-	grantPart = function(player, definitionId, rarity, source, opts)
-		return InventoryService.GrantSpecific(player, definitionId, rarity, source, opts)
-	end,
-	log = function(message)
-		warn(message)
-	end,
-})
-
-RemoteGuard.Bind("Progression_GetDailyReward", function(player)
-	return reply(daily:GetState(player), "not_loaded")
-end)
-RemoteGuard.Bind("Progression_ClaimDailyReward", function(player)
-	return reply(daily:Claim(player))
-end)
-RemoteGuard.Bind("Progression_ClaimMonthReward", function(player, goal)
-	return reply(daily:ClaimMonth(player, goal))
-end)
-shared.DailyRewards = daily
 
 ---------------------------------------------------------------- The economy
 
@@ -188,7 +138,7 @@ if RunService:IsStudio() then
 	local probe = boardStore("Probe")
 	boardsAvailable = probe ~= nil and (pcall(probe.Top, 1))
 	if not boardsAvailable then
-		warn("[Progression] DataStores unavailable in Studio: leaderboards stay empty and weekly prizes wait.")
+		warn("[Progression] DataStores unavailable in Studio: leaderboards stay empty.")
 	end
 end
 
@@ -285,12 +235,6 @@ local economy = ProgressionRoot.build({
 	end,
 	canEmote = Hub.CanEmote,
 	showEmote = Hub.ShowEmote,
-	dancersNear = Hub.DancersNear,
-	weather = function()
-		local world = ReplicatedStorage:FindFirstChild("WorldState")
-		local id = world and world:GetAttribute("WeatherId")
-		return if type(id) == "string" and id ~= "" then id else nil
-	end,
 	getPlayer = function(userId)
 		return Players:GetPlayerByUserId(userId)
 	end,
@@ -370,9 +314,6 @@ task.spawn(function()
 			combatServices.Battles:SetGetLook(function(player)
 				return economy.Cosmetics:Look(player)
 			end)
-			combatServices.Battles:SetOnWatched(function(player)
-				economy.Achievements:Watched(player)
-			end)
 			return
 		end
 		task.wait(0.5)
@@ -383,7 +324,6 @@ end)
 local function playerLoaded(player: Player)
 	economy:PlayerLoaded(player)
 	economy.Store:RefreshPasses(player)
-	economy.Boards:Settle(player)
 end
 PlayerDataService.OnLoaded(playerLoaded)
 for _, player in Players:GetPlayers() do
@@ -446,22 +386,15 @@ end
 every(1, "tick", function()
 	economy:Tick()
 end)
-every(1, "hub activity", function()
-	Hub.Step(function(player, what)
-		economy.Achievements:Activity(player, what)
-	end)
-end)
+every(1, "emotes", Hub.Step)
 every(configs.Leaderboards.FlushSeconds, "leaderboard save", function()
 	economy.Boards:Flush()
 end)
 every(configs.Leaderboards.RefreshSeconds, "leaderboard refresh", function()
 	economy.Boards:RefreshNext()
 end)
-every(60, "weekly prizes and analytics", function()
+every(60, "analytics", function()
 	log:Flush()
-	for _, player in Players:GetPlayers() do
-		economy.Boards:Settle(player)
-	end
 end)
 every(60, "play time", function()
 	for _, player in Players:GetPlayers() do
@@ -486,8 +419,11 @@ local bind = RemoteGuard.Bind
 bind("Progression_GetOverview", function(player)
 	return reply(economy:GetOverview(player), "not_loaded")
 end)
+bind("Progression_GetTitles", function(player)
+	return reply(economy.Titles:GetTitles(player), "not_loaded")
+end)
 bind("Progression_EquipTitle", function(player, id)
-	return reply(economy.Milestones:EquipTitle(player, id))
+	return reply(economy.Titles:EquipTitle(player, id))
 end)
 bind("Progression_GetUpgrades", function(player)
 	return reply(economy.Upgrades:GetShop(player), "not_loaded")
@@ -503,18 +439,6 @@ bind("Progression_GetSeason", function(player)
 end)
 bind("Progression_BuySeasonItem", function(player, itemId)
 	return reply(economy.Seasons:Buy(player, itemId))
-end)
-bind("Progression_GetMissions", function(player)
-	return reply(economy.Missions:GetState(player), "not_loaded")
-end)
-bind("Progression_ClaimMission", function(player, groupId, missionId)
-	return reply(economy.Missions:Claim(player, groupId, missionId))
-end)
-bind("Progression_GetAchievements", function(player)
-	return reply(economy.Achievements:GetState(player), "not_loaded")
-end)
-bind("Progression_ClaimAchievement", function(player, id)
-	return reply(economy.Achievements:Claim(player, id))
 end)
 bind("Progression_GetCosmetics", function(player)
 	return reply(economy.Cosmetics:GetState(player), "not_loaded")

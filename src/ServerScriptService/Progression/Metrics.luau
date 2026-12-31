@@ -3,18 +3,17 @@
 	Metrics
 	Owner: Person 4 (Economy and Progression)
 
-	The numbers unlocks, milestones, quests and all-time boards are based on. Each is read from saved data
+	The numbers unlocks, player stats and all-time boards are based on. Each is read from saved data
 	the server already trusts; nothing here comes from a client, and nothing here writes.
 
 	  Metrics.isValid(name) -> boolean
 	  Metrics.reader(core, player) -> (name) -> number
-	      Reads each data area at most once, so checking many goals is cheap. Make a new reader after data changes.
+	      Reads each data area at most once, so checking many metrics is cheap. Make a new reader after data changes.
 	  Metrics.requirements(read, requires) -> (met: boolean, { { Metric, Count, Have } })
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Rarities = require(ReplicatedStorage.Config.Rarities) :: any
-local Titles = require(ReplicatedStorage.Config.Titles) :: any
 local PlayerStats = require(ReplicatedStorage.Config.PlayerStats)
 local Controllers = require(ReplicatedStorage.Config.Controllers) :: any
 local PartMath = require(ReplicatedStorage.Shared.PartMath) :: any
@@ -50,20 +49,8 @@ local function finds(collection: any, minOrder: number): number
 	return n
 end
 
-local function counter(name: string): (area: (string) -> any) -> number
-	return function(area)
-		return num((area("Progression").Counters or {})[name])
-	end
-end
--- How many different things were done: Progression.Seen[name] = { [thing] = true }.
-local function seen(name: string): (area: (string) -> any) -> number
-	return function(area)
-		return countKeys((area("Progression").Seen or {})[name])
-	end
-end
-
 local LIST: { [string]: (area: (string) -> any) -> number } = {
-	-- Accessibility auto-clicks count too, so nobody is locked out of click goals.
+	-- Accessibility auto-clicks count too, so nobody's welding is left out.
 	Clicks = function(area)
 		local s = area("Stats")
 		return num(s.TotalClicks) + num(s.AutoClicks)
@@ -102,56 +89,6 @@ local LIST: { [string]: (area: (string) -> any) -> number } = {
 	end,
 	TournamentsPlayed = function(area)
 		return num(area("Tournaments").Played)
-	end,
-
-	-- For the Achievement Book. Counted by AchievementService and CosmeticService.
-	KoWins = counter("KoWins"),
-	PerfectWins = counter("PerfectWins"),
-	CloseWins = counter("CloseWins"),
-	FastWins = counter("FastWins"),
-	Losses = counter("Losses"),
-	Draws = counter("Draws"),
-	Crits = counter("Crits"),
-	Dodges = counter("Dodges"),
-	Whiffs = counter("Whiffs"),
-	ScrapSalvaged = counter("ScrapSalvaged"),
-	CreditsFromSales = counter("CreditsFromSales"),
-	RustyFinds = counter("RustyFinds"),
-	PristineFinds = counter("PristineFinds"),
-	EmotesUsed = counter("EmotesUsed"),
-	DanceParties = counter("DanceParties"),
-	CosmeticCrates = counter("CosmeticCrates"),
-	FightsWatched = counter("FightsWatched"),
-	BestFriends = counter("BestFriends"),
-	StudsWalked = counter("StudsWalked"),
-	MinutesPlayed = counter("MinutesPlayed"),
-	DifferentEmotes = seen("Emotes"),
-	ShopsVisited = seen("Shops"),
-	WeatherWins = seen("WeatherWins"),
-	CritWelds = function(area)
-		return num(area("Stats").CritClicks)
-	end,
-	GiftsOpened = function(area)
-		return num((area("Progression").DailyRewards or {}).Total)
-	end,
-	StylesOwned = function(area)
-		local styles = area("Robots").Styles
-		return if type(styles) == "table" then countKeys(styles.Unlocked) else 0
-	end,
-	TitlesOwned = function(area)
-		local n = 0
-		for id in area("Progression").Unlocks or {} do
-			if Titles[id] and Titles[id].Kind == "Title" then
-				n += 1
-			end
-		end
-		return n
-	end,
-	CosmeticsOwned = function(area)
-		return countKeys((area("Progression").Cosmetics or {}).Owned)
-	end,
-	AchievementsClaimed = function(area)
-		return countKeys(area("Progression").Achievements)
 	end,
 	PlayMinutes = function(area)
 		return num(area("Progression").PlayMinutes)

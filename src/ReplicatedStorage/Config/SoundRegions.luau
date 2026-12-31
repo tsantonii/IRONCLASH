@@ -42,7 +42,6 @@ return {
 	BuildDone = { Sheet = "World", Start = 8.5889, Stop = 10.9310 },
 	DroneLoop = { Sheet = "World", Start = 11.0510, Stop = 13.8010, Loop = true },
 	WindLoop = { Sheet = "World", Start = 13.9210, Stop = 19.6710, Loop = true },
-	StatueSwing = { Sheet = "World", Start = 19.7910, Stop = 20.0891 },
 	Bell = { Sheet = "Combat", Start = 0.1200, Stop = 2.7852 },
 	RoundEnd = { Sheet = "Combat", Start = 2.9052, Stop = 5.4594 },
 	Swing1 = { Sheet = "Combat", Start = 5.5794, Stop = 5.7489 },

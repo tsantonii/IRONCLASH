@@ -4,6 +4,15 @@ Newest first. One line per merged change: date, branch, what changed.
 
 ## Unreleased
 
+- 2026-12-31 · `core-systems` · The owner's "simpler and cleaner" list, built by Person 1 across the areas (each owner please review your part):
+  - **Removed:** the Achievement Book, daily, weekly and monthly gifts, missions and milestones. Everything already earned stays.
+  - **Tutorial:** seven short steps in about two minutes, with a ring round the button to press. The first fight explains the circles and pays 300 Scrap.
+  - **Welding:** every station level multiplies all Scrap from welding, from x1 to x450. Hold WELD instead of tapping. Scrap Heap parts can be salvaged but not sold for Credits.
+  - **Map:** the shop stations, the stall and the robot statue are gone; an open plaza with the IRONCLASH emblem instead. About a quarter fewer pieces. Rebuild the map with WorldBuilder to see it.
+  - **Screens:** every screen fills the window, shows your balances, and says less. A part's Equip, Upgrade, Repair, Sell, Salvage and Lock are always visible. Every price shows its currency's picture.
+  - **Events and boosts:** small icons at the bottom left; hover or tap one to read what it does.
+  - **Robots:** arms, bodies and feet keep out of each other and out of the floor, and move more smoothly. Your robot walks beside you instead of in front of the camera.
+  - Includes Person 2's `animation-overhaul` branch. SHARED_CONTRACTS v1.16. 793 tests passing.
 - 2026-12-23 · `core-systems` · The owner's third list, built by Person 1 across the areas (each owner please review your part):
   - **Robots:** a "+" by the part count opens a pop-up for +50 inventory space (49 Robux; "Coming soon" until the product exists). Bulk sell and salvage pick by any of the 15 rarities.
   - **World:** a full city round the arena with a giant robot under construction and a moving train.

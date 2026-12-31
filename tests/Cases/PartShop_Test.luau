@@ -55,7 +55,7 @@ return function(t)
 				high += if c.Condition > 70 then 1 else 0
 				assert(ComponentValidator.validate(c))
 				expect.truthy(Rarities.canHave(def, c.Rarity) and not Rarities.Tiers[c.Rarity].Serialized)
-				expect.equal(o.Special, (def.Boss or def.Limited or def.Season) ~= nil)
+				expect.equal(o.Special, (def.Contender or def.Limited or def.Season) ~= nil)
 				-- Never a way to make money: selling it and the first-find reward stay below the price.
 				expect.truthy(o.Price > PartMath.sellValue(c) + PartMath.discoveryReward(c.Rarity), c.Rarity .. " for " .. o.Price)
 			end

@@ -87,6 +87,8 @@ function Schema.default(now: number): { [string]: any }
 			-- LastOffline = { Scrap, Seconds, At }: the latest offline payout (At = that session's LastJoin)
 		},
 		Robots = {},
+		-- Older saves also hold DailyRewards, Missions, Achievements, Milestones, Seen, Weekly.Due and Season.QuestStart/QuestsDone:
+		-- unused since those systems were removed, and left alone.
 		Progression = {},
 		Station = { Level = 1 }, -- { Level }: the welding station (Config.Weld)
 		Controllers = { Owned = {} }, -- { Owned = { [id] = true }, Equipped = id? } (Config.Controllers)

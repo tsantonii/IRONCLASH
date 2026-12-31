@@ -10,7 +10,7 @@
 	Drawn from frames only. A scene never decides anything: it is chosen by the real rarity (see Reveal).
 
 	  local scene = RevealScenes.Start(parent, rarityId)   the build-up
-	  scene:Pop()                                          the capsule opens; the scene goes on more quietly
+	  scene:Pop()                                          the capsule opens; the scene slows down and comes to rest
 	  scene:Stop()                                         fades out and cleans up
 	  RevealScenes.Teaser(parent, rarityId, skipped)       yields; does nothing below Mythic
 	  RevealScenes.Color(rarityId)                         the scene's main colour
@@ -31,6 +31,7 @@ local RevealScenes = {}
 
 local TEASER_TIER = 5 -- Mythic
 local MAX_PARTICLES = 90
+local SETTLE = 2.5 -- seconds after the capsule opens until everything stands still
 
 ----------------------------------------------------------------------
 -- The stage: particles and a few set pieces. Places are fractions of the screen.
@@ -56,7 +57,7 @@ export type Particle = {
 
 local function newStage(parent: GuiObject, colors: { Color3 }): any
 	local layer = Ui.make("Frame", { Name = "Scene", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ClipsDescendants = true, ZIndex = 1, Parent = parent })
-	local self = setmetatable({ Layer = layer, Colors = colors, Building = true, Alive = true, Started = os.clock(), _parts = {} :: { any }, _steps = {} :: { any }, _pop = {} :: { any } }, Stage)
+	local self = setmetatable({ Layer = layer, Colors = colors, Building = true, Alive = true, _clock = 0, _rate = 1, _parts = {} :: { any }, _steps = {} :: { any }, _pop = {} :: { any } }, Stage)
 	self._loop = RunService.RenderStepped:Connect(function(dt)
 		self:_step(math.min(dt, 0.1))
 	end)
@@ -64,11 +65,16 @@ local function newStage(parent: GuiObject, colors: { Color3 }): any
 end
 
 function Stage._step(self: any, dt: number)
-	local now = os.clock()
+	-- The scene has its own clock, which runs down once the capsule is open.
+	if not self.Building then
+		self._rate = math.max(0, self._rate - dt / SETTLE)
+	end
+	self._clock += dt * self._rate
+	local now = self._clock
 	for _, s in self._steps do
-		if now >= s.Next then
+		if self._rate > 0 and now >= s.Next then
 			s.Next = now + s.Every * (if self.Building then 1 else s.Calm)
-			s.Run(now - self.Started)
+			s.Run(now)
 		end
 	end
 	for i = #self._parts, 1, -1 do
@@ -126,7 +132,7 @@ function Stage.Emit(self: any, p: Particle)
 	})
 end
 
--- Runs fn(seconds since the start) again and again; `calm` times slower once the capsule is open.
+-- Runs fn(seconds on the scene's clock) again and again; `calm` times slower once the capsule is open. 0 = every frame.
 function Stage.Every(self: any, seconds: number, calm: number, fn: (number) -> ())
 	table.insert(self._steps, { Every = seconds, Calm = calm, Next = 0, Run = fn })
 end
@@ -224,7 +230,7 @@ function Stage.Runes(self: any, signs: { string }, radius: number, size: number,
 			Ui.tween(label, 0.4, { TextTransparency = 0.15 })
 		end)
 	end
-	self:Every(0.02, 2.5, function(t)
+	self:Every(0, 1, function(t)
 		holder.Rotation = t * speed
 	end)
 end
@@ -234,7 +240,7 @@ function Stage.Band(self: any, y: number, color: Color3, height: number, phase: 
 	local f = Ui.make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, y), Size = UDim2.new(1.6, 0, 0, height), Rotation = -8, BackgroundColor3 = color, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = self.Layer })
 	Ui.make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }), Parent = f })
 	Ui.tween(f, 0.8, { BackgroundTransparency = 0.6 })
-	self:Every(0.03, 1, function(t)
+	self:Every(0, 1, function(t)
 		f.Position = UDim2.fromScale(0.5 + 0.08 * math.sin(t * 0.7 + phase), y + 0.03 * math.sin(t * 1.1 + phase))
 		f.Rotation = -8 + 4 * math.sin(t * 0.5 + phase)
 	end)

@@ -39,7 +39,7 @@ function SpacePopup.Show(parent: GuiObject, capacity: number): () -> ()
 		Size = UDim2.fromScale(1, 1), ZIndex = 50, Parent = parent,
 	})
 	local box = Ui.panel({
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(380, 292),
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(400, 292),
 		BackgroundColor3 = P.Steel900, Active = true, ZIndex = 51, Parent = shade,
 	})
 	Ui.stroke(box, P.ElectricBlue, 2)
@@ -51,15 +51,15 @@ function SpacePopup.Show(parent: GuiObject, capacity: number): () -> ()
 		props.Parent = box
 		return Ui.label(props)
 	end
-	text({ Text = "More inventory space", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, Position = UDim2.fromOffset(44, 16), Size = UDim2.new(1, -88, 0, 30) })
+	text({ Text = "More inventory space", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, Position = UDim2.fromOffset(58, 17), Size = UDim2.new(1, -116, 0, 30) })
 	text({ Text = "+" .. amount, Font = Theme.Fonts.Display, TextSize = 58, TextColor3 = P.ElectricBlue, Position = UDim2.fromOffset(16, 56), Size = UDim2.new(1, -32, 0, 60) })
-	text({ Text = string.format("%s  →  %s parts", Ui.formatNumber(capacity), Ui.formatNumber(capacity + amount)), Font = Theme.Fonts.Heading, TextSize = 18, Position = UDim2.fromOffset(16, 120), Size = UDim2.new(1, -32, 0, 26) })
-	local note = text({ Text = "Yours forever. Buy it again for even more.", TextSize = Theme.TextSize.Small, TextColor3 = P.Steel400, Position = UDim2.fromOffset(16, 150), Size = UDim2.new(1, -32, 0, 40) })
+	text({ Text = string.format("%s  →  %s parts", Ui.formatNumber(capacity), Ui.formatNumber(capacity + amount)), Font = Theme.Fonts.Heading, TextSize = 20, Position = UDim2.fromOffset(16, 120), Size = UDim2.new(1, -32, 0, 26) })
+	local note = text({ Text = "Yours forever. Buy it again for even more.", TextSize = 16, TextColor3 = P.Steel400:Lerp(P.White, 0.4), Position = UDim2.fromOffset(16, 152), Size = UDim2.new(1, -32, 0, 40) })
 	local buy = Ui.button({
 		Name = "Buy", Text = ROBUX .. " " .. product.PlannedPrice, Font = Theme.Fonts.Display, TextSize = 24, AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -20), Size = UDim2.new(1, -40, 0, 56), ZIndex = 52, Parent = box,
 	}, "Primary")
-	local x = Ui.button({ Name = "Close", Text = "X", Sound = "Cancel", Font = Theme.Fonts.Display, TextSize = 16, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(34, 34), ZIndex = 53, Parent = box }, "Ghost")
+	local x = Ui.button({ Name = "Close", Text = "X", Sound = "Cancel", Font = Theme.Fonts.Display, TextSize = 16, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(44, 44), ZIndex = 53, Parent = box }, "Ghost")
 
 	Ui.tween(shade, Theme.TweenFast, { BackgroundTransparency = 0.45 })
 	Ui.tween(scale, Theme.TweenNormal, { Scale = 1 }, Enum.EasingStyle.Back)

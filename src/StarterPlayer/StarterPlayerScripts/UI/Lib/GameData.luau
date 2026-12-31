@@ -107,12 +107,13 @@ local ERRORS = {
 	cooldown = "One moment, try again",
 	complete = "You have everything in there",
 	bad_item = "That isn't available",
-	bad_achievement = "That isn't available",
+	salvage_only = "Scrap Heap parts can only be salvaged",
 }
 
 function GameData.ErrorText(err: string?, currency: string?): string
 	local template = err and ERRORS[err] or "Something went wrong"
-	local name = currency and Currencies.Info[currency] and Currencies.Info[currency].DisplayName or currency or ""
+	-- The currency as its picture and name (CurrencyIcon.line; CurrencyIcon.plain makes it words only).
+	local name = if currency and Currencies.Info[currency] then "{" .. currency .. "}" else currency or ""
 	return (string.format(template, name))
 end
 

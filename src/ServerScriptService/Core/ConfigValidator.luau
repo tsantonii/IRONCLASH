@@ -33,6 +33,7 @@ function ConfigValidator.defaults()
 		Luck = require(Config.Luck),
 		Inventory = require(Config.Inventory),
 		CoreUpgrades = require(Config.CoreUpgrades),
+		Weld = require(Config.Weld),
 	}
 end
 
@@ -60,7 +61,7 @@ function ConfigValidator.rollValue(c: any, pool: any): (number, number)
 	for rarity, w in adjusted do
 		local p = w / total
 		scrap += p * (V.Salvage[rarity] or 0) * factor
-		credits += p * (V.Sell[rarity] or 0) * factor
+		credits += if pool.SalvageOnly then 0 else p * (V.Sell[rarity] or 0) * factor
 	end
 	return scrap, credits
 end
@@ -170,6 +171,8 @@ function ConfigValidator.check(configs: any?): { string }
 			fail(`{where}: Cost.Amount must be a whole number >= 1`)
 		elseif c.Currencies.Info[pool.Cost.Currency].RobuxPurchasable and pool.PaidRandom ~= true then
 			fail(`{where}: costs a Robux-purchasable currency, so PaidRandom must be true`)
+		elseif pool.Cost.Currency == "Scrap" and pool.SalvageOnly ~= true then
+			fail(`{where}: costs Scrap, which has no limit, so SalvageOnly must be true (its parts can't be sold for Credits)`)
 		end
 		local weights = pool.RarityWeights or R.DefaultWeights
 		local total = 0
@@ -367,6 +370,21 @@ function ConfigValidator.check(configs: any?): { string }
 		local slots = U.LoadoutSlots
 		if isFinite(bonus.Loadouts) and slots and Inv.BaseLoadouts + slots.MaxLevel * slots.PerLevel + bonus.Loadouts > Inv.MaxLoadouts then
 			fail("Inventory: BaseLoadouts + all LoadoutSlots upgrades + MaxBonus.Loadouts is over MaxLoadouts")
+		end
+	end
+
+	-- Welding stations: every level must be a jump the player notices, and dearer than the last.
+	local W = c.Weld
+	if W then
+		for i, level in W.Levels do
+			local before = W.Levels[i - 1]
+			if not isFinite(level.Bonus) or level.Bonus < 0 then
+				fail(`Weld: level {i} needs a Bonus of at least 0`)
+			elseif before and (not isFinite(level.Cost) or level.Cost % 1 ~= 0 or level.Cost <= (before.Cost or 0) or level.Cost > c.Currencies.MaxTransaction) then
+				fail(`Weld: level {i} needs a whole Cost above the level before`)
+			elseif before and 1 + level.Bonus < 1.5 * (1 + before.Bonus) then
+				fail(`Weld: level {i} must make at least 1.5 times the Scrap of the level before`)
+			end
 		end
 	end
 

@@ -5,7 +5,7 @@
 --   local p = kit:join()                  -- loaded fake player, known to the economy
 --   kit.eco.Upgrades:Buy(p, "ClickPower", 0)
 --   kit:tick(5)                           -- 5 seconds pass, one Tick per second
---   kit:notices(p, "Milestone")           -- notices of one type sent to p
+--   kit:notices(p, "BattleReward")        -- notices of one type sent to p
 --   kit.combat                            -- .battles (started), :finish(i, winnerSide | "Draw")
 --   kit.boards[storeName][userId]         -- shared leaderboard contents
 --   kit.passes[userId][passId] = true     -- what "Roblox" says the player owns

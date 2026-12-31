@@ -8,15 +8,15 @@
 
 	  ProgressionRoot.configs() -> the shipped configs (for build and EconomyValidator)
 	  ProgressionRoot.build(env) -> root
-	    root.Upgrades, .Machines, .Milestones, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Market, .Store, .Missions,
-	         .Cosmetics, .Achievements, .Stats
+	    root.Upgrades, .Machines, .Titles, .Battles, .Seasons, .Boards, .Tournaments, .Trades, .Market, .Store,
+	         .Cosmetics, .Stats
 	    root:PlayerLoaded(player)            data is ready
 	    root:PlayerReleasing(player)         leaving, before Core's final save; never yields
 	    root:Forget(player)                  gone
 	    root:DataChanged(player, area), :CurrencyChanged(...), :InventoryChanged(player, change), :BattleFinished(player, outcome)
 	    root:Modifier(player, kind)          for ModifierService.RegisterSource; never yields
 	    root:Tick()                          about once a second
-	    root:GetOverview(player)             goals, machines and active bonuses in one reply
+	    root:GetOverview(player)             titles, collection, machines and active bonuses in one reply
 
 	env.core is the only way these services touch Core:
 	  isLoaded(p)  area(p, name) -> frozen copy?  update(p, name, fn)  now()  rng  log(message)
@@ -34,7 +34,8 @@ local Config = ReplicatedStorage.Config
 
 local UpgradeService = require(script.Parent.UpgradeService)
 local MachineProgressionService = require(script.Parent.MachineProgressionService)
-local MilestoneService = require(script.Parent.MilestoneService)
+local TitleService = require(script.Parent.TitleService)
+local StarterKit = require(script.Parent.StarterKit)
 local BattleRewardService = require(script.Parent.BattleRewardService)
 local SeasonService = require(script.Parent.SeasonService)
 local LeaderboardService = require(script.Parent.LeaderboardService)
@@ -42,9 +43,7 @@ local TournamentService = require(script.Parent.TournamentService)
 local TradeService = require(script.Parent.TradeService)
 local MarketService = require(script.Parent.MarketService)
 local StoreService = require(script.Parent.StoreService)
-local MissionService = require(script.Parent.MissionService)
 local CosmeticService = require(script.Parent.CosmeticService)
-local AchievementService = require(script.Parent.AchievementService)
 local PlayerStatsService = require(script.Parent.PlayerStatsService)
 
 export type Env = {
@@ -65,11 +64,9 @@ export type Env = {
 	marketStore: any?, -- MarketService deps.store; nil = the market is closed
 	newId: () -> string,
 	friendBonus: ((player: any) -> number)?,
-	-- Emotes and achievements; without these emotes aren't shown and weather doesn't count.
+	-- Emotes; without these they aren't shown.
 	canEmote: ((player: any) -> boolean)?,
 	showEmote: ((player: any, id: string) -> ())?,
-	dancersNear: ((player: any) -> number)?,
-	weather: (() -> string?)?,
 	-- For the public stats cards (PlayerStatsService); without them only players in this server can be looked up.
 	statsStore: any?,
 	userIdOf: ((name: string) -> number?)?,
@@ -79,8 +76,8 @@ export type Env = {
 local Root = {}
 Root.__index = Root
 
--- Areas whose changes can finish a goal.
-local GOAL_AREAS = { Stats = true, Collection = true, Robots = true, Progression = true, Tournaments = true, Inventory = true }
+-- Areas whose changes can raise an all-time score or make room for the starter kit.
+local WATCHED_AREAS = { Stats = true, Collection = true, Robots = true, Progression = true, Tournaments = true, Inventory = true }
 
 function Root.build(env: Env)
 	local core, configs = env.core, env.configs
@@ -104,19 +101,17 @@ function Root.build(env: Env)
 		getPlayer = env.getPlayer,
 		saveNow = env.saveNow,
 		passesChanged = function(player)
-			self.Milestones:RefreshTitle(player)
+			self.Titles:RefreshTitle(player)
 			notify(player, { Type = "PassesChanged" })
 		end,
 		notify = notify,
 	})
-	self.Milestones = MilestoneService.new({
+	self.Titles = TitleService.new({
 		core = core,
-		milestones = configs.Milestones,
 		ownsPass = function(player, key)
 			return self.Store:HasPass(player, key)
 		end,
 		setTitle = env.setTitle,
-		notify = notify,
 	})
 	self.Machines = MachineProgressionService.new({
 		core = core,
@@ -139,7 +134,6 @@ function Root.build(env: Env)
 		season = env.season,
 		store = env.boardStore,
 		getNames = env.getNames,
-		notify = notify,
 	})
 	self.Seasons = SeasonService.new({
 		core = core,
@@ -148,7 +142,6 @@ function Root.build(env: Env)
 		submitEarned = function(player, key, total)
 			self.Boards:SubmitSeason(player, key, total)
 		end,
-		notify = notify,
 	})
 	self.Battles = BattleRewardService.new({
 		core = core,
@@ -167,7 +160,6 @@ function Root.build(env: Env)
 		end,
 		notify = notify,
 	})
-	self.Missions = MissionService.new({ core = core, config = configs.Missions, season = env.season, notify = notify })
 	self.Cosmetics = CosmeticService.new({
 		core = core,
 		config = configs.Cosmetics,
@@ -179,17 +171,6 @@ function Root.build(env: Env)
 			return true
 		end,
 		showEmote = env.showEmote or function() end,
-		dancersNear = env.dancersNear or function()
-			return 0
-		end,
-	})
-	self.Achievements = AchievementService.new({
-		core = core,
-		config = configs.Achievements,
-		weather = env.weather or function()
-			return nil
-		end,
-		notify = notify,
 	})
 	self.Tournaments = TournamentService.new({
 		core = core,
@@ -249,10 +230,7 @@ function Root.configs(): any
 		MachineProgression = require(Config.MachineProgression),
 		BattleRewards = require(Config.BattleRewards),
 		BossDrops = require(Config.BossDrops),
-		Missions = require(Config.Missions),
 		Cosmetics = require(Config.Cosmetics),
-		Achievements = require(Config.Achievements),
-		Milestones = require(Config.Milestones),
 		Leaderboards = require(Config.Leaderboards),
 		PlayerStats = require(Config.PlayerStats),
 		Tournaments = require(Config.Tournaments),
@@ -274,10 +252,10 @@ function Root.PlayerLoaded(self: any, player: any)
 	end
 	self.Store:PlayerLoaded(player)
 	self.Market:Track(player)
-	self.Milestones:RefreshTitle(player)
+	self.Titles:RefreshTitle(player)
 	-- Parts owned before mutations were tracked.
 	for _, component in core.components(player) or {} do
-		self.Milestones:Track(player, component)
+		self.Titles:Track(player, component)
 	end
 	self._dirty[player] = true
 end
@@ -289,7 +267,7 @@ end
 
 function Root.Forget(self: any, player: any)
 	self._dirty[player] = nil
-	for _, service in { self.Upgrades, self.Machines, self.Milestones, self.Battles, self.Boards, self.Store, self.Missions, self.Market, self.Cosmetics, self.Achievements } :: { any } do
+	for _, service in { self.Upgrades, self.Machines, self.Battles, self.Store, self.Market, self.Cosmetics } :: { any } do
 		service:Forget(player)
 	end
 end
@@ -298,14 +276,12 @@ end
 
 function Root.DataChanged(self: any, player: any, area: string)
 	self.Upgrades:Invalidate(player, area)
-	self.Milestones:Invalidate(player, area)
-	if GOAL_AREAS[area] then
+	if WATCHED_AREAS[area] then
 		self._dirty[player] = true
 	end
 end
 
-function Root.CurrencyChanged(self: any, player: any, currency: string, delta: number, _balance: number, reason: string)
-	self.Achievements:Currency(player, currency, delta, reason)
+function Root.CurrencyChanged(self: any, player: any, currency: string, delta: number, _balance: number, _reason: string)
 	if currency == "EventTokens" and delta > 0 then
 		self.Seasons:Earned(player, delta)
 	end
@@ -313,24 +289,20 @@ end
 
 function Root.InventoryChanged(self: any, player: any, change: any)
 	for _, component in change.Added do
-		self.Achievements:Part(player, component)
-		self.Milestones:Track(player, component)
+		self.Titles:Track(player, component)
 	end
 end
 
 function Root.BattleFinished(self: any, player: any, outcome: any)
-	self.Achievements:Battle(player, outcome)
 	if not self.Tournaments:OnOutcome(player, outcome) then
 		self.Battles:OnBattle(player, outcome)
 	end
 end
 
--- One modifier source for Core: upgrades, milestones and passes.
+-- One modifier source for Core: upgrades and passes.
 function Root.Modifier(self: any, player: any, kind: string): (number, number)
 	local add, mult = self.Store:Modifier(player, kind)
-	if kind == "Luck" then
-		add += self.Milestones:GetLuck(player)
-	elseif kind == "ClickScrap" then
+	if kind == "ClickScrap" then
 		add += self.Upgrades:ClickBonus(player)
 		mult *= self.Upgrades:ClickMultiplier(player)
 	end
@@ -352,20 +324,17 @@ function Root.Tick(self: any)
 	local dirty = self._dirty
 	self._dirty = {}
 	for player in dirty do
-		run("milestones", self.Milestones.Check, self.Milestones, player)
-		run("quests", self.Seasons.Check, self.Seasons, player)
-		run("missions", self.Missions.Check, self.Missions, player)
-		run("achievements", self.Achievements.Check, self.Achievements, player)
+		run("starter kit", StarterKit.check, self._env.core, player)
 		run("boards", self.Boards.SubmitAllTime, self.Boards, player)
 	end
 end
 
 ---------------------------------------------------------------- Overview
 
--- Everything the player is working toward and every bonus that is active, for the home screen.
+-- What the player owns, what comes next and every bonus that is active.
 function Root.GetOverview(self: any, player: any): any?
 	local core = self._env.core
-	local progress = self.Milestones:GetState(player)
+	local progress = self.Titles:GetState(player)
 	if progress == nil then
 		return nil
 	end
@@ -392,13 +361,12 @@ function Root.GetOverview(self: any, player: any): any?
 		Progress = progress,
 		Machines = machines.Machines,
 		Production = machines.Production,
-		Next = { Milestones = progress.Goals, Machine = nextMachine, Upgrade = nextUpgrade and nextUpgrade.Item },
+		Next = { Machine = nextMachine, Upgrade = nextUpgrade and nextUpgrade.Item },
 		Luck = {
 			Total = luck,
 			-- Core's parts: Upgrades, Boosts, Collection, EventsAdd/Multiply (weather, events, season), SourcesAdd/Multiply.
 			Breakdown = breakdown,
 			-- What Sources is made of.
-			Milestones = self.Milestones:GetLuck(player),
 			PassAdd = passAdd,
 			PassMultiply = passMult,
 		},

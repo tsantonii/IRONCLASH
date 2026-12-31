@@ -79,6 +79,7 @@ PartEconomy.Repair = {
 --   qualityFactor   = QualityBase + QualitySpan * Quality              (x0.9 .. x1.1)
 --   mutationFactor  = MutationBonus if the part has a mutation (finish), else 1
 -- Selling also refunds UpgradeRefund of the Credits spent upgrading the part.
+-- Parts from a SalvageOnly machine (Config.LootPools: the Scrap Heap) sell for that refund only.
 PartEconomy.Value = {
 	Salvage = {
 		Common = 20,
@@ -129,7 +130,7 @@ PartEconomy.Value = {
 	MaxReturnRoundTrip = 0.5,
 }
 
--- Collection achievements: the first time a player gets a part line (definition) at a rarity
+-- Collection reward: the first time a player gets a part line (definition) at a rarity
 -- they have never had for it, they earn Credits. Paid once per definition and rarity.
 -- A small extra on top of the part itself: a common find pays less than a won fight, a legendary one less than a Foundry.
 PartEconomy.Discovery = {

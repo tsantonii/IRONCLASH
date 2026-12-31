@@ -95,7 +95,7 @@ local function show(offer: any)
 	local white, black = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
 	local top, bottom = offer.Colors[1], offer.Colors[2]
 	local price = Store.GetPrice(offer.Kind, offer.Key) :: number
-	local home = if Ui.isTouch() then UDim2.new(1, -112, 0.42, 0) else UDim2.new(1, -124, 1, -84)
+	local home = if Ui.isTouch() then UDim2.new(1, -112, 0.42, 0) else UDim2.new(1, -124, 1, -47)
 
 	local holder: Frame = Ui.make("Frame", { Name = "StationOffer", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = home + UDim2.fromOffset(300, 0), Size = UDim2.fromOffset(200, 60), Rotation = TILT, Parent = gui })
 	Ui.make("UIScale", { Parent = holder })

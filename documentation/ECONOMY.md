@@ -6,7 +6,7 @@ Owner: Person 4. Code: `src/ServerScriptService/Progression`. Every number lives
 
 ## 1. The loop
 
-Weld for Scrap → open machines → upgrade → build a robot → fight for Credits and Cores → unlock better machines → repeat. `Progression_GetOverview` always returns a next milestone per group, the next machine and the closest upgrade.
+Weld for Scrap → open machines → upgrade → build a robot → fight for Credits and Cores → unlock better machines → repeat. `Progression_GetOverview` always returns the next machine and the closest upgrade.
 
 Measured in one scripted Studio session (an automated clicker, so treat it as a best case): first reward after 2 s, first machine and a complete robot at 15 s, first win at 35 s.
 
@@ -14,10 +14,10 @@ Measured in one scripted Studio session (an automated clicker, so treat it as a 
 
 | | Comes from | Goes to |
 |---|---|---|
-| **Scrap** | clicks, Auto-Scavenger, PvE, salvage, milestones, daily rewards, season shop | Scrap Heap (250), Scrap upgrades, welding station levels, part repairs |
-| **Credits** | PvE, PvP, tournaments, selling parts, discoveries, milestones, weekly prizes | Foundry (50), Credit upgrades, part upgrades, cup fees, parts shop |
-| **Cores** | first boss clears (26 in total), milestones, weekly prizes, cups, season shop, Robux packs | Core Vault (10), Collection Bonus |
-| **Event Tokens** | battles (150 a day), season quests, Season Cup | season shop, Event Crate (switched off) |
+| **Scrap** | welding, Auto-Scavenger, PvE, salvage, season shop | Scrap Heap (250), Scrap upgrades, welding station levels, part repairs |
+| **Credits** | PvE, PvP, tournaments, selling parts, first finds | Foundry (50), Credit upgrades, part upgrades, cup fees, parts shop |
+| **Cores** | first boss clears, one per repeat boss win (up to 4 a day), cups, season shop, Robux packs | Core Vault (10), Collection Bonus |
+| **Event Tokens** | fights in a season (6 per PvE win, 12 per PvP win, 300 a day), Season Cup | season shop, Season Forge |
 
 Brakes on inflation: upgrade prices grow 12% to 150% per level and stop at a maximum; PvP pays at most 40 battles a day and 5 against one opponent; sponsored cup money is paid 12 times a day; 10% of cup fees leave the game. Every change is sent to Roblox's economy analytics (Creator Dashboard), summed per minute. Use that, not opinions, to tune.
 
@@ -54,11 +54,13 @@ Price of level *L* + 1 = floor(Base × Growth^L). Levels can't be skipped or for
 
 A new machine (Cyber Forge, Nuclear Reactor, Omega Machine) = an entry in `LootPools` and one in `MachineProgression`. Without the second it stays locked. The production line opens one chosen machine by itself at its normal price; it never uses a paid random machine.
 
-Core rolls everything. Person 4 only adds luck through one modifier source: milestones (+0.08 in all) and the 2x Luck pass. The upgrade, boosts, weather, events and collection luck are Core's. The overview shows each part. Core caps luck at 10. Luck for one machine only is now possible (contracts 15.5 and section 8): a boost or event modifier with a `Pool`, or a source that returns a bonus only for one pool. Nothing in the store uses it yet.
+Core rolls everything. Person 4 only adds luck through one modifier source: the 2x Luck pass. The upgrade, boosts, weather, events and collection luck are Core's. The overview shows each part. Core caps luck at 10. Luck for one machine only is now possible (contracts 15.5 and section 8): a boost or event modifier with a `Pool`, or a source that returns a bonus only for one pool. Nothing in the store uses it yet.
 
 **Parts shop** (`Config.PartShop`): six parts for Credits, new ones every 5 minutes. About one restock in six has a Mythic or better, one in twenty a Divine or better, one in a hundred a Celestial or better. Base prices: Uncommon 100, Rare 190, Epic 500, Legendary 1,800, Exotic 4,500, Mythic 10,000, Divine 40,000, Celestial 130,000, Ascendant 350,000; condition, mutation, look and special parts change them. A test checks that no part sells for more than it costs, first-find reward included.
 
-**Welding station**: twelve levels, instant, 400 Scrap to 9,000,000 Scrap, +25% to +800% Scrap per weld.
+**Welding station** (`Config.Weld`): twelve levels, instant. A level multiplies the whole weld, on top of every other bonus: x1, 2, 4, 7, 12, 20, 35, 60, 100, 170, 280, 450. Prices from level 2: 300, 2K, 12K, 75K, 400K, 2M, 9M, 35M, 130M, 450M, 1.5B Scrap. Tests and `ConfigValidator` keep every level at least 1.5 times the one before.
+
+**Scrap Heap parts can be salvaged, not sold** (`LootPools.ScrapHeap.SalvageOnly`). A good station makes Scrap without end, so selling those parts would pay hundreds of times what fights do. A trade or a sale on the market doesn't change it. Every machine paid with Scrap must have the rule (`ConfigValidator`). Credits spent on upgrading such a part still refund half.
 
 ## 5. Tournaments
 
@@ -87,11 +89,11 @@ Weekly (resets Monday 00:00 UTC, prizes 15 minutes later or on the next visit), 
 
 ### Public stats and net worth
 
-The Players screen shows anyone's card: fights, win rates, streaks, net worth, collection, robot and time played. Net worth is in Credits: money at the rates in `Config.PlayerStats`, parts at their sell value and controllers at half their price. It is only shown and ranked. Losses against challenges are counted from this update on, so older players' win rates start from what was already saved.
+The Players screen shows anyone's card: fights, win rates, streaks, net worth, collection, robot and time played. Net worth is in Credits: money at the rates in `Config.PlayerStats`, parts at their sell value and controllers at half their price. Scrap doesn't count. It is only shown and ranked. Losses against challenges are counted from this update on, so older players' win rates start from what was already saved.
 
-## 6b. Gifts: week and month
+## 6b. Removed on 2026-12-31
 
-Numbers in `Config.DailyRewards`. One gift a day (UTC). The week has seven gifts and starts over every Monday; the month adds five bigger gifts for the number of days claimed and starts over on the 1st. Gifts not collected by then are gone.
+The Achievement Book, the daily, weekly and monthly gifts, missions, milestones, season goals and the weekly leaderboard prizes are gone (the owner's call: a simpler game). Their income moved into fights: see `Config.BattleRewards`. Old save fields stay in the profile and are not read. $1 The tutorial fight pays `BattleRewards.Tutorial` (300 Scrap) once per player, enough for the first station upgrade; `Progression.FirstFight` remembers it.
 
 ## 6c. Controllers
 
@@ -160,18 +162,18 @@ Selling Cores makes the Core Vault a paid random item. Core already treats it as
 
 Not built yet: Extra Loadouts and Premium Storage (Core's hooks now exist: `LoadoutService.SetBonusLoadouts` and `InventoryService.SetBonusCapacity`, contracts 15.5, so only the pass entries and StoreService wiring are left), and reroll or refinement tokens (still need Core). No pass raises robot stats.
 
-## 8b. Cosmetics and the Achievement Book
+## 8b. Cosmetics and titles
 
 - **Cosmetics are only for show.** Emotes, KO finishers and victory cutscenes: `Config.Cosmetics`.
 - **Crates** cost Credits: Dance 60, Knockout 90, Spotlight 120. One you already have pays 25, 40 or 50 back, and after three of those in a row the next is new for sure. Luck doesn't change them. Credits can't be bought with Robux, so they are not paid random items.
 - **Robux packs**: Dance Floor, Finisher and Showstopper, three named exclusives each, never random. **To put them on sale** create the three passes on the Creator Dashboard and paste their ids into `Config.Store`; until then the store hides them.
-- **Some are only in the Achievement Book** (`Config.Achievements`): 39 quests paying Scrap, Credits, Cores, parts and titles by difficulty.
+- **Titles** (`Config.Titles`, `TitleService`) come from collecting, fights, cups and seasons. Titles of the old Achievement Book are retired: who has one keeps it. Players pick one on their own card in the Players screen.
 
 ## 9. Seasons
 
-Dates, names and looks are Person 3's (`Config.World.Seasons`). `Config.SeasonalEconomy` holds what each season sells and asks for, found by the season's `ShopId` and `QuestSetId`; no service mentions a season by name. Bought limits, quests and the season board restart each run. Leftover tokens are kept.
+Dates, names and looks are Person 3's (`Config.World.Seasons`). `Config.SeasonalEconomy` holds what each season sells, found by the season's `ShopId`; no service mentions a season by name. Bought limits and the season board restart each run. Leftover tokens are kept.
 
-New season: add it to Person 3's file, add its shop and quests here, and optionally set a `TournamentId`.
+New season: add it to Person 3's file, add its shop here, and optionally set a `TournamentId`.
 
 ## 10. For Person 3 (screens)
 
@@ -179,13 +181,12 @@ Use `Shared.ProgressionClient`; each call returns `{ ok, Value }` or `{ ok = fal
 
 | Screen | Call | `Value` |
 |---|---|---|
-| Home | `GetOverview()` | `Next = { Milestones, Machine?, Upgrade? }`, `Progress`, `Machines`, `Production`, `Luck`, `Boosts`, `Week` |
+| Home | `GetOverview()` | `Next = { Machine?, Upgrade? }`, `Machines`, `Production`, `Luck`, `Boosts`, `Week` |
 | Upgrades | `GetUpgrades()`, `BuyUpgrade(id, level)` | list of `Id, DisplayName, Description, Unit, Level, MaxLevel, Value, NextValue?, Currency, Cost?, Unlocked, Requires, CanAfford` |
 | Machines | `GetOverview().Machines`, `SetProduction(poolId?)` | `PoolId, Cost, Unlocked, Requires`; production `Unlocked, Seconds, PoolId, NextIn` |
-| Milestones, titles | `GetOverview().Progress`, `EquipTitle(id?)` | `Milestones, Goals, Collection, Unlocks, Title`. Worn title: the player attribute `Title` |
-| Achievement Book | `GetAchievements()`, `ClaimAchievement(id)` | `Achievements, Ready` |
+| Titles | `GetTitles()`, `EquipTitle(id?)` | `Worn?, Titles = { { Id, DisplayName, Rarity? } }`, only what the player owns. Worn title: the player attribute `Title` |
 | Cosmetics, emotes | `GetCosmetics()`, `EquipCosmetic(id)`, `SetEmoteSlot(slot, id?)`, `OpenCosmeticCrate(id)`, `Emote(id)`, `StopEmote()` | `Owned, Equipped, Wheel, Crates` |
-| Season | `GetSeason()`, `BuySeasonItem(id)` | `Active, DisplayName, CurrencyName, EndsAt, Balance, Shop, Quests` |
+| Season | `GetSeason()`, `BuySeasonItem(id)` | `Active, DisplayName, CurrencyName, EndsAt, Balance, Shop` |
 | Leaderboards | `GetLeaderboard(id)` | `DisplayName, ValueName, Entries = { { Rank, UserId, Name, Value } }, EndsAt?` |
 | Tournaments | `GetTournaments()`, `JoinTournament()`, `LeaveTournament()`, `OnTournament(fn)` | `View = { Registration?, NextOpensAt, Running, History }`, `Me`. Spectate with `CombatNet.Spectate(match.BattleId)` |
 | Store | `GetStore()`, `BuyStoreItem(kind, key)`, `GetPrice(kind, id)` | `Passes`, `Products`. Show nothing when both are empty |
@@ -198,7 +199,7 @@ Show `OnNotice` as pop-ups (types are listed in `ProgressionClient`). "stale" me
 
 ## 11. Data
 
-In Core's `Progression` area: `DailyReward` (existing), `Milestones, Mutations, Variants, Unlocks, Title, Counters, PvpDay, Weekly, Boards, Season, Trades, Market` (`Listings` = listed parts held for their seller, `Pending` = purchases being settled, `History`). In `Tournaments`: `Wins, Played, LastPaid, Day, Sponsored, History`. In `Entitlements`: `Receipts`. In `Upgrades`: five new ids. No schema change. Ids in configs are save data: never rename one.
+In Core's `Progression` area: `DailyRewards`, `Milestones`, `Missions` (old, not read any more), `Mutations, Variants, Unlocks, Title, Counters, PvpDay, Weekly, Boards, Season, Trades, Market` (`Listings` = listed parts held for their seller, `Pending` = purchases being settled, `History`). In `Tournaments`: `Wins, Played, LastPaid, Day, Sponsored, History`. In `Entitlements`: `Receipts`. In `Upgrades`: five new ids. No schema change. Ids in configs are save data: never rename one.
 
 ## 12. Tests
 

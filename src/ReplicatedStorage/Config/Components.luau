@@ -166,7 +166,7 @@ Components.PlainVariants = { Standard = true, Weathered = true }
 	  Line        what they have in common
 	  Boss        exclusive: only dropped by the boss of that campaign level (Config.BossDrops), which also wears it
 	  Contender   worn by the robot of that level, but any robot from level 21 that isn't a boss can drop it
-	  Season      only from that season's machine, missions and shop; tagged with the season's name
+	  Season      only from that season's machine and shop; tagged with the season's name
 	  Limited     only from the Limited Press while it is featured (Config.LimitedParts)
 	Every id has its own model in Shared.PartModels.
 ]]

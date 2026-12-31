@@ -69,13 +69,13 @@ return function(t)
 			end
 		end
 	end)
-	t.test("every Boss-tier opponent is a boss with mechanics and a longer time limit", function()
-		for level = 21, 25 do
+	t.test("every fifth opponent is a boss with mechanics and a longer time limit, and nobody else", function()
+		for level = 1, 60 do
 			local fighter, cfg = Opponents.Get(level)
-			expect.truthy(cfg.Boss); expect.truthy(#fighter.Mechanics > 0)
-			expect.equal(Opponents.MaxDuration(cfg), 75)
+			expect.equal(cfg.Boss, level % 5 == 0)
+			expect.equal(Opponents.MaxDuration(cfg), if cfg.Boss then 75 else 30)
+			if cfg.Boss then expect.truthy(#fighter.Mechanics > 0) end
 		end
-		expect.equal(Opponents.MaxDuration(select(2, Opponents.Get(2))), 30)
 	end)
 	t.test("boss fights last longer than ordinary fights", function()
 		local function avg(level, challenger)

@@ -45,8 +45,9 @@ return {
 	Combat_StartTutorial = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 2, PerSecond = 0.2 } },
 	-- () -> { ok, Value = { packet } }  every public battle in progress (spectator packets with Elapsed), for screens
 	Combat_GetFeed = { Kind = "Function", From = "Client", Args = {}, Rate = { Capacity = 3, PerSecond = 0.5 } },
-	-- (characterId) -> { ok, Value = body, err? }  a modelled robot body (about 80 KB), fetched when first shown
-	Combat_GetBody = { Kind = "Function", From = "Client", Args = { ID }, Rate = { Capacity = 8, PerSecond = 2 } },
+	-- (id) -> { ok, Value = body, err? }  a modelled robot body (about 80 KB) or one robot part (2 to 25 KB), fetched when
+	-- first shown; a page of part pictures asks for a dozen at once
+	Combat_GetBody = { Kind = "Function", From = "Client", Args = { ID }, Rate = { Capacity = 60, PerSecond = 15 } },
 
 	-- (fast) -> { ok, Value = { BattleId, Speed, Position, Votes } }  2x: how fast your own fight plays; PvP needs both
 	Combat_SetSpeed = { Kind = "Function", From = "Client", Args = { { Type = "boolean" } }, Rate = { Capacity = 5, PerSecond = 1 } },

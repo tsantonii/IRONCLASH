@@ -10,6 +10,8 @@
 	Saved in Progression:
 	  Counters = { PveWins, PveLosses, PvpWins, BossWins, Streak, BestStreak }
 	  PvpDay   = { Day, Paid, Opponents = { [userId] = paid battles today } }
+	  BossDay  = { Day, Cores }: Cores paid today for beating bosses again
+  FirstFight = true: the tutorial fight was paid
 	Notice: { Type = "BattleReward", BattleId, Rewards = { [currency] = amount }, Limited = true? }.
 	Limited means a daily PvP limit was reached, so nothing was paid.
 
@@ -123,6 +125,25 @@ function Class._takePvpSlot(self: any, player: any, opponentId: string): boolean
 	return allowed
 end
 
+-- Cores for beating a boss again, up to the daily limit.
+function Class._bossCores(self: any, player: any): number
+	local deps: Deps = self._deps
+	local config = deps.config.Pve
+	local today = math.floor(deps.core.now() / DAY)
+	local amount = 0
+	deps.core.update(player, "Progression", function(p)
+		local day = p.BossDay
+		if type(day) ~= "table" or day.Day ~= today then
+			day = { Day = today, Cores = 0 }
+		end
+		amount = math.clamp(config.RepeatBossCoresPerDay - day.Cores, 0, config.RepeatBossCores)
+		day.Cores += amount
+		p.BossDay = day
+		return p
+	end)
+	return amount
+end
+
 function Class._pve(self: any, player: any, outcome: any): { [string]: number }
 	local config = self._deps.config.Pve
 	local declared = outcome.DeclaredRewards or {}
@@ -133,10 +154,16 @@ function Class._pve(self: any, player: any, outcome: any): { [string]: number }
 			c.BossWins = (c.BossWins or 0) + 1
 		end
 	end)
+	local cores = 0
+	if outcome.FirstClear then
+		cores = config.FirstClearCores[tostring(outcome.Level)] or 0
+	elseif outcome.Boss then
+		cores = self:_bossCores(player)
+	end
 	return {
 		Scrap = math.floor((declared.Scrap or 0) * mult),
-		Credits = self:_credits(player, (declared.Credits or 0) * mult),
-		Cores = if outcome.FirstClear then config.FirstClearCores[tostring(outcome.Level)] or 0 else 0,
+		Credits = self:_credits(player, (declared.Credits or 0) * mult + config.WinCredits),
+		Cores = cores,
 	}
 end
 
@@ -167,6 +194,19 @@ function Class._pvp(self: any, player: any, outcome: any): (any?, number)
 	return { Credits = self:_credits(player, rates[result]) }, rates[result .. "Points"]
 end
 
+-- The tutorial fight's reward, or nil when this account already had it.
+function Class._firstFight(self: any, player: any): { [string]: number }?
+	local core = self._deps.core
+	if core.area(player, "Progression").FirstFight then
+		return nil
+	end
+	core.update(player, "Progression", function(p)
+		p.FirstFight = true
+		return p
+	end)
+	return table.clone(self._deps.config.Tutorial)
+end
+
 function Class.OnBattle(self: any, player: any, outcome: any)
 	local deps: Deps = self._deps
 	local core = deps.core
@@ -192,8 +232,10 @@ function Class.OnBattle(self: any, player: any, outcome: any)
 		end
 	elseif outcome.Mode == "Casual" then
 		pay, points = self:_pvp(player, outcome)
+	elseif outcome.Mode == "Tutorial" and outcome.Won then
+		pay = self:_firstFight(player)
 	end
-	-- Every other mode (Private, Challenge, Tutorial, anything new) pays nothing until someone decides it should.
+	-- Every other mode (Private, Challenge, anything new) pays nothing until someone decides it should.
 	if pay == nil then
 		return
 	end
@@ -204,7 +246,7 @@ function Class.OnBattle(self: any, player: any, outcome: any)
 			paid[currency] = amount
 		end
 	end
-	if outcome.Won then
+	if outcome.Won and outcome.Mode ~= "Tutorial" then
 		local tokens = deps.seasonBattle(player, outcome.Mode ~= "Pve")
 		if tokens > 0 then
 			paid.EventTokens = tokens

@@ -49,6 +49,7 @@
 	  CoreClient.EquipController(id?)                 -> { ok, err? }
 	  CoreClient.SalvageComponents({ uid, ... })      -> { ok, Scrap?, Count?, err? }
 	  CoreClient.SellComponents({ uid, ... })         -> { ok, Credits?, Count?, err? }
+	    Parts with PartMath.sellValue 0 (from the Scrap Heap) are kept, never sold; err "salvage_only" if all are.
 	      Up to Config.PartEconomy.Value.MaxBatch parts per call; locked or equipped parts
 	      make the whole request fail, so filter them out first.
 	  Prices and stat previews: require ReplicatedStorage.Shared.PartMath (upgradeCost,

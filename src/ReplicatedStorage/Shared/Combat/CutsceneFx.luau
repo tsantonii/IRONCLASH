@@ -7,7 +7,8 @@
 	the camera goes. The robots' motions are in CosmeticAnimations.
 
 	  local scene = CutsceneFx.new(id, {
-	      Parent = folder, Rig = the robot it is about, Shake = fn(0..1)?, Calm = true?  (Reduced Motion / few effects)
+	      Parent = folder, Rig = the robot it is about, Shake = fn(0..1)?, Calm = true?  (Reduced Motion / few effects),
+	      Sound = fn(name, volume)?, Grade = fn(color, seconds)?  (the arena takes on that colour for a while)
 	  })                                nil when the id has no effects (classic, unknown)
 	  scene:Step(dt)                    dt in fight time, so slow motion slows it too
 	  scene:Camera() -> (angle, distance, height)?   where to look from: angle in degrees round the robot, 0 = its
@@ -71,6 +72,18 @@ end
 function Scene:Shake(amount: number)
 	if self._shake then
 		self._shake(amount)
+	end
+end
+
+function Scene:Sound(name: string, volume: number?)
+	if self._sound then
+		self._sound(name, volume or 1)
+	end
+end
+
+function Scene:Grade(color: Color3, seconds: number)
+	if self._grade and not self.Calm then
+		self._grade(color, seconds)
 	end
 end
 
@@ -832,7 +845,7 @@ function CutsceneFx.new(id: any, opts: any): any?
 	self.Folder = Instance.new("Folder")
 	self.Folder.Name = "Cutscene"
 	self.Folder.Parent = opts.Parent
-	self._shake = opts.Shake
+	self._shake, self._sound, self._grade = opts.Shake, opts.Sound, opts.Grade
 	self._t = 0
 	self._later, self._during, self._tossed, self._follow = {}, {}, {}, {}
 	build(self)
@@ -913,5 +926,6 @@ function Scene:Destroy()
 end
 
 CutsceneFx.Ids = SCENES
+CutsceneFx.Cameras = CAMERA -- (BossScenes adds its own to both)
 
 return CutsceneFx

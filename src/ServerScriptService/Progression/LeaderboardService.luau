@@ -1,7 +1,7 @@
 --!strict
 --[[
 	LeaderboardService
-	Owner: Person 4 (Economy and Progression). Boards and prizes: Config.Leaderboards.
+	Owner: Person 4 (Economy and Progression). Boards: Config.Leaderboards.
 
 	Weekly, seasonal and all-time boards shared by every server. Scores come only from server code. Every
 	score here can only go up within its period, so a late write from an old server never lowers one.
@@ -13,23 +13,19 @@
 	  service:SubmitAllTime(player, slow?)       call when data changed; writes only what improved.
 	                                             slow = true: the boards marked Slow instead (once a minute)
 	  service:PlayerWeek(player) -> { Points, EndsAt }?
-	  service:Flush(all?) / :RefreshNext() / :Settle(player)   yield; run by ProgressionBootstrap's loops
+	  service:Flush(all?) / :RefreshNext()   yield; run by ProgressionBootstrap's loops
 
-	Weekly reset: Monday 00:00 UTC. Saved as Progression.Weekly = { Week, Points, Due = { { Week, Points } } }.
-	When a week ends it moves to Due; once its board has settled, the prize is paid the next time the player
-	is here, even weeks later. Lifetime stats live elsewhere and are never reset.
-	Notice: { Type = "WeeklyPrize", Week, Rank?, Points, Granted }.
+	Weekly reset: Monday 00:00 UTC. Saved as Progression.Weekly = { Week, Points }. Lifetime stats live elsewhere
+	and are never reset.
 
 	Stores are keyed by UserId (right-to-be-forgotten requests: delete that key in every store listed in
 	documentation/ECONOMY.md). Studio test players (UserId <= 0) are never written.
 ]]
 
 local Metrics = require(script.Parent.Metrics)
-local Rewards = require(script.Parent.Rewards)
 
 local DAY = 86400
 local WEEK = 7 * DAY
-local MAX_DUE = 8
 
 local Class = {}
 Class.__index = Class
@@ -41,7 +37,6 @@ export type Deps = {
 	-- { Raise(userId, value), Top(count) -> { { UserId, Value } } }, or nil if DataStores can't be used. May yield and error.
 	store: (name: string) -> any?,
 	getNames: (userIds: { number }) -> { [number]: string }, -- may yield
-	notify: (player: any, payload: any) -> (),
 }
 
 -- Weeks since Monday 1969-12-29 (1970-01-01 was a Thursday).
@@ -72,10 +67,8 @@ function Class.new(deps: Deps)
 		_stores = {} :: { [string]: any },
 		_names = {} :: { [number]: string },
 		_entries = {} :: { [string]: any }, -- [board id] = { Store, Entries, UpdatedAt }
-		_final = {} :: { [number]: { [number]: number } }, -- [week][UserId] = rank, read once after the week settled
 		_next = 0,
 		_wanted = nil :: string?, -- a board somebody opened before this server had read it
-		_settling = {} :: { [any]: boolean },
 		_flushing = false,
 	}, Class)
 end
@@ -103,7 +96,7 @@ function Class._submit(self: any, storeName: string, player: any, value: number)
 	self._names[userId] = player.DisplayName or player.Name
 end
 
--- The player's record for this week. Moves a finished week to Due first.
+-- The player's record for this week; a new week starts at 0.
 function Class._rollWeek(self: any, player: any): any
 	local core = self._deps.core
 	local week = weekOf(core.now())
@@ -112,15 +105,7 @@ function Class._rollWeek(self: any, player: any): any
 		return record
 	end
 	core.update(player, "Progression", function(p)
-		local old = p.Weekly
-		local due = old and old.Due or {}
-		if old and old.Points > 0 then
-			table.insert(due, { Week = old.Week, Points = old.Points })
-			while #due > MAX_DUE do
-				table.remove(due, 1)
-			end
-		end
-		p.Weekly = { Week = week, Points = 0, Due = due }
+		p.Weekly = { Week = week, Points = 0 }
 		return p
 	end)
 	return core.area(player, "Progression").Weekly
@@ -298,83 +283,6 @@ function Class.RefreshNext(self: any)
 		table.insert(entries, { Rank = rank, UserId = item.UserId, Name = self._names[item.UserId] or "Player", Value = item.Value })
 	end
 	self._entries[id] = { Store = storeName, Entries = entries, UpdatedAt = self._deps.core.now() }
-end
-
--- [UserId] = rank on a settled week's board, or nil if it can't be read right now. Yields.
-function Class._finalRanks(self: any, week: number): { [number]: number }?
-	if self._final[week] == nil then
-		local top = self:_read(weeklyStore(self._deps.config, week))
-		if top == nil then
-			return nil
-		end
-		local ranks = {}
-		for rank, item in top do
-			ranks[item.UserId] = rank
-		end
-		self._final[week] = ranks
-	end
-	return self._final[week]
-end
-
--- Pays the player's finished weeks whose board has settled. Yields while reading a board.
-function Class.Settle(self: any, player: any)
-	local deps: Deps = self._deps
-	local core = deps.core
-	if self._settling[player] or not core.isLoaded(player) then
-		return
-	end
-	local record = self:_rollWeek(player)
-	if #record.Due == 0 then
-		return
-	end
-	self._settling[player] = true
-	for _, due in record.Due do
-		if core.now() >= weekStart(due.Week + 1) + deps.config.Weekly.SettleDelaySeconds then
-			local ranks = self:_finalRanks(due.Week)
-			-- No list (DataStores down): it stays in Due and is tried again later.
-			if ranks and core.isLoaded(player) then
-				self:_payWeek(player, due, ranks[player.UserId])
-			end
-		end
-	end
-	self._settling[player] = nil
-end
-
-function Class._payWeek(self: any, player: any, due: any, rank: number?)
-	local deps: Deps = self._deps
-	local core = deps.core
-	local rewards: any = nil
-	if rank then
-		for _, tier in deps.config.Weekly.Prizes do
-			if rank <= tier.MaxRank then
-				rewards = tier.Rewards
-				break
-			end
-		end
-	end
-	if rewards == nil and due.Points >= deps.config.Weekly.Participation.MinPoints then
-		rewards = deps.config.Weekly.Participation.Rewards
-	end
-	-- Take it off the list first, in one update, so it can only ever be paid once.
-	local taken = false
-	core.update(player, "Progression", function(p)
-		for i, d in p.Weekly.Due do
-			if d.Week == due.Week then
-				table.remove(p.Weekly.Due, i)
-				taken = true
-				break
-			end
-		end
-		return p
-	end)
-	if taken and rewards then
-		local granted = Rewards.grant(core, player, rewards, "WeeklyPrize")
-		deps.notify(player, { Type = "WeeklyPrize", Week = due.Week, Rank = rank, Points = due.Points, Granted = granted })
-	end
-end
-
-function Class.Forget(self: any, player: any)
-	self._settling[player] = nil
 end
 
 return { new = Class.new, Class = Class, weekOf = weekOf, weekStart = weekStart }

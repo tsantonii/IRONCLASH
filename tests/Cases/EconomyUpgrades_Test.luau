@@ -1,4 +1,4 @@
--- Person 4: upgrades, machine unlocks, the production line, milestones and battle rewards, on the real wiring.
+-- Person 4: upgrades, machine unlocks, the production line, the starter kit, titles and battle rewards, on the real wiring.
 return function(t)
 	local ServerScriptService = game:GetService("ServerScriptService")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,6 +8,7 @@ return function(t)
 	local ProgressionRoot = require(Progression.ProgressionRoot)
 	local EconomyLog = require(Progression.EconomyLog)
 	local Upgrades = require(ReplicatedStorage.Config.Upgrades)
+	local BattleRewards = require(ReplicatedStorage.Config.BattleRewards)
 	local expect = t.expect
 
 	local function rich(kit)
@@ -227,23 +228,7 @@ return function(t)
 		expect.equal(kit.eco.Machines:GetState(p).Production.PoolId, nil)
 	end)
 
-	-- Milestones
-
-	t.test("a milestone pays once, whatever happens afterwards", function()
-		local kit = ProgressionTestKit.new()
-		local p = kit:join()
-		local before = kit:balance(p, "Scrap")
-		kit:set(p, "Stats", function(s)
-			s.TotalClicks = 10
-		end)
-		kit:tick(1)
-		expect.equal(kit:balance(p, "Scrap"), before + 250)
-		kit:set(p, "Stats", function(s)
-			s.TotalClicks = 11
-		end)
-		kit:tick(3)
-		expect.equal(kit:balance(p, "Scrap"), before + 250)
-	end)
+	-- The starter kit, the collection and titles
 
 	t.test("the first machine completes a robot: one part in every category", function()
 		local kit = ProgressionTestKit.new()
@@ -262,7 +247,28 @@ return function(t)
 		end
 	end)
 
-	t.test("a milestone waits for inventory space instead of losing its parts", function()
+	t.test("the starter kit comes once, also for players who got it as a milestone", function()
+		local kit = ProgressionTestKit.new()
+		local fresh, old = kit:join(), kit:join()
+		kit:set(old, "Progression", function(x)
+			x.Milestones = { FirstBuild = true }
+		end)
+		for _, p in { fresh, old } do
+			kit:set(p, "Stats", function(s)
+				s.MachinesOpened = 1
+			end)
+		end
+		kit:tick(3)
+		expect.equal(kit.core.count(fresh), 5)
+		expect.equal(kit.core.count(old), 0)
+		for _, c in kit.s.inventory:GetComponents(fresh) do
+			kit.s.inventory:SellComponents(fresh, { c.Uid })
+		end
+		kit:tick(3)
+		expect.equal(kit.core.count(fresh), 0)
+	end)
+
+	t.test("the starter kit waits for inventory space instead of losing its parts", function()
 		local kit = ProgressionTestKit.new()
 		local p = kit:join()
 		local room = kit.core.capacity
@@ -289,35 +295,43 @@ return function(t)
 			assert(kit.s.inventory:GrantSpecific(p, "Shell_Mk1", "Common", "Machine", { Mutation = mutation }))
 		end
 		find("None")
-		expect.equal(kit.eco.Milestones:GetState(p).Collection.MutationFinds, 0)
+		expect.equal(kit.eco.Titles:GetState(p).Collection.MutationFinds, 0)
 		find("Glitched")
 		find("Glitched")
-		expect.equal(kit.eco.Milestones:GetState(p).Collection.MutationFinds, 1)
+		expect.equal(kit.eco.Titles:GetState(p).Collection.MutationFinds, 1)
 	end)
 
-	t.test("a title can only be worn when it was earned", function()
+	t.test("only owned titles are listed and can be worn, also retired ones", function()
 		local kit = ProgressionTestKit.new()
 		local p = kit:join()
-		local ok, err = kit.eco.Milestones:EquipTitle(p, "RookieBuilder")
+		expect.equal(#kit.eco.Titles:GetTitles(p).Titles, 0)
+		local ok, err = kit.eco.Titles:EquipTitle(p, "RookieBuilder")
 		expect.falsy(ok)
 		expect.equal(err, "not_owned")
 		kit:set(p, "Progression", function(x)
-			x.Unlocks = { RookieBuilder = true }
+			x.Unlocks = { RookieBuilder = true, FistOfFury = true, SeasonBanner = true } -- the banner isn't a title
 		end)
-		expect.truthy(kit.eco.Milestones:EquipTitle(p, "RookieBuilder"))
-		expect.truthy(kit.titles[p])
+		expect.truthy(kit.eco.Titles:EquipTitle(p, "FistOfFury"))
+		expect.equal(kit.titles[p], "Mr. Fist of Fury")
+		local mine = kit.eco.Titles:GetTitles(p)
+		expect.equal(mine.Worn, "FistOfFury")
+		expect.equal(#mine.Titles, 2)
+		expect.equal(mine.Titles[1].Id, "FistOfFury") -- by name
+		expect.truthy(kit.eco.Titles:EquipTitle(p, nil))
+		expect.equal(kit.titles[p], nil)
+		expect.equal(kit.eco.Titles:GetTitles(p).Worn, nil)
 	end)
 
-	t.test("there is always a next goal for a new player", function()
+	t.test("a new player sees the next machine and the next upgrade", function()
 		local kit = ProgressionTestKit.new()
 		local overview = kit.eco:GetOverview(kit:join())
-		expect.truthy(#overview.Next.Milestones >= 1)
 		expect.truthy(overview.Next.Machine)
 		expect.truthy(overview.Next.Upgrade)
 	end)
 
 	-- Battles
 
+	local EXTRA, WIN = BattleRewards.Pve.WinCredits, BattleRewards.Pvp.Casual.Win
 	local function pve(id, level, firstClear)
 		return { BattleId = id, Mode = "Pve", Won = true, Level = level, FirstClear = firstClear, DeclaredRewards = { Scrap = 100, Credits = 10 } }
 	end
@@ -329,14 +343,15 @@ return function(t)
 		return o
 	end
 
-	t.test("a first clear pays four times, plus Cores on boss levels; a repeat pays once", function()
+	t.test("a first clear pays four times, plus Cores on boss levels; a repeat pays once; every win a little extra", function()
 		local kit = ProgressionTestKit.new()
+		kit.eco.Battles._deps.bossDrops = setmetatable({ chance = function() return 0 end }, { __index = require(ReplicatedStorage.Config.BossDrops) :: any }) -- a new part pays Credits too
 		local p = kit:join()
 		kit.eco:BattleFinished(p, pve("a", 5, true))
-		expect.equal(kit:balance(p, "Credits"), 40)
+		expect.equal(kit:balance(p, "Credits"), 40 + EXTRA)
 		expect.equal(kit:balance(p, "Cores"), 1)
 		kit.eco:BattleFinished(p, pve("b", 5, false))
-		expect.equal(kit:balance(p, "Credits"), 50)
+		expect.equal(kit:balance(p, "Credits"), 50 + 2 * EXTRA)
 		expect.equal(kit:balance(p, "Cores"), 1)
 	end)
 
@@ -345,7 +360,7 @@ return function(t)
 		local p = kit:join()
 		kit.eco:BattleFinished(p, pve("a", 1, false))
 		kit.eco:BattleFinished(p, pve("a", 1, false))
-		expect.equal(kit:balance(p, "Credits"), 10)
+		expect.equal(kit:balance(p, "Credits"), 10 + EXTRA)
 	end)
 
 	t.test("battles against the same opponent stop paying after the daily limit", function()
@@ -354,10 +369,10 @@ return function(t)
 		for i = 1, 8 do
 			kit.eco:BattleFinished(p, pvp("x" .. i, 77, true))
 		end
-		expect.equal(kit:balance(p, "Credits"), 5 * 8)
+		expect.equal(kit:balance(p, "Credits"), 5 * WIN)
 		kit.base.time += 86400
 		kit.eco:BattleFinished(p, pvp("next", 77, true))
-		expect.equal(kit:balance(p, "Credits"), 6 * 8)
+		expect.equal(kit:balance(p, "Credits"), 6 * WIN)
 	end)
 
 	t.test("walking out pays nothing and ends the win streak", function()
@@ -365,7 +380,7 @@ return function(t)
 		local p = kit:join()
 		kit.eco:BattleFinished(p, pvp("a", 1, true))
 		kit.eco:BattleFinished(p, pvp("b", 2, false, { Forfeit = true }))
-		expect.equal(kit:balance(p, "Credits"), 8)
+		expect.equal(kit:balance(p, "Credits"), WIN)
 		expect.equal(kit.core.area(p, "Progression").Counters.Streak, 0)
 		expect.equal(kit.core.area(p, "Progression").Counters.BestStreak, 1)
 	end)
@@ -373,7 +388,7 @@ return function(t)
 	t.test("private and unknown battle modes pay nothing", function()
 		local kit = ProgressionTestKit.new()
 		local p = kit:join()
-		for i, mode in { "Private", "Challenge", "Tutorial", "SomethingNew" } do
+		for i, mode in { "Private", "Challenge", "SomethingNew" } do
 			kit.eco:BattleFinished(p, { BattleId = "m" .. i, Mode = mode, Won = true, OpponentUserId = i })
 		end
 		expect.equal(kit:balance(p, "Credits"), 0)
@@ -386,7 +401,39 @@ return function(t)
 			u.CreditBonus = 20
 		end)
 		kit.eco:BattleFinished(p, pve("a", 1, false))
-		expect.equal(kit:balance(p, "Credits"), 12)
+		expect.equal(kit:balance(p, "Credits"), math.floor((10 + EXTRA) * 1.2))
+	end)
+
+	-- Old saves
+
+	t.test("a save from before the daily gift, missions, milestones and the Achievement Book went away still works", function()
+		local kit = ProgressionTestKit.new({ season = "Winter" })
+		local p = kit:join()
+		kit:set(p, "Progression", function(x)
+			x.DailyRewards = { LastDay = 20000, Streak = 6, Total = 40, Month = { Key = 5, Days = 12, Claimed = { [1] = true } } }
+			x.Missions = { Daily = { Period = 20000, Start = { BossWins = 1 }, Claimed = {} } }
+			x.Achievements = { KO50 = true }
+			x.Milestones = { FirstSparks = true, FirstBuild = true, Finds10 = true }
+			x.Seen = { Emotes = { Emote_Wave = true }, Shops = { FightClub = true } }
+			x.Counters = { KoWins = 60, StudsWalked = 5000, PveWins = 9, PvpWins = 2 }
+			x.Unlocks = { RookieBuilder = true }
+			x.Title = "RookieBuilder"
+			x.Weekly = { Week = 1, Points = 80, Due = { { Week = 0, Points = 50 } } } -- an unclaimed prize lapses
+		end)
+		local before = kit.core.area(p, "Progression")
+		kit.eco:PlayerLoaded(p)
+		kit:tick(3)
+		expect.equal(kit.titles[p], "Rookie Builder")
+		expect.equal(kit.eco.Boards:PlayerWeek(p).Points, 0)
+		expect.truthy(kit.eco:GetOverview(p))
+		kit.eco:BattleFinished(p, pve("a", 1, false))
+		for _, currency in { "Scrap", "Cores" } do
+			expect.equal(kit:balance(p, currency), if currency == "Scrap" then 100 else 0)
+		end
+		local after = kit.core.area(p, "Progression")
+		expect.deepEqual(after.Achievements, before.Achievements)
+		expect.deepEqual(after.DailyRewards, before.DailyRewards)
+		expect.equal(after.Counters.PveWins, 10)
 	end)
 
 	-- Analytics
