@@ -58,7 +58,7 @@ GlobalEvents.List = {
 	{
 		Id = "ScrapFrenzy",
 		DisplayName = "Scrap Frenzy",
-		Description = "2x scrap from clicking and auto-scavenging.",
+		Description = "2x Scrap from welding and auto-scavenging.",
 		Weight = 4,
 		Duration = 20 * 60,
 		Cooldown = 60 * 60,
@@ -80,7 +80,7 @@ GlobalEvents.List = {
 	{
 		Id = "OverdriveStorm",
 		DisplayName = "Overdrive Storm",
-		Description = "1.5x click scrap and 1.5x mutation chance.",
+		Description = "1.5x Scrap from welding and 1.5x mutation chance.",
 		Weight = 2,
 		Duration = 15 * 60,
 		Cooldown = 90 * 60,
@@ -198,7 +198,7 @@ GlobalEvents.List = {
 		Id = "GiftStorm",
 		Season = "Winter",
 		DisplayName = "Gift Storm",
-		Description = "It's raining gifts: 2x click scrap and +0.5 luck.",
+		Description = "It's raining gifts: 2x Scrap from welding and +0.5 luck.",
 		Weight = 3,
 		Duration = 15 * 60,
 		Cooldown = 90 * 60,

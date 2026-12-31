@@ -6,7 +6,7 @@
 	What battles pay. PvE amounts per level are declared by Person 2 (Config.CombatOpponents.Rewards);
 	this file adds the win and first-clear bonuses. PvP amounts and limits are all here.
 	Fights are the main way to earn Credits and, next to cups and the season shop, the way to earn Cores by playing.
-	Private, Challenge and Tutorial battles pay nothing: two friends could trade wins.
+	Private and Challenge battles pay nothing: two friends could trade wins. The tutorial fight pays once per account.
 ]]
 
 return {
@@ -21,6 +21,8 @@ return {
 		RepeatBossCores = 1,
 		RepeatBossCoresPerDay = 4,
 	},
+	-- The first fight, once: enough for the next tutorial step, the station's first upgrade (Config.Weld).
+	Tutorial = { Scrap = 300 } :: { [string]: number },
 	Pvp = {
 		Casual = { Win = 12, Draw = 6, Loss = 5, WinPoints = 5, DrawPoints = 2, LossPoints = 1 },
 		-- Paid PvP battles per UTC day, and paid battles against the same opponent per day.

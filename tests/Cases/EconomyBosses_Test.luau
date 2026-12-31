@@ -1,4 +1,4 @@
--- Person 4: what bosses drop, and the Cores for beating them again.
+-- Person 4: what bosses drop, the Cores for beating them again, and the first fight's reward.
 return function(t)
 	local expect = t.expect
 	local function find(name)
@@ -47,6 +47,17 @@ return function(t)
 		kit.base.time += 86400
 		win(5, true)
 		expect.equal(kit:balance(p, "Cores"), BattleRewards.Pve.RepeatBossCoresPerDay + BattleRewards.Pve.RepeatBossCores)
+	end)
+	t.test("the tutorial fight pays once, enough for the station's first upgrade", function()
+		local Weld = require(ReplicatedStorage.Config.Weld)
+		local kit = Kit.new(); local p = kit:join()
+		local before = kit:balance(p, "Scrap")
+		for i = 1, 3 do
+			kit.eco:BattleFinished(p, { BattleId = "t" .. i, Mode = "Tutorial", Won = true })
+		end
+		expect.equal(kit:balance(p, "Scrap") - before, BattleRewards.Tutorial.Scrap)
+		expect.truthy(BattleRewards.Tutorial.Scrap >= Weld.Levels[2].Cost)
+		expect.equal(#kit:notices(p, "BattleReward"), 1)
 	end)
 	t.test("only bosses drop parts, and luck raises the chance up to a limit", function()
 		expect.equal(BossDrops.part(3), nil)

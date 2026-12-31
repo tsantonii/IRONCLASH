@@ -23,6 +23,7 @@ local GameData = require(script.Parent.Lib.GameData)
 local Settings = require(script.Parent.Lib.Settings)
 local CurrencyIcon = require(script.Parent.Components.CurrencyIcon)
 local Click = require(ReplicatedStorage.Config.Click)
+local CoreClient = require(ReplicatedStorage.Shared.CoreClient)
 
 local P = Ui.P
 local WHITE = Color3.new(1, 1, 1)
@@ -126,7 +127,7 @@ function WeldMeter.Attach(button: TextButton)
 	local glow = Ui.stroke(button, HOT, 3, 1)
 
 	-- Your press is felt at once; the answer brings what it paid.
-	button.Activated:Connect(function()
+	CoreClient.Clicked:Connect(function()
 		if button.Visible then
 			fly(button, 3, if WeldMeter.Heat() >= 1 then HOT else P.NeonOrange)
 		end

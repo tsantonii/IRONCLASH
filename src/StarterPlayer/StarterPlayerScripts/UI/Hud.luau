@@ -60,6 +60,7 @@ local FIGHT_KEY = Enum.KeyCode.G
 
 local navButtons: { [string]: TextButton } = {}
 local fightButton: TextButton
+local HOLD_SECONDS = 0.16 -- between welds while WELD is held down
 local weldButton: TextButton
 local goButton: TextButton
 local upgradeButton: TextButton
@@ -175,9 +176,28 @@ end
 
 local function buildWelding()
 	weldButton = Ui.button({ Name = "Forge", Text = "WELD", Sound = "", Font = Theme.Fonts.Display, TextSize = 32, Visible = false, AnchorPoint = Vector2.new(0.5, 1), Parent = gui }, "Accent")
-	-- Only there while the player stands at their own station.
-	weldButton.Activated:Connect(function()
-		if Station.IsWelding() then
+	-- Only there while the player stands at their own station. Holding it welds on and on; quick taps are a bit faster.
+	local holding: InputObject? = nil
+	weldButton.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		holding = input
+		task.spawn(function()
+			while holding == input and gui.Enabled and weldButton.Visible and Station.IsWelding() do
+				GameData.RequestClick()
+				task.wait(HOLD_SECONDS)
+			end
+		end)
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input == holding or (holding and input.UserInputType == Enum.UserInputType.MouseButton1) then
+			holding = nil
+		end
+	end)
+	weldButton.Activated:Connect(function(input)
+		-- A gamepad or the keyboard; the mouse and fingers are handled above.
+		if input and input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch and Station.IsWelding() then
 			GameData.RequestClick()
 		end
 	end)

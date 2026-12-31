@@ -397,7 +397,7 @@ No schema change: all new saved tables are optional.
 
 ### 11c. Parts shop, new tiers, crowd sound **(Implemented by Person 2 across areas, v1.6: each owner please review your part)**
 
-- **Parts shop** (Persons 1, 4): `Core.PartShopService`, numbers in `Config.PartShop`. Six parts per server, new ones every 5 minutes by the clock, same for everyone there, never saved. `Core_GetShop()` -> `{ ok, Stock = { Window, EndsAt, Offers }, Bought }`, `Core_BuyShopPart(window, index)` -> `{ ok, Component?, err? }` (`restocked`, `bad_offer`, `bought`, `full`, `insufficient`), event `Core_ShopRestocked(stock)` to everyone. The part shown is the part sold, so it is not a paid random item. Bought parts have Source `Shop`. `Services/ShopStall` builds the stall, `World/ShopStall` fills it, `UI/Screens/Shop` sells.
+- **Parts shop** (Persons 1, 4): `Core.PartShopService`, numbers in `Config.PartShop`. Six parts per server, new ones every 5 minutes by the clock, same for everyone there, never saved. `Core_GetShop()` -> `{ ok, Stock = { Window, EndsAt, Offers }, Bought }`, `Core_BuyShopPart(window, index)` -> `{ ok, Component?, err? }` (`restocked`, `bad_offer`, `bought`, `full`, `insufficient`), event `Core_ShopRestocked(stock)` to everyone. The part shown is the part sold, so it is not a paid random item. Bought parts have Source `Shop`. `UI/Screens/Shop` sells (the stall on the map is gone since v1.16).
 - **Rarities** (Person 1): Exotic (after Legendary), Ascendant (after Seasonal) and Primordial (after Secret, serialized). `Order` numbers moved; ids did not, so saves are unaffected. Never store `Order`.
 - **Mutations** (Person 1): Molten, Cryogenic, Voltaic, Irradiated, Voidtouched, Radiant.
 - **Modifier kind `ShopLuck`** (Persons 1, 3): makes Legendary-or-better parts likelier in a restock. Global events only.
@@ -432,7 +432,7 @@ No schema change: the new saved tables in `Progression` are optional.
   - UI: `Components/PartAbility` shows a part's ability.
 - **Campaign** (Person 2): 60 levels in 12 tiers. Looks, moves and lines are in `Shared.Combat.Characters` and `RobotGear`; `BattleRewards.FirstClearCores` (Person 4) covers levels 35 to 60.
 - **Market** (Persons 1 and 4): a part on a robot can be listed and comes off every robot in the same change; a locked part is always refused. Core: `LoadoutService.UnequipEverywhere(player, uid)` and `InventoryService.TakeOut(..., { Unequip = true })`. Filters and sorting run on the client (`UI/Lib/PartFilter`, `UI/Components/FilterPanel`) over the 200 cheapest listings the server reads.
-- **World** (Person 3): six flying fight screens (`World/FlyingScreens`), rarity-coloured robot names, quieter steps. The HUD's station button and the "no friends" chip are gone.
+- **World** (Person 3): flying fight screens (four since v1.16) (`World/FlyingScreens`), rarity-coloured robot names, quieter steps. The HUD's station button and the "no friends" chip are gone.
 
 ### 11g. Timing circles, challenge modes, no ranked **(Implemented by Person 1 across areas, v1.10: each owner please review your part)**
 
@@ -441,7 +441,7 @@ No schema change: the new saved tables in `Progression` are optional.
 - **Timing circles** (Person 2): `Combat_HitCircle(kind, beat)` -> `{ ok, Value = { Applied }, err? }`. Events `Combat_BattleUpdate(update)` (the fight's own players and spectators) and `Combat_FeedUpdate(update)` (everyone) carry the changed rest of a fight; join it on with `Shared.Combat.BattlePatch`. **A battle packet can now change after it was sent**, so anything that keeps one must apply updates.
 - **Result card** (Person 3): `Shared.Combat.VictoryCard`. Rewards on it come from the `BattleReward` notice.
 - **Smaller collection rewards** (Person 4): first finds, collection milestones, collection luck and the Collection Bonus upgrade; numbers in `Config`. Rewards already paid stay paid.
-- **Map** (Person 3): the Showcase station (`InspectionBay`) is removed; the parts shop stands there. `Services/ShopStall` also removes the old station from a map built earlier.
+- **Map** (Person 3): the Showcase station (`InspectionBay`) is removed.
 
 
 ### 11h. Next fight, versus screen, best parts **(Implemented by Person 1 across areas, v1.11: each owner please review your part)**
@@ -456,7 +456,7 @@ No schema change: the new saved tables in `Progression` are optional.
 - `Combat_GetBody(characterId) -> { ok, Value = body, err? }`: a campaign robot's modelled body, about 80 KB, fetched by `Shared.Combat.MeshRobots` when that robot is first shown. Looks only. Others don't call it: `RobotRig.new({ Character = id }, ...)` does everything.
 - `RobotRig.ViewScale` (1 or more): how many times further back a picture's camera must stand to fit this robot. It can change once, when the body arrives. `PartIcon.robot` (Person 3, please review) and `VersusIntro` use it.
 - No change to fights, stats, saves or character ids. See documentation/ROBOT_MODELS.md.
-- v1.13: `Combat_GetBody` also takes a component's DefinitionId (players' parts are modelled too) and allows bursts of 60, 15 a second. `PartIcon` (Person 3, please review) and `World/Companions`, `World/ShopStall` show these models; how they are called is unchanged.
+- v1.13: `Combat_GetBody` also takes a component's DefinitionId (players' parts are modelled too) and allows bursts of 60, 15 a second. `PartIcon` (Person 3, please review) and `World/Companions` show these models; how they are called is unchanged.
 
 ### 11k. Bought inventory space **(Implemented by Person 1 for Person 4, v1.14)**
 
@@ -470,6 +470,21 @@ No schema change: the new saved tables in `Progression` are optional.
 - `Shared.Combat.FightChoreography` picks the knock-out and the victory from the `BattleId`, so the fight, the ring and the billboards show the same one. `World/FightStage` (Person 3, please review) uses it, and `FightDamage`, the armour that breaks off.
 - `RobotRig` gains `Surface`, `PutOn`, `TakeOff`, `SetLight`, `ClipOf`; nothing that was there changed. `CutsceneFx.new` takes `Sound` and `Grade` as well. `Config.Sounds.Library` layers may have a delay as their fourth number (`SoundKit`, Person 3, please review).
 - Later the same day: robots have ankles. Modelled shins are split into `ShinL/R` and `FootL/R` pieces when they are built (`MeshRobots`, `PartMeshes`), and `RobotRig` walks by itself from the way its base moves: `SetStride` stays but does nothing. `World/Companions` and `World/Dances` (Person 3, please review) use this; players' own characters keep their soles on the floor in dances too. Part ids `Extra_*` in `PartBodies` now include the wounds `FightDamage` shows.
+
+### 11m. A simpler game **(Implemented by Person 1 across areas, v1.16: each owner please review your part)**
+
+- **Removed** (Person 4): the Achievement Book, daily, weekly and monthly gifts, missions, milestones, season goals, weekly leaderboard prizes, and every remote that belonged to them. Their old save fields stay in the profile and are never read. Players keep what they earned; titles only the book gave are retired, and its four cosmetics are now in the crates.
+- **Titles** (Person 4): `Progression.TitleService` replaces `MilestoneService`. `Progression_GetTitles()`, `Progression_EquipTitle(id?)`; picked on your own card in Players.
+- **Welding levels** (Person 1): a level now multiplies ALL Scrap from welding, on top of every other bonus: x1, 2, 4, 7, 12, 20, 35, 60, 100, 170, 280, 450 (`Config.Weld`).
+- **Scrap Heap parts can only be salvaged** (Persons 1, 4): `LootPools.<id>.SalvageOnly`; the part remembers its machine in `SourceId`. `PartMath.salvageOnly(component)`; `sellValue` is 0 (or half the Credits spent on upgrading it) and selling answers `salvage_only`. The game never pays Credits for Scrap. Players may still trade them or sell them to each other on the market; the part stays salvage-only.
+- **First fight** (Person 4): the tutorial fight pays `BattleRewards.Tutorial` once. New optional field `Progression.FirstFight`.
+- **Map** (Person 3): the shop stations, the stall and the statue are gone. Screens open from the HUD only. Each player's own welding station stays. Rebuild the map with WorldBuilder.
+- **Events and boosts** (Person 3): icons at the bottom left (`UI/EffectIcons`) replace the bars and chips.
+- **Screens** (Person 3): one style for all, in `documentation/UI_STYLE.md`. New shared pieces: `CurrencyIcon.price` and `line`, `Components/ActionButton`, `PartGrid`, `PartPanel`, `Toast`, `Lib/ScreenKit`.
+- **Welding by holding** (Persons 1, 3): holding WELD sends the normal `Core_Click` every 0.16 s. The server's limits are unchanged.
+- **Robots** (Person 2): see documentation/FIGHT_ANIMATIONS.md for how arms, bodies and feet are kept out of each other. Looks only.
+
+No schema version change: all new saved fields are optional.
 
 ## 12. Proposals awaiting agreement *(Proposed)*
 
@@ -760,4 +775,5 @@ InventoryService.PutBack(player, component, reason, opts?) -> (ok, err?)
 | 1.12 | 2026-12-22 | Section 11i: modelled bodies for all 60 campaign robots, one new remote (`Combat_GetBody`), `RobotRig.ViewScale`. No schema change. |
 | 1.13 | 2026-12-22 | Section 11i: modelled meshes for players' 74 parts, served by `Combat_GetBody`. No new remote, no schema change. |
 | 1.14 | 2026-12-23 | Section 11k: `InventorySpace` rewards (store product), early client updates kept until the profile arrives. New optional field `Entitlements.InventorySpace`, no version change. |
-| 1.15 | 2026-12-23 | Section 11l: fight moves from Blender, choreographed finishes, armour damage, new saved setting `CameraShake`. No new remote, no version change. |
+$1
+| 1.16 | 2026-12-31 | Section 11m: achievements, gifts, missions and milestones removed, welding levels multiply all welding Scrap, Scrap Heap parts salvage-only, map without stations, effect icons, new screens and tutorial. Remotes removed, none changed; new optional field `Progression.FirstFight`. |

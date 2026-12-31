@@ -105,6 +105,11 @@ function EconomyValidator.check(c: any): { string }
 	if not whole(battle.Pve.RepeatBossCores, 0, 10) or not whole(battle.Pve.RepeatBossCoresPerDay, 0, 20) then
 		fail("BattleRewards.Pve: RepeatBossCores 0-10 and RepeatBossCoresPerDay 0-20")
 	end
+	for currency, amount in battle.Tutorial do
+		if currency == "Cores" or not whole(amount, 0, 100000) then
+			fail("BattleRewards.Tutorial: whole amounts, no Cores")
+		end
+	end
 	for _, mode in { "Casual" } do
 		for _, key in { "Win", "Draw", "Loss", "WinPoints", "DrawPoints", "LossPoints" } do
 			if not whole(battle.Pvp[mode] and battle.Pvp[mode][key], 0, 10000) then

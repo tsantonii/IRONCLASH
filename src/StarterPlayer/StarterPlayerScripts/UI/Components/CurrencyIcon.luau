@@ -122,8 +122,7 @@ function BUILD.Credits(root)
 	local glint = shine(coin, 0.5, 30)
 	return function(t)
 		glint(math.min(1, (t % 3.4) / 0.8))
-		local spin = (t % 7) / 0.9 -- one turn every seven seconds
-		coin.Size = UDim2.fromScale(0.96 * (if spin < 1 then math.max(0.06, math.abs(math.cos(spin * math.pi))) else 1), 0.96)
+		face.Rotation = 9 * math.sin(t * 1.4) -- it rocks; a spinning coin would be gone for a moment
 	end
 end
 

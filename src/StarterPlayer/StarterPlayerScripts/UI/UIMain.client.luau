@@ -172,6 +172,9 @@ GameData.Changed:Connect(function(what)
 	end
 end)
 WeldFx.LevelUp:Connect(function(level)
+	if ScreenManager.IsOpen("Station") then
+		return -- that screen shows it, and a banner would cover its Upgrade button
+	end
 	Announcer.Show({ Title = Weld.Levels[level].Name .. "!", Subtitle = "Station level " .. level .. ": more {Scrap} per weld", Accent = Color3.fromRGB(255, 160, 60), Icon = "⚒" })
 end)
 

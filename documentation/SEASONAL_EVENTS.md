@@ -28,7 +28,7 @@ When two windows overlap, the season with the higher `Priority` wins.
 - Small boosts through `Modifiers` in Core's format (for example Winter: Luck +0.1). WorldEventService pushes them into Core's EventModifierService, which applies them.
 
 **Person 4 (backend, reference ids only):**
-- Each season entry names `CurrencyId`, `ShopId`, `MachineId`, `QuestSetId`, `LoginRewardsId`, `LeaderboardId`, `TournamentId` and `BossId`.
+- Each season entry names `CurrencyId`, `ShopId`, `MachineId`, `LeaderboardId`, `TournamentId` and `BossId`.
 - These are **ids only**. Person 4 defines what they contain and checks `WorldEventService.IsSeasonActive(id)` on the server before selling or granting anything.
 
 ## Content plans

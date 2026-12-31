@@ -206,6 +206,9 @@ local function step(dt: number)
 			continue
 		end
 		local near = (fx.Point.WorldPosition - eye).Magnitude < FAR
+		if fx.Own then
+			(fx.Name.Parent :: BillboardGui).Enabled = model:GetAttribute("Welding") ~= true -- the sign has done its work
+		end
 		local on = near and model:GetAttribute("Welding") == true
 		fx.On += ((if on then 1 else 0) - fx.On) * (1 - math.exp(-dt * 12))
 		fx.Kick *= math.exp(-dt * 9)

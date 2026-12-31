@@ -621,6 +621,13 @@ function Screen.Refresh()
 	render()
 end
 
+-- Selling many is over once the screen was closed.
+function Screen.OnOpen()
+	if selecting then
+		setSelecting(false)
+	end
+end
+
 -- Shows one part the next time the screen opens (or now, when it is open).
 function Screen.Focus(uid: string?)
 	selectedUid = uid

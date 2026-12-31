@@ -11,6 +11,7 @@
 	  Counters = { PveWins, PveLosses, PvpWins, BossWins, Streak, BestStreak }
 	  PvpDay   = { Day, Paid, Opponents = { [userId] = paid battles today } }
 	  BossDay  = { Day, Cores }: Cores paid today for beating bosses again
+  FirstFight = true: the tutorial fight was paid
 	Notice: { Type = "BattleReward", BattleId, Rewards = { [currency] = amount }, Limited = true? }.
 	Limited means a daily PvP limit was reached, so nothing was paid.
 
@@ -198,6 +199,19 @@ function Class._pvp(self: any, player: any, outcome: any): (any?, number)
 	return { Credits = self:_credits(player, rates[result]) }, rates[result .. "Points"]
 end
 
+-- The tutorial fight's reward, or nil when this account already had it.
+function Class._firstFight(self: any, player: any): { [string]: number }?
+	local core = self._deps.core
+	if core.area(player, "Progression").FirstFight then
+		return nil
+	end
+	core.update(player, "Progression", function(p)
+		p.FirstFight = true
+		return p
+	end)
+	return table.clone(self._deps.config.Tutorial)
+end
+
 function Class.OnBattle(self: any, player: any, outcome: any)
 	local deps: Deps = self._deps
 	local core = deps.core
@@ -223,8 +237,10 @@ function Class.OnBattle(self: any, player: any, outcome: any)
 		end
 	elseif outcome.Mode == "Casual" then
 		pay, points = self:_pvp(player, outcome)
+	elseif outcome.Mode == "Tutorial" and outcome.Won then
+		pay = self:_firstFight(player)
 	end
-	-- Every other mode (Private, Challenge, Tutorial, anything new) pays nothing until someone decides it should.
+	-- Every other mode (Private, Challenge, anything new) pays nothing until someone decides it should.
 	if pay == nil then
 		return
 	end
@@ -235,7 +251,7 @@ function Class.OnBattle(self: any, player: any, outcome: any)
 			paid[currency] = amount
 		end
 	end
-	if outcome.Won then
+	if outcome.Won and outcome.Mode ~= "Tutorial" then
 		local tokens = deps.seasonBattle(player, outcome.Mode ~= "Pve")
 		if tokens > 0 then
 			paid.EventTokens = tokens

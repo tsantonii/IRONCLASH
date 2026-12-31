@@ -72,31 +72,12 @@ local function percent(value: number): string
 	return string.format("%+d%%", math.floor(value * 100 + 0.5))
 end
 
--- One modifier as a sentence: "+25% luck when crafting", "x2 {Scrap} from welding".
-local function sentence(kind: string, mode: string, value: number, look: string?): string
-	local much = if mode == "Add" then percent(value) else string.format("x%g", value)
-	if kind == "Luck" then
-		return much .. " luck when crafting"
-	elseif kind == "ClickScrap" then
-		return much .. " {Scrap} from welding"
-	elseif kind == "AutoScavenge" then
-		return much .. " automatic {Scrap}"
-	elseif kind == "MutationChance" then
-		return much .. " chance of a mutation"
-	elseif kind == "VariantChance" then
-		return much .. " chance of " .. (if look then look .. " parts" else "a special look")
-	elseif kind == "ShopLuck" then
-		return much .. " chance of rare parts in the shop"
-	end
-	return much .. " " .. kind
-end
-
 local function sentences(def: any): { string }
 	-- The description names the look a special-look bonus goes to ("Frozen parts are 3x more likely").
 	local look = string.match(def.Description or "", "(%u%a+) parts are")
 	local out = {}
 	for _, m in def.Modifiers or {} do
-		table.insert(out, sentence(m.Kind, m.Mode, m.Value, look))
+		table.insert(out, WorldState.Effect(m.Kind, m.Mode, m.Value, look))
 	end
 	return out
 end
@@ -153,7 +134,7 @@ local function collect(): { Effect }
 	end)
 	for _, entry in boosts do
 		local b = entry.Boost
-		table.insert(out, { Key = "Boost:" .. entry.Id, Icon = BOOST_ICONS[b.Kind] or "⬆", Accent = P.Gold, Name = boostName(entry.Id, b.Kind), Lines = { sentence(b.Kind, "Add", b.Value) }, EndsAt = b.ExpiresAt, Screen = "Store" })
+		table.insert(out, { Key = "Boost:" .. entry.Id, Icon = BOOST_ICONS[b.Kind] or "⬆", Accent = P.Gold, Name = boostName(entry.Id, b.Kind), Lines = { WorldState.Effect(b.Kind, "Add", b.Value) }, EndsAt = b.ExpiresAt, Screen = "Store" })
 	end
 	return out
 end

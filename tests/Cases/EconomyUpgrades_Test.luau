@@ -387,7 +387,7 @@ return function(t)
 	t.test("private and unknown battle modes pay nothing", function()
 		local kit = ProgressionTestKit.new()
 		local p = kit:join()
-		for i, mode in { "Private", "Challenge", "Tutorial", "SomethingNew" } do
+		for i, mode in { "Private", "Challenge", "SomethingNew" } do
 			kit.eco:BattleFinished(p, { BattleId = "m" .. i, Mode = mode, Won = true, OpponentUserId = i })
 		end
 		expect.equal(kit:balance(p, "Credits"), 0)

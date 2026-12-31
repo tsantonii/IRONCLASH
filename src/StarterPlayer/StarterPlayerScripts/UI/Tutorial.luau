@@ -13,6 +13,7 @@
 	It starts once the player is fully connected (contracts section 10) and Core says the tutorial isn't done.
 	Finishing or skipping calls CoreClient.SetTutorialDone(), so it never shows again on any device.
 
+	During the first fight a line at the bottom says what the circles are for.
 	The card keeps out of the way: at the top while walking around, in the title bar of an open screen when there is
 	room, else on the side away from the button. It hides during a fight until the result card,
 	and while a robot's panel is open.
@@ -60,6 +61,7 @@ local SCREEN_BUTTONS = {
 local deps: Deps
 local gui: ScreenGui
 local pointerGui: ScreenGui
+local hintGui: ScreenGui -- what the circles are for, during the first fight
 local card: Frame
 local dots: { Frame } = {}
 local count: TextLabel
@@ -229,7 +231,7 @@ local function viewFor(step: number): View
 		end
 		return { Text = "Follow the trail to your station", Target = if Station.Guide then nil else deps.GetButton("GoWeld") }
 	elseif step == 2 then
-		return weldFor("Press WELD to make {Scrap}", craftPrice())
+		return weldFor("Hold WELD to make {Scrap}", craftPrice())
 	elseif step == 3 then
 		if scrap() < craftPrice() then
 			return weldFor("Weld until you can craft a part", craftPrice())
@@ -385,6 +387,7 @@ local function frame(dt: number)
 	local looking = Ui.playerGui():FindFirstChild("IRONCLASH_Inspect") ~= nil -- somebody's robot panel (RobotInspect)
 	local show = running and not looking and not Reveal.IsPlaying() and (not fighting or (stepShown == 6 and resultCard() ~= nil))
 	gui.Enabled, pointerGui.Enabled = show, show
+	hintGui.Enabled = running and fighting and stepShown == 5 and resultCard() == nil
 	if not show then
 		return
 	end
@@ -473,6 +476,7 @@ function Tutorial._finish(won: boolean)
 	Station.SetGuide(false)
 	gui:Destroy()
 	pointerGui:Destroy()
+	hintGui:Destroy()
 	task.spawn(CoreClient.SetTutorialDone)
 	if won then
 		task.spawn(function()
@@ -496,6 +500,14 @@ local function build()
 	ring = Ui.make("Frame", { Name = "Ring", BackgroundTransparency = 1, Visible = false, Parent = pointerGui })
 	Ui.corner(ring, 14)
 	Ui.stroke(ring, P.Gold, 4)
+
+	hintGui = Ui.screenGui("IRONCLASH_TutorialHint", 19)
+	hintGui.Enabled = false
+	Ui.attachScale(hintGui)
+	local hint = Ui.panel({ Name = "Hint", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -18), Size = UDim2.fromOffset(400, 66), BackgroundColor3 = P.Steel900, BackgroundTransparency = 0.15, Parent = hintGui })
+	local press = if Ui.isTouch() then "Tap" else "Click"
+	Ui.label({ Text = press .. " a circle when its ring closes", Font = Theme.Fonts.Heading, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 10), Parent = hint })
+	Ui.label({ Text = "Blue: faster punches.  Green: more energy.", TextSize = 15, TextTransparency = 0.2, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 36), Parent = hint })
 
 	gui = Ui.screenGui("IRONCLASH_Tutorial", 29)
 	Ui.attachScale(gui)

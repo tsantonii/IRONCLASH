@@ -93,7 +93,7 @@ The Players screen shows anyone's card: fights, win rates, streaks, net worth, c
 
 ## 6b. Removed on 2026-12-31
 
-The Achievement Book, the daily, weekly and monthly gifts, missions, milestones, season goals and the weekly leaderboard prizes are gone (the owner's call: a simpler game). Their income moved into fights: see `Config.BattleRewards`. Old save fields stay in the profile and are not read. Every player's first robot kit is `Progression/StarterKit`.
+The Achievement Book, the daily, weekly and monthly gifts, missions, milestones, season goals and the weekly leaderboard prizes are gone (the owner's call: a simpler game). Their income moved into fights: see `Config.BattleRewards`. Old save fields stay in the profile and are not read. $1 The tutorial fight pays `BattleRewards.Tutorial` (300 Scrap) once per player, enough for the first station upgrade; `Progression.FirstFight` remembers it.
 
 ## 6c. Controllers
 

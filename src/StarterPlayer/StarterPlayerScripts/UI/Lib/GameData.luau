@@ -112,7 +112,8 @@ local ERRORS = {
 
 function GameData.ErrorText(err: string?, currency: string?): string
 	local template = err and ERRORS[err] or "Something went wrong"
-	local name = currency and Currencies.Info[currency] and Currencies.Info[currency].DisplayName or currency or ""
+	-- The currency as its picture and name (CurrencyIcon.line; CurrencyIcon.plain makes it words only).
+	local name = if currency and Currencies.Info[currency] then "{" .. currency .. "}" else currency or ""
 	return (string.format(template, name))
 end
 

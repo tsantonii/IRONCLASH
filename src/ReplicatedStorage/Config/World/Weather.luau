@@ -154,7 +154,7 @@ Weather.List = {
 	{
 		Id = "GoldenAtmosphere",
 		DisplayName = "Golden Atmosphere",
-		Description = "The air shimmers gold. 1.5x scrap from clicking.",
+		Description = "The air shimmers gold. 1.5x Scrap from welding.",
 		Weight = 1,
 		DurationMin = 3 * 60,
 		DurationMax = 5 * 60,

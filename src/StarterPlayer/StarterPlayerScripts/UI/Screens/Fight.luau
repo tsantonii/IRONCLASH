@@ -203,7 +203,7 @@ local function rewardText(opp: any, first: boolean): string
 	local mult = if first then pve.FirstClearMultiplier else 1
 	local words = {}
 	for _, id in { "Scrap", "Credits" } do
-		local amount = math.floor((opp.Rewards[id] or 0) * mult)
+		local amount = math.floor((opp.Rewards[id] or 0) * mult) + (if id == "Credits" then pve.WinCredits else 0)
 		if amount > 0 then
 			table.insert(words, string.format("{%s:%d}", id, amount))
 		end

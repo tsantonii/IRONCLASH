@@ -46,13 +46,13 @@ While a source is active, `WorldEventService` pushes each modifier into `EventMo
 | Electrical Storm | Mutation chance x1.5 |
 | Blizzard | Luck +0.25 |
 | Radiation Leak | Mutation chance x2 |
-| Golden Atmosphere | Click scrap x1.5 |
+| Golden Atmosphere | Scrap from welding x1.5 |
 | Void Distortion | Luck +0.5 |
 | Lucky Hour | Luck x2 |
 | Golden Rush | Auto-scavenge scrap x2 |
-| Scrap Frenzy | Click scrap x2, auto-scavenge scrap x2 |
+| Scrap Frenzy | Scrap from welding x2, auto-scavenge scrap x2 |
 | Legendary Hour | Luck +1 |
-| Overdrive Storm | Click scrap x1.5, mutation chance x1.5 |
+| Overdrive Storm | Scrap from welding x1.5, mutation chance x1.5 |
 | Nuclear Surge | Mutation chance x3 |
 | Celestial Alignment (rare) | Luck x3 |
 | Winter season | Luck +0.1 |
@@ -62,7 +62,7 @@ At most two global events run at once. Core caps total luck at `Config.Luck.MaxL
 
 *Critical Chaos* is switched off: Core has no crit-chance event modifier yet, and the game shouldn't advertise a boost that does nothing.
 
-Players see only modifiers Core accepted: the HUD luck chip, and the Events screen's "World boosts" list with each source. A unit test checks that every shipped value fits Core's limits.
+Players see only modifiers Core accepted: as small icons at the bottom left of the screen (`UI/EffectIcons`: weather, events, season, luck, friends and boosts; hover or tap one to read what it does and how long it lasts), and in the Events screen under "All boosts and history". `UI/Lib/WorldState.Effect` has the words for both. A unit test checks that every shipped value fits Core's limits.
 
 **Person 3 never grants rewards.** The service only tells Core which modifiers are active.
 
@@ -129,11 +129,11 @@ Notes:
 | Watch | Public fights on the server | `ListBattles`, `Spectate`, `StopSpectating` |
 | Setup | Robot name and fighting style for the active robot (abilities come from its parts) | `RenameRobot`, `SetStyle` |
 
-- The top card shows the active robot's power, or a warning if it is missing parts, with a button to the Robots screen.
+- The line at the top right shows the active robot's power, or that parts are missing; the big button then goes to the Robots screen.
 - Combat error codes are turned into player text in the screen's `errorText`.
 - If the combat modules aren't in the place, the screen says fights aren't available instead of erroring.
-- Reward amounts are not shown: Person 4 pays them.
-- The HUD (currencies, event bar, nav, FORGE) hides itself while Person 2's `CombatHUD` is on screen, for both fighting and watching.
+- What a win pays is shown from `Config.BattleRewards`; the server (Person 4) pays it.
+- The HUD (currencies, icons, buttons, WELD) hides itself while Person 2's `CombatHUD` is on screen, for both fighting and watching.
 - Challenge invitations still use Person 2's own prompt in `CombatClient`.
 
 ### Rarity reveal rule
@@ -190,20 +190,20 @@ Hooks for other owners:
 ## Screens and navigation
 
 - **Snow never goes on or beside a screen or title sign** (`cap` in `WorldBuilder`; a layout test checks it). Metal and polished stone reflect a little by default (`SHINE` in `WorldBuilder`).
-- **WELD button:** `UI/WeldMeter` shows heat (Overcharge at full), combo and what each press paid. All numbers come from `ClickConfirmed`.
+- **WELD button:** hold it to weld on and on (every 0.16 s, inside the server's click limit), or tap a little faster. `UI/WeldMeter` shows heat (Overcharge at full), combo and what each press paid. All numbers come from `ClickConfirmed`.
 - **Equip best** (Robots screen): `Shared.BestParts` picks the parts, the normal equip request puts them on, `Components/StatPop` shows what went up.
-- **HUD:** five big buttons, Robots, Craft, Fight, Collection, Events (right column on desktop, bottom row on touch), and a small gear for Settings at the top right. Every screen uses the same window and close button, and switching screens slides the new one in.
-- **Robots** (`UI/Screens/Robots`) is the old Inventory and Robots screens in one: parts on the left (filters, level and condition on each card, a "+" by the count that sells space (`Components/SpacePopup`), picking by rarity to salvage or sell with PartMath totals; locked and equipped parts can't be picked, Mythic-or-better and serialized parts ask twice), presets and slots on the right (Delete is confirmed and disabled for the last preset), and the selected part's condition, level, stats, Equip, Upgrade with its cost, and Lock. Confirmations use `UI/Lib/Dialog`.
-- **Craft** (`UI/Screens/Craft`, the old Machines screen). Only the names players see changed; remotes and pool ids are the same. A first find at a new rarity pops up "Collection reward!" when `DiscoveryReward > 0`.
+- **Style:** `documentation/UI_STYLE.md` has the rules for every screen: a window that fills the screen with the balances in its title bar, few words, buttons at least 44 high that never scroll away, and a currency's picture wherever an amount or its name is shown.
+- **HUD** (`UI/Hud`): currencies top left; Robots, Craft, Shop, Market and six small buttons at the right (two rows at the top on touch); FIGHT at the bottom, with "Go weld" beside it. At the station: WELD in the middle with "Upgrade station" and its price. Keys: G Fight, X Shop, V dance. No screen opens from a place on the map except your own welding station.
+- **Robots** (`UI/Screens/Robots`): parts on the left (`Components/PartGrid`: tabs per slot, sorting, a "+" by the count that sells space). On the right the robot (`RobotsBench`) or the part you tapped (`Components/PartPanel`), with Equip, Upgrade, Repair, Sell, Salvage and Lock in a bar that is always visible (`Components/ActionButton`: a button that can't be used says why). "Sell many" (`RobotsBulk`) picks by rarity. Locked and equipped parts can't be picked; Scrap Heap parts can only be salvaged; Mythic-or-better and serialized parts ask twice.
+- **Craft** (`UI/Screens/Craft`, with `CraftMachine`, `CraftStyles` and `CraftCosmetics`): a row of machines, what is inside, the exact odds, and Open, Open 5x and Max. A locked machine says what unlocks it. Only the names players see changed; remotes and pool ids are the same. A first find at a new rarity pops up "Collection reward!" when `DiscoveryReward > 0`.
 - **Collection:** tap a part line to see its rewards: each rarity earned, or the Credits still waiting.
-- **Players** (`UI/Screens/Players`, key P): stats card, search by username, leaderboards. Clicking another player (`World/PlayerClick`) opens their card.
+- **Players** (`UI/Screens/Players`): stats card, search by username, leaderboards. Clicking another player (`World/PlayerClick`) opens their card.
 - **Shop:** a Controllers tab beside Parts, with the ones you own.
-- **Icons:** `UI/Components/CurrencyIcon` draws and animates the three currencies; use it instead of emoji.
-- **Weather chip:** always shows the weather with its boost.
+- **Icons:** `UI/Components/CurrencyIcon` draws the currencies: `price(button, id)` for a price button, `line(props, "You get {Credits:1200}")` for a sentence. Use it instead of emoji. An icon never turns edge-on: it is always readable.
 
 ## Tutorial
 
-`UI/Tutorial` runs once per account: press FORGE, craft a part, equip it, then the first fight (`CombatNet.StartTutorial`). Every step has **Skip tutorial**. It waits for `player.Presence == Connected` and shows only when `CoreClient.IsTutorialDone()` is false; finishing or skipping calls `CoreClient.SetTutorialDone()`. A pulsing ring points at the button for each step.
+`UI/Tutorial` runs once per account, in seven short steps: walk to the station, weld, craft a part, equip it, fight (`CombatNet.StartTutorial`), take the reward (300 Scrap, once: `Config.BattleRewards.Tutorial`), upgrade the station. It takes about two minutes. Each step is worked out from what the player already has, so nothing is asked twice and rejoining goes on where it was. A gold ring points at the button, inside screens too; during the first fight a line says what the circles do. **Skip** is always there. It waits for `player.Presence == Connected` and shows only when `CoreClient.IsTutorialDone()` is false; finishing or skipping calls `CoreClient.SetTutorialDone()`.
 
 ## Movement
 

@@ -9,7 +9,7 @@
 
 	  WorldState.Get() -> Snapshot            WorldState.Changed (snapshot)
 	  WorldState.FormatKind(kind, s)          "Luck x2", short, for chips
-	  WorldState.Effect(kind, mode, value)    the same in plain words, with currency pictures ({Scrap}: CurrencyIcon.line)
+	  WorldState.Effect(kind, mode, value, look?)   the same in plain words, with currency pictures ({Scrap}: CurrencyIcon.line)
 	  WorldState.Effects(modifiers)           one such line for each of a definition's Modifiers
 	  WorldState.NameOf(id)                   what players call a weather or an event
 	  WorldState.Icon(id)                     a sign for a weather, an event or a season
@@ -53,18 +53,23 @@ export type Snapshot = {
 WorldState.KIND_ORDER = { "Luck", "ClickScrap", "AutoScavenge", "MutationChance", "VariantChance", "ShopLuck" }
 local KIND_NAMES = {
 	Luck = "Luck",
-	ClickScrap = "Click scrap",
+	ClickScrap = "Scrap from welding",
 	AutoScavenge = "Auto-scavenge scrap",
 	MutationChance = "Mutation chance",
 	VariantChance = "Special variant chance",
 	ShopLuck = "Rare shop stock",
 }
 
--- "Luck x2", "Luck +0.5", "Luck +0.5 then x2" (Core adds first, then multiplies). nil if neutral.
+-- "+25%". Core's additions are shares of 1, except automatic Scrap, which adds whole Scrap.
+local function added(kind: string, value: number): string
+	return if kind == "AutoScavenge" then string.format("%+g", value) else string.format("%+d%%", math.floor(value * 100 + 0.5))
+end
+
+-- "Luck x2", "Luck +50%", "Luck +50% then x2" (Core adds first, then multiplies). nil if neutral.
 function WorldState.FormatKind(kind: string, s: { Add: number, Multiply: number }): string?
 	local parts = {}
 	if s.Add ~= 0 then
-		table.insert(parts, string.format("+%g", s.Add))
+		table.insert(parts, added(kind, s.Add))
 	end
 	if s.Multiply ~= 1 then
 		table.insert(parts, string.format("x%g", s.Multiply))
@@ -76,21 +81,19 @@ function WorldState.FormatKind(kind: string, s: { Add: number, Multiply: number 
 end
 
 -- What a boost does, in plain words. Text in {} is a currency's picture.
-local PLAIN: { [string]: { Add: string, Multiply: string } } = {
-	Luck = { Add = "+%g luck when you craft", Multiply = "%gx luck when you craft" },
-	ClickScrap = { Add = "+%g {Scrap} for every weld", Multiply = "%gx {Scrap} from welding" },
-	AutoScavenge = { Add = "+%g automatic {Scrap}", Multiply = "%gx automatic {Scrap}" },
-	MutationChance = { Add = "Mutations more likely (+%g)", Multiply = "Mutations %gx more likely" },
-	VariantChance = { Add = "Special finishes more likely (+%g)", Multiply = "Special finishes %gx more likely" },
-	ShopLuck = { Add = "Better parts in the Shop (+%g)", Multiply = "Rare parts %gx more likely in the Shop" },
+local PLAIN: { [string]: string } = {
+	Luck = "luck when crafting",
+	ClickScrap = "{Scrap} from welding",
+	AutoScavenge = "automatic {Scrap}",
+	MutationChance = "chance of a mutation",
+	VariantChance = "chance of a special look",
+	ShopLuck = "chance of rare parts in the Shop",
 }
 
-function WorldState.Effect(kind: string, mode: string, value: number): string
-	local words = PLAIN[kind]
-	if not words then
-		return kind .. (if mode == "Add" then " +" else " x") .. string.format("%g", value)
-	end
-	return string.format(if mode == "Add" then words.Add else words.Multiply, value)
+-- "+25% luck when crafting", "x2 {Scrap} from welding". look: which special look a bonus goes to ("Frozen").
+function WorldState.Effect(kind: string, mode: string, value: number, look: string?): string
+	local words = if kind == "VariantChance" and look then "chance of " .. look .. " parts" else PLAIN[kind] or kind
+	return (if mode == "Add" then added(kind, value) else string.format("x%g", value)) .. " " .. words
 end
 
 function WorldState.Effects(modifiers: { { Kind: string, Mode: string, Value: number } }?): { string }
