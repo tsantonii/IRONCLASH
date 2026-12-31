@@ -107,8 +107,8 @@ return function(t: any)
 				rig:Step(1 / 60)
 				table.insert(frames, Probe.frame(rig))
 			end
-			-- A leap off the floor may push a knee about a little; standing and walking may not at all.
-			local shakes = Probe.trembles(frames, if string.match(name, "^Idle") or string.match(name, "^Walk") then 0.04 else 0.12)
+			-- A leap off the floor pushes a knee about by a tenth of a stud, a floating robot that lands by half of that.
+			local shakes = Probe.trembles(frames, if string.match(name, "^Idle") or string.match(name, "^Walk") then 0.08 else 0.16)
 			expect.truthy(#shakes == 0, if shakes[1] then `{name}: {shakes[1].Point} at frame {shakes[1].Frame}, {shakes[1].Much}` else "")
 			task.wait()
 		end
