@@ -188,7 +188,8 @@ local function pickTitle()
 	local area = ScreenKit.scroll({ Position = UDim2.fromOffset(15, 58), Size = UDim2.new(1, -20, 1, -66), ZIndex = 52, Parent = box })
 	local waiting = ScreenKit.empty(area, "Looking for your titles...")
 	task.spawn(function()
-		local reply = ProgressionClient.GetOverview()
+		local getTitles = (ProgressionClient :: any).GetTitles
+		local reply = if getTitles then getTitles() else { ok = false }
 		if not area.Parent then
 			return
 		end
@@ -198,10 +199,9 @@ local function pickTitle()
 			return
 		end
 		local owned = {}
-		for id, unlock in reply.Value.Unlocks do
-			if unlock.Kind == "Title" and unlock.Owned then
-				table.insert(owned, { Id = id, Text = unlock.DisplayName, Color = if unlock.Rarity then Theme.GetRarity(unlock.Rarity).Color else nil, Order = if unlock.Rarity then Theme.GetRarity(unlock.Rarity).Order else 0 })
-			end
+		for _, title in reply.Value.Titles do
+			local rarity = title.Rarity and Theme.GetRarity(title.Rarity)
+			table.insert(owned, { Id = title.Id, Text = title.DisplayName, Color = if rarity then rarity.Color else nil, Order = if rarity then rarity.Order else 0 })
 		end
 		if #owned == 0 then
 			ScreenKit.empty(area, "You don't have a title yet.")
@@ -215,7 +215,7 @@ local function pickTitle()
 			table.insert(options, { Id = title.Id, Text = title.Text, Color = title.Color })
 		end
 		Ui.make("UIGridLayout", { CellSize = UDim2.new(0.5, -5, 0, 52), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = area })
-		local worn = reply.Value.Title or ""
+		local worn = reply.Value.Worn or ""
 		local set: (any) -> ()
 		set = ScreenKit.choices(area, options, function(id)
 			local answer = ProgressionClient.EquipTitle(if id == "" then nil else id)

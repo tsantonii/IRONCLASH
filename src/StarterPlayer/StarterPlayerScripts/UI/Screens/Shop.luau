@@ -191,12 +191,7 @@ local function partOffer(stock: any, offer: any)
 		local style = Theme.GetVariant(if item.Mutation ~= "None" then item.Mutation else item.Variant)
 		table.insert(lines, { Text = table.concat(looks, ", "), Color = if style then style.Color else P.Gold })
 	end
-	local stats = {}
-	for stat, value in item.Stats do
-		table.insert(stats, spaced(stat) .. " " .. Ui.formatNumber(value))
-	end
-	table.sort(stats)
-	table.insert(lines, { Text = table.concat(stats, "\n") })
+	table.insert(lines, { Text = table.concat(ScreenKit.stats(item.Stats), "\n") })
 	table.insert(partButtons, offerCard(partsGrid, {
 		Order = offer.Index, Name = item.DisplayName, Rarity = item.Rarity, Lines = lines,
 		Badge = if offer.Special then "SPECIAL" elseif offer.Premium then "PREMIUM" else nil,

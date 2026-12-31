@@ -13,6 +13,7 @@
 	  ScreenKit.choices(parent, options, onPick) -> set(id)
 	      a row or grid of buttons of which one is on. options = { { Id, Text, Color? } }. set() marks one in place
 	  ScreenKit.empty(parent, text, button?, onClick?)   what to say when there is nothing to show
+	  ScreenKit.stats(stats) -> { string }        a part's stats in words: "Attack Speed 15"
 	  ScreenKit.units(gui) -> Vector2             its size in the units the screens are laid out in
 	  ScreenKit.onNarrow(container, below, fn)    fn(true) while the container is narrower than `below` units
 ]]
@@ -83,6 +84,7 @@ function ScreenKit.choices(parent: Instance, options: { Option }, onPick: (any) 
 		for id, b in buttons do
 			local on = id == chosen
 			b.Button.BackgroundColor3 = if on then b.Color else P.Steel700
+			b.Button.AutoButtonColor = not on -- it darkens, which would make the chosen one look off
 			b.Button.TextColor3 = if on then ScreenKit.textOn(b.Color) else P.White:Lerp(P.Steel400, 0.45)
 			b.Stroke.Color = if on then b.Color:Lerp(Color3.new(1, 1, 1), 0.35) else P.Steel600
 		end
@@ -102,13 +104,22 @@ function ScreenKit.choices(parent: Instance, options: { Option }, onPick: (any) 
 end
 
 function ScreenKit.empty(parent: Instance, text: string, button: string?, onClick: (() -> ())?): Frame
-	local f = ScreenKit.box({ Name = "Empty", Size = if parent:IsA("ScrollingFrame") then UDim2.new(1, 0, 0, 200) else UDim2.fromScale(1, 1), Parent = parent })
+	local f = ScreenKit.box({ Name = "Empty", Size = if parent:IsA("ScrollingFrame") then UDim2.new(1, 0, 1, -9) else UDim2.fromScale(1, 1), Parent = parent })
 	Ui.list(f, Enum.FillDirection.Vertical, 16, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
 	Ui.label({ Text = text, TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(0.9, 0, 0, 0), LayoutOrder = 1, Parent = f })
 	if button and onClick then
 		Ui.button({ Name = "EmptyAction", Text = button, Size = UDim2.fromOffset(230, 52), LayoutOrder = 2, Parent = f }, "Primary").Activated:Connect(onClick)
 	end
 	return f
+end
+
+function ScreenKit.stats(stats: { [string]: number }): { string }
+	local lines = {}
+	for id, value in stats do
+		table.insert(lines, (string.gsub(id, "(%l)(%u)", "%1 %2")) .. " " .. Ui.formatNumber(value))
+	end
+	table.sort(lines)
+	return lines
 end
 
 function ScreenKit.units(gui: GuiObject): Vector2

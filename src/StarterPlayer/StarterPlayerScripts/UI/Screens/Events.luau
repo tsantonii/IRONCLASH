@@ -6,7 +6,7 @@
 	Left: what is on now (weather, events, season), each with what it does in plain words, the time left and
 	what comes next. Right: the season's shop, where Event Tokens from fights are spent
 	(ProgressionClient.GetSeason / BuySeasonItem: the server sells, this only draws).
-	The "i" lists every boost with where it comes from, and what happened lately.
+	A button opens the list of every boost with where it comes from, and what happened lately.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -62,7 +62,6 @@ local function draw(c: Card)
 	local card = Ui.panel({ Name = c.Kind, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = P.Steel900, LayoutOrder = c.Order, Parent = now })
 	local stroke = card:FindFirstChildOfClass("UIStroke") :: UIStroke
 	stroke.Color, stroke.Transparency = if on then c.Color else P.Steel600, 0.2
-	Ui.make("UISizeConstraint", { MinSize = Vector2.new(0, 104), Parent = card })
 	Ui.padding(card, 12)
 	local badge = ScreenKit.center({ Text = c.Icon, TextSize = 38, BackgroundTransparency = 0, BackgroundColor3 = P.Steel900:Lerp(c.Color, 0.2), Size = UDim2.fromOffset(80, 80), Parent = card })
 	Ui.corner(badge, 12)
@@ -278,9 +277,11 @@ loadShop = function()
 			ScreenKit.empty(shop, "The season shop opens with the next season.")
 			return
 		end
-		ScreenKit.text({ Text = "Season shop", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, Size = UDim2.new(0.6, 0, 0, 28), Parent = shop })
-		CurrencyIcon.line({ Font = Theme.Fonts.Display, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 2), Size = UDim2.new(0.4, 0, 0, 0), Parent = shop }, string.format("{%s:%d}", TOKENS, season.Balance or 0))
-		local area = ScreenKit.scroll({ Position = UDim2.fromOffset(-3, 36), Size = UDim2.new(1, 10, 1, -36), Parent = shop }, 8)
+		ScreenKit.text({ Text = "Season shop", Font = Theme.Fonts.Display, TextSize = Theme.TextSize.Heading, Size = UDim2.new(1, -170, 0, 44), Parent = shop })
+		Ui.button({ Name = "Fight", Text = "Earn more", TextSize = 16, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(150, 44), Parent = shop }, "Ghost").Activated:Connect(function()
+			manager.Open("Fight")
+		end)
+		local area = ScreenKit.scroll({ Position = UDim2.fromOffset(-3, 52), Size = UDim2.new(1, 10, 1, -52), Parent = shop }, 8)
 		list = area
 		for i, item in season.Shop do
 			shopRow(area, i, item)
@@ -301,13 +302,11 @@ function Screen.Build(container: Frame, screens: any)
 	ScreenKit.empty(shop, "Opening the season shop...")
 	ScreenKit.onNarrow(container, 1100, function(narrow)
 		local width = if narrow then 380 else 470
-		now.Size = UDim2.new(1, -(width + 8), 1, 0)
-		shop.Position, shop.Size = UDim2.new(1, -2, 0, 52), UDim2.new(0, width, 1, -54)
+		now.Size = UDim2.new(1, -(width + 8), 1, -52)
+		shop.Size = UDim2.new(0, width, 1, -4)
 	end)
-	Ui.button({ Name = "Fight", Text = "Fight for tokens", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -56, 0, 0), Size = UDim2.fromOffset(200, 44), Parent = container }, "Ghost").Activated:Connect(function()
-		manager.Open("Fight")
-	end)
-	InfoPanel.button(container, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -3, 0, 0) }, function()
+	shop.Position = UDim2.new(1, -2, 0, 2)
+	Ui.button({ Name = "AllBoosts", Text = "All boosts and history", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 3, 1, -2), Size = UDim2.fromOffset(240, 44), Parent = container }, "Ghost").Activated:Connect(function()
 		showInfo(container)
 	end)
 

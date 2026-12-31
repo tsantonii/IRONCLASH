@@ -394,7 +394,7 @@ local function opponentDetails(side: Frame, opp: any, tier: any, done: number)
 
 	-- On a phone there is no room for it, and its card shows it anyway.
 	local character = Characters.Get(opp.Character)
-	local room = ScreenKit.units(side).Y - 24 - 56 - (if definition then 300 else 250)
+	local room = ScreenKit.units(side).Y - 24 - 56 - (if definition then 266 else 218)
 	if room > 110 then
 		local picture = PartIcon.robot({ Position = UDim2.fromOffset(0, 54), Size = UDim2.new(1, 0, 0, room), Parent = side }, Characters.visual(opp), {
 			Color = if locked then P.Steel600 elseif character then character.Accent else tier.Color,
@@ -627,7 +627,10 @@ local function renderWatch()
 			end
 			ScreenKit.clear(list)
 			if #live == 0 then
-				ScreenKit.empty(list, "No fights to watch on this server right now.\nStart one, and others can watch yours.")
+				ScreenKit.empty(list, "No fights to watch on this server right now.\nStart one, and others can watch yours.", "Go to Campaign", function()
+					currentTab = "Campaign"
+					Screen.Render()
+				end)
 			end
 			for i, b in live do
 				watchRow(list, i, b)

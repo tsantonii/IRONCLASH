@@ -49,7 +49,8 @@ function InfoPanel.open(parent: GuiObject, title: string, sections: { { Title: s
 		else
 			Ui.label({ Text = s.Text, TextSize = Theme.TextSize.Small + 1, LayoutOrder = 2, ZIndex = 52, Parent = block })
 		end
-	end	local function shut()
+	end
+	local function shut()
 		shade:Destroy()
 	end
 	shade.Activated:Connect(shut)

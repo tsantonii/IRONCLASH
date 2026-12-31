@@ -149,6 +149,7 @@ local function partFacts(side: Frame, item: GameData.Item, foot: number, extra: 
 		table.insert(facts, f)
 	end
 	table.insert(facts, { Text = string.format("Level %d, condition %d%%", item.Level, math.floor(item.Condition + 0.5)) })
+	table.insert(facts, { Text = table.concat(ScreenKit.stats(item.Stats), ", "), Color = P.White:Lerp(P.Steel400, 0.4) })
 	if item.Look then
 		local style = Theme.GetVariant(item.Look)
 		table.insert(facts, { Text = (if style then style.DisplayName else item.Look) .. " finish", Color = if style then style.Color else P.Gold })
@@ -207,7 +208,14 @@ local function partsPage(name: string, options: PageOptions): any
 	end
 	local count = ScreenKit.text({ Text = "", TextSize = 15, TextColor3 = P.Steel400, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromOffset(if extraButton then 280 else 142, 0), Size = UDim2.new(1, if extraButton then -290 else -152, 1, 0), Parent = bar })
 	local grid = ScreenKit.scroll({ Position = UDim2.fromOffset(0, 50), Size = UDim2.new(1, 0, 1, -50), Parent = left })
-	Ui.make("UIGridLayout", { CellSize = UDim2.fromOffset(142, if options.Amount then 192 else 156), CellPadding = UDim2.fromOffset(10, 12), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	local layout = Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(10, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	-- As many beside each other as fit, and together as wide as the list.
+	local function fit()
+		local columns = math.max(2, math.floor(ScreenKit.units(grid).X / 152))
+		layout.CellSize = UDim2.new(1 / columns, -10, 0, if options.Amount then 192 else 156)
+	end
+	grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
 	local message = ScreenKit.box({ Position = UDim2.fromOffset(0, 50), Size = UDim2.new(1, 0, 1, -50), Parent = left })
 	local side = Ui.panel({ Name = "Side", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 2), Size = UDim2.new(0, width, 1, -4), BackgroundColor3 = P.Steel900, Parent = body })
 	Ui.padding(side, 12)
@@ -230,7 +238,7 @@ local function partsPage(name: string, options: PageOptions): any
 		local on = PartFilter.active(state)
 		filterButton.Text = if mode == "Filters" then "Close filters" elseif on > 0 then "Filters (" .. on .. ")" else "Filters"
 		if extraButton and options.Extra then
-			extraButton.Text = if mode == "Extra" then "Close" else options.Extra.Text
+			extraButton.Text = if mode == "Extra" then "Close " .. string.lower(options.Extra.Text) else options.Extra.Text
 		end
 	end
 
@@ -271,7 +279,7 @@ local function partsPage(name: string, options: PageOptions): any
 		local id = options.Id(e)
 		local item: GameData.Item = e.Item
 		local cell = ScreenKit.box({ Name = id, LayoutOrder = order, Parent = grid })
-		local card = ItemCard.new({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look, Model = item.Model, Tag = item.Tag, Size = UDim2.fromOffset(142, 156) })
+		local card = ItemCard.new({ DisplayName = item.DisplayName, Rarity = item.Rarity, Slot = item.Slot, Variant = item.Look, Model = item.Model, Tag = item.Tag, Size = UDim2.new(1, 0, 0, 156) })
 		card.Parent = cell
 		local ring = ScreenKit.box({ Position = UDim2.fromOffset(-2, -2), Size = UDim2.new(1, 4, 1, 4), Parent = cell })
 		Ui.corner(ring, 12)

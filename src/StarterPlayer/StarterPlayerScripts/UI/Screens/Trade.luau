@@ -59,6 +59,7 @@ local function errorText(err: string?): string
 end
 
 local body: Frame
+local back: TextButton -- to the Market
 local note: TextLabel
 local view: any = nil
 local manager: any = nil
@@ -90,6 +91,7 @@ local function showPlayers()
 			table.insert(others, other)
 		end
 	end
+	back.Visible = #others > 0
 	if #others == 0 then
 		ScreenKit.empty(body, "Nobody else is on this server.\nOn the Market you can sell to players everywhere.", "Open the Market", function()
 			manager.Open("Market")
@@ -182,6 +184,7 @@ end
 
 local function showTrade()
 	ScreenKit.clear(body)
+	back.Visible = true
 	-- Your parts.
 	local left = ScreenKit.box({ Size = UDim2.new(0.4, -6, 1, 0), Parent = body })
 	ScreenKit.text({ Text = "Your parts: tap to add", Font = Theme.Fonts.Heading, TextSize = 16, Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, 0, 0, 24), Parent = left })
@@ -279,7 +282,8 @@ end
 
 function Trade.Build(frame: Frame, screens: any)
 	manager = screens
-	Ui.button({ Name = "ToMarket", Text = "Back to Market", Position = UDim2.fromOffset(3, 0), Size = UDim2.fromOffset(180, 46), Parent = frame }, "Ghost").Activated:Connect(function()
+	back = Ui.button({ Name = "ToMarket", Text = "Back to Market", Position = UDim2.fromOffset(3, 0), Size = UDim2.fromOffset(180, 46), Parent = frame }, "Ghost")
+	back.Activated:Connect(function()
 		manager.Open("Market")
 	end)
 	note = ScreenKit.text({ Text = "", Font = Theme.Fonts.Heading, TextSize = 16, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.new(1, -210, 0, 46), Parent = frame })

@@ -59,6 +59,7 @@ local prices: { [string]: number } = {}
 local group = "Cores"
 local shownKey = ""
 local grid: Frame? = nil
+local count = 0 -- how many cards are on the page
 local note: TextLabel
 local priceTags: { [string]: () -> () } = {} -- sets a card's button right again
 
@@ -131,7 +132,7 @@ local function card(item: any, order: number, parent: Instance)
 		back:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 		fit()
 	else
-		ScreenKit.center({ Text = sign, TextSize = 46, Size = UDim2.fromScale(1, 1), Parent = back })
+		ScreenKit.center({ Text = sign, TextSize = 64, Size = UDim2.fromScale(1, 1), Parent = back })
 	end
 
 	local info = ScreenKit.box({ Position = UDim2.new(0.32, 12, 0, 10), Size = UDim2.new(0.68, -22, 1, -76), Parent = tile })
@@ -170,6 +171,20 @@ local function card(item: any, order: number, parent: Instance)
 	end)
 end
 
+-- Three cards beside each other (two on a narrow window) in one or two rows; the message takes the whole page.
+local function fit()
+	local page = grid :: Frame
+	local layout = page:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout
+	if not loaded then
+		layout.CellSize = UDim2.fromScale(1, 1)
+		return
+	end
+	local size = ScreenKit.units(page)
+	local columns = if size.X < 760 then 2 else 3
+	local height = if count <= columns then math.min(size.Y, 340) else math.clamp((size.Y - 12) / 2, 150, 270)
+	layout.CellSize = UDim2.new(1 / columns, -math.ceil(12 * (columns - 1) / columns), 0, height)
+end
+
 local function render()
 	if not grid then
 		return
@@ -197,10 +212,9 @@ local function render()
 	note.Text = ABOUT[group]
 	ScreenKit.clear(grid)
 	table.clear(priceTags)
-	local layout = grid:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout
+	count = #mine
+	fit()
 	if not loaded then
-		-- One cell as big as the page, for the message.
-		layout.CellSize = UDim2.fromScale(1, 1)
 		if loading then
 			ScreenKit.empty(grid, "Opening the store...")
 		else
@@ -281,20 +295,9 @@ function Store.Build(container: Frame)
 		render()
 	end)(group)
 	note = ScreenKit.text({ Text = "", TextSize = 16, TextColor3 = P.Steel400, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.new(0.44, -14, 0, 46), Parent = container })
-	local area = ScreenKit.box({ Name = "Cards", Position = UDim2.fromOffset(2, 58), Size = UDim2.new(1, -4, 1, -60), Parent = container })
-	grid = area
-	local layout = Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = area })
-	-- Three beside each other in two rows, never taller than they need to be.
-	local function fit()
-		if loaded then
-			local size = ScreenKit.units(area)
-			local columns = if size.X < 760 then 2 else 3
-			layout.CellSize = UDim2.new(1 / columns, -math.ceil(12 * (columns - 1) / columns), 0, math.clamp((size.Y - 12) / 2, 150, 270))
-		end
-	end
-	area:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-	changed.Event:Connect(fit)
-	fit()
+	grid = ScreenKit.box({ Name = "Cards", Position = UDim2.fromOffset(2, 58), Size = UDim2.new(1, -4, 1, -60), Parent = container })
+	Ui.make("UIGridLayout", { CellPadding = UDim2.fromOffset(12, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
+	grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	render()
 	Store.Load()
 end
